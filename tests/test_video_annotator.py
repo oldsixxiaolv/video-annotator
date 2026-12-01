@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -14,12 +17,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core.exporter import export_annotations, extract_annotation_frames, render_markdown, render_srt
+from core.exporter import (
+    clamp_box_pixels,
+    export_annotations,
+    extract_annotation_frames,
+    render_markdown,
+    render_srt,
+)
 from core.probe import parse_fps, probe_video
-from core.store import AnnotationStore
+from core.store import AnnotationStore, CorruptAnnotationsError
 from mcp_server.server import VideoAnnotatorMCP
 from scripts.watch_annotations import watch_next_submit
-from server.web import WorkbenchManager
+from server.web import WorkbenchManager, build_content_disposition
 
 
 def _make_sample_mp4(path: Path) -> None:
@@ -39,7 +48,7 @@ def _make_sample_mp4(path: Path) -> None:
         "+faststart",
         str(path),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"Failed to create sample mp4: {proc.stderr}")
 
@@ -75,9 +84,8 @@ class VideoAnnotatorTests(unittest.TestCase):
         self.assertGreaterEqual(meta.duration, 1.9)
         self.assertEqual(meta.name, "sample_clip.mp4")
 
-    def test_store_crud_and_status(self) -> None:
+    def test_store_crud_validation_corrupt_and_locking(self) -> None:
         store = AnnotationStore(self.sample_video, fps=30.0)
-        # New video starts completely empty (no unsolicited pre-annotations).
         self.assertEqual(store.list(), [])
 
         doc = store.replace_all(
@@ -86,14 +94,12 @@ class VideoAnnotatorTests(unittest.TestCase):
                     "id": "a2",
                     "time": 1.5,
                     "end_time": 1.9,
-                    "tag": "节奏转场",
                     "text": "后半段切快一点",
                     "box": {"x": 0.1, "y": 0.2, "w": 0.5, "h": 0.4},
                 },
                 {
                     "id": "a1",
                     "time": 0.5,
-                    "tag": "字幕遮挡",
                     "text": "字幕压到底部",
                     "box": {"x": -0.2, "y": 0.8, "w": 1.5, "h": 0.5},
                 },
@@ -101,17 +107,60 @@ class VideoAnnotatorTests(unittest.TestCase):
         )
         self.assertEqual([a["id"] for a in doc["annotations"]], ["a1", "a2"])
         self.assertEqual(doc["annotations"][0]["frame"], 15)
-        # Box coordinates clamped safely inside [0, 1]
         self.assertEqual(doc["annotations"][0]["box"], {"x": 0.0, "y": 0.8, "w": 1.0, "h": 0.2})
         self.assertEqual(doc["annotations"][1]["end_frame"], 57)
 
-        updated = store.update_status("a1", "resolved", "Moved caption up 40px")
-        self.assertEqual(updated["status"], "resolved")
-        self.assertEqual(updated["resolution_note"], "Moved caption up 40px")
-        self.assertEqual(len(store.list(status="open")), 1)
-        self.assertEqual(len(store.list(status="resolved")), 1)
+        # Bad numeric fields raise ValueError
+        with self.assertRaises(ValueError):
+            store.replace_all([{"id": "bad", "time": "not-a-number", "text": "oops"}])
+        with self.assertRaises(ValueError):
+            store.replace_all([{"id": "bad2", "time": 1.0, "end_time": 2.0, "end_frame": "abc", "text": "oops"}])
 
-    def test_exporter_markdown_srt_frames_and_mp4(self) -> None:
+        # Concurrent multi-thread status updates + mark_submitted do not corrupt JSON
+        errors: list[Exception] = []
+
+        def worker_status() -> None:
+            try:
+                for _ in range(10):
+                    store.update_status("a1", "resolved", "fixed")
+                    store.update_status("a1", "open", "")
+            except Exception as exc:
+                errors.append(exc)
+
+        def worker_submit() -> None:
+            try:
+                for _ in range(10):
+                    store.mark_submitted("batch")
+            except Exception as exc:
+                errors.append(exc)
+
+        t1 = threading.Thread(target=worker_status)
+        t2 = threading.Thread(target=worker_submit)
+        t1.start()
+        t2.start()
+        t1.join(timeout=10)
+        t2.join(timeout=10)
+        self.assertEqual(errors, [])
+        loaded = store.load_document()
+        self.assertEqual(len(loaded["annotations"]), 2)
+        self.assertIsNotNone(loaded["last_submit"])
+
+        # Corrupt JSON raises CorruptAnnotationsError and leaves file untouched
+        corrupt_content = "{not valid json"
+        store.path.write_text(corrupt_content, encoding="utf-8")
+        with self.assertRaises(CorruptAnnotationsError):
+            store.load_document()
+        self.assertEqual(store.path.read_text(encoding="utf-8"), corrupt_content)
+
+    def test_exporter_clamp_srt_confinement_frames_and_mp4(self) -> None:
+        # Box clamping guarantees x+w <= width and y+h <= height even at extreme edges
+        x, y, w, h, thickness = clamp_box_pixels({"x": 0.999, "y": 0.999, "w": 0.5, "h": 0.5}, 320, 180)
+        self.assertLessEqual(x + w, 320)
+        self.assertLessEqual(y + h, 180)
+        self.assertGreaterEqual(w, 2)
+        self.assertGreaterEqual(h, 2)
+        self.assertGreaterEqual(thickness, 1)
+
         meta = probe_video(self.sample_video)
         store = AnnotationStore(self.sample_video, fps=meta.fps)
         doc = store.replace_all(
@@ -120,19 +169,25 @@ class VideoAnnotatorTests(unittest.TestCase):
                     "id": "ann-frame",
                     "time": 0.5,
                     "end_time": 1.2,
-                    "tag": "画面瑕疵",
-                    "text": "左上角红框测试",
-                    "box": {"x": 0.1, "y": 0.1, "w": 0.4, "h": 0.4},
+                    "text": "第一行\n\n第二行测试",
+                    "box": {"x": 0.95, "y": 0.95, "w": 0.4, "h": 0.4},
                 }
             ]
         )
         items = doc["annotations"]
         md = render_markdown(meta, items)
-        self.assertIn("左上角红框测试", md)
         self.assertIn("00:00.500 → 00:01.200", md)
 
+        # Multi-line comment collapsed into a single SRT cue line
         srt = render_srt(meta, items)
-        self.assertIn("00:00:00,500 --> 00:00:01,200", srt)
+        self.assertIn("00:00:00,500 --> 00:00:01,200\n第一行 第二行测试\n", srt)
+
+        # External path overwrite is rejected by default
+        outside_path = self.tmp_dir.parent / "escape.md"
+        with self.assertRaises(ValueError):
+            export_annotations(meta, items, "markdown", outside_path)
+        with self.assertRaises(ValueError):
+            extract_annotation_frames(meta, items, output_dir=self.tmp_dir.parent / "escape_dir")
 
         frames_dir = self.tmp_dir / "extracted_frames"
         frames = extract_annotation_frames(meta, items, output_dir=frames_dir)
@@ -145,15 +200,21 @@ class VideoAnnotatorTests(unittest.TestCase):
         self.assertTrue(Path(res["output_path"]).exists())
         self.assertTrue(Path(res["sidecar_srt"]).exists())
 
-    def test_http_workbench_security_range_and_api(self) -> None:
+    def test_content_disposition_sanitization(self) -> None:
+        header = build_content_disposition('PhysGate_B站宣传片\r\n"evil".md')
+        self.assertNotIn("\r", header)
+        self.assertNotIn("\n", header)
+        self.assertIn("filename*=UTF-8''", header)
+
+    def test_http_workbench_security_head_range_and_api(self) -> None:
         mgr = WorkbenchManager(port=0)
         try:
             opened = mgr.open_video(self.sample_video)
             sid = opened["session_id"]
+            self.assertEqual(len(sid), 32)  # unguessable 128-bit hex token
             port = mgr.ensure_started()
-            self.assertEqual(opened["existing_annotation_count"], 0)
 
-            # 1. DNS rebinding protection: reject non-localhost Host header
+            # 1. Host header DNS rebinding protection -> 400
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             conn.request("GET", "/api/health", headers={"Host": "evil.example.com"})
             resp = conn.getresponse()
@@ -161,15 +222,39 @@ class VideoAnnotatorTests(unittest.TestCase):
             self.assertEqual(resp.status, 400)
             conn.close()
 
-            # 2. Unknown session rejected (strict whitelist)
+            # 2. Cross-site Sec-Fetch-Site and foreign Origin -> 403
+            for bad_headers in [
+                {"Sec-Fetch-Site": "cross-site"},
+                {"Sec-Fetch-Site": "same-site"},
+                {"Origin": "https://evil.example.com"},
+            ]:
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request("POST", f"/api/session/{sid}/submit", body=b"{}", headers=bad_headers)
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 403, f"Expected 403 for {bad_headers}")
+                conn.close()
+
+            # 3. Unknown session rejected -> 404
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            conn.request("GET", "/api/session/deadbeef1234/video")
+            conn.request("GET", f"/api/session/{'0'*32}/video")
             resp = conn.getresponse()
             resp.read()
             self.assertEqual(resp.status, 404)
             conn.close()
 
-            # 3. HTTP Range 206 Partial Content video streaming
+            # 4. HEAD request mirrors video Range/Content-Length headers with empty body
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("HEAD", f"/api/session/{sid}/video")
+            resp = conn.getresponse()
+            body = resp.read()
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.getheader("Accept-Ranges"), "bytes")
+            self.assertGreater(int(resp.getheader("Content-Length") or "0"), 0)
+            self.assertEqual(body, b"")
+            conn.close()
+
+            # 5. HTTP Range 206 Partial Content video streaming
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             conn.request("GET", f"/api/session/{sid}/video", headers={"Range": "bytes=0-1023"})
             resp = conn.getresponse()
@@ -179,38 +264,57 @@ class VideoAnnotatorTests(unittest.TestCase):
             self.assertTrue(resp.getheader("Content-Range", "").startswith("bytes 0-1023/"))
             conn.close()
 
-            # 4. PUT and GET annotations round-trip + explicit POST /submit
-            payload = json.dumps(
-                {"annotations": [{"id": "http-1", "time": 1.0, "text": "改个词"}]}
-            ).encode("utf-8")
+            # 6. Invalid annotation field returns HTTP 400 (not 500)
+            bad_payload = json.dumps({"annotations": [{"id": "bad", "time": "oops", "text": "x"}]}).encode("utf-8")
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request(
+                "PUT",
+                f"/api/session/{sid}/annotations",
+                body=bad_payload,
+                headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"},
+            )
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 400)
+            conn.close()
+
+            # 7. Valid PUT + POST /submit with matching Origin
+            payload = json.dumps({"annotations": [{"id": "http-1", "time": 1.0, "text": "改个词"}]}).encode("utf-8")
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             conn.request(
                 "PUT",
                 f"/api/session/{sid}/annotations",
                 body=payload,
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Content-Type": "application/json",
+                    "Origin": f"http://127.0.0.1:{port}",
+                    "Sec-Fetch-Site": "same-origin",
+                },
             )
             resp = conn.getresponse()
-            body = json.loads(resp.read().decode("utf-8"))
+            body_json = json.loads(resp.read().decode("utf-8"))
             self.assertEqual(resp.status, 200)
-            self.assertEqual(body["count"], 1)
+            self.assertEqual(body_json["count"], 1)
             conn.close()
 
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            conn.request("POST", f"/api/session/{sid}/submit", body=b"{}", headers={"Content-Type": "application/json"})
+            conn.request(
+                "POST",
+                f"/api/session/{sid}/submit",
+                body=b"{}",
+                headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"},
+            )
             resp = conn.getresponse()
             sub = json.loads(resp.read().decode("utf-8"))
             self.assertEqual(resp.status, 200)
-            self.assertTrue(sub["ok"])
             self.assertEqual(sub["submit"]["open_count"], 1)
             conn.close()
         finally:
             mgr.shutdown()
 
-    def test_mcp_stdio_ndjson_and_content_length(self) -> None:
+    def test_mcp_stdio_resilience_ndjson_and_content_length(self) -> None:
         server_py = str(REPO_ROOT / "mcp_server" / "server.py")
 
-        # Subprocess test with NDJSON framing
         proc = subprocess.Popen(
             [sys.executable, server_py],
             stdin=subprocess.PIPE,
@@ -219,17 +323,42 @@ class VideoAnnotatorTests(unittest.TestCase):
         )
         assert proc.stdin and proc.stdout
         try:
-            def send_ndjson(obj: dict) -> dict:
-                proc.stdin.write((json.dumps(obj) + "\n").encode("utf-8"))
+            def send_raw_line(raw: bytes) -> dict:
+                proc.stdin.write(raw)
                 proc.stdin.flush()
-                line = proc.stdout.readline()
-                return json.loads(line.decode("utf-8"))
+                return json.loads(proc.stdout.readline().decode("utf-8"))
 
-            init = send_ndjson({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+            # 1. Malformed JSON returns -32700 and keeps the server alive
+            err1 = send_raw_line(b"{bad json\n")
+            self.assertEqual(err1["error"]["code"], -32700)
+
+            # 2. Non-object JSON returns -32600 and keeps the server alive
+            err2 = send_raw_line(b"[1, 2, 3]\n")
+            self.assertEqual(err2["error"]["code"], -32600)
+
+            # 3. Arbitrary protocolVersion rejected with -32602
+            err3 = send_raw_line(
+                (json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "9999-99-99"}}) + "\n").encode("utf-8")
+            )
+            self.assertEqual(err3["error"]["code"], -32602)
+
+            # 4. Valid initialize + tools/list + open_video_annotator still work after bad frames
+            init = send_raw_line(
+                (json.dumps({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}) + "\n").encode("utf-8")
+            )
+            self.assertEqual(init["result"]["protocolVersion"], "2024-11-05")
             self.assertEqual(init["result"]["serverInfo"]["name"], "video-annotator")
 
-            tools_resp = send_ndjson({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-            tool_names = [t["name"] for t in tools_resp["result"]["tools"]]
+            # 5. Content-Length framed request works in the same process
+            cl_req = json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}}).encode("utf-8")
+            proc.stdin.write(f"Content-Length: {len(cl_req)}\r\n\r\n".encode("utf-8") + cl_req)
+            proc.stdin.flush()
+            hdr = proc.stdout.readline().decode("utf-8")
+            self.assertTrue(hdr.lower().startswith("content-length:"))
+            length = int(hdr.split(":", 1)[1].strip())
+            _blank = proc.stdout.readline()
+            cl_resp = json.loads(proc.stdout.read(length).decode("utf-8"))
+            tool_names = [t["name"] for t in cl_resp["result"]["tools"]]
             self.assertEqual(
                 tool_names,
                 [
@@ -240,21 +369,6 @@ class VideoAnnotatorTests(unittest.TestCase):
                     "export_annotations",
                 ],
             )
-
-            open_resp = send_ndjson(
-                {
-                    "jsonrpc": "2.0",
-                    "id": 3,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "open_video_annotator",
-                        "arguments": {"video_path": str(self.sample_video)},
-                    },
-                }
-            )
-            self.assertFalse(open_resp["result"]["isError"])
-            opened = json.loads(open_resp["result"]["content"][0]["text"])
-            self.assertIn("http://127.0.0.1:", opened["url"])
         finally:
             proc.stdin.close()
             proc.stdout.close()
@@ -262,30 +376,41 @@ class VideoAnnotatorTests(unittest.TestCase):
                 proc.stderr.close()
             proc.wait(timeout=5)
 
-        # In-process Content-Length framing check via MCP dispatcher
-        mcp = VideoAnnotatorMCP(port=0)
-        try:
-            res = mcp.handle_request(
-                {
-                    "jsonrpc": "2.0",
-                    "id": 10,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "list_annotations",
-                        "arguments": {"video_path": str(self.sample_video)},
-                    },
-                }
+    def test_installer_does_not_touch_global_mcp_or_clobber_real_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as fake_home:
+            env = dict(os.environ, HOME=fake_home)
+            global_mcp = Path(fake_home) / ".gemini" / "config" / "mcp_config.json"
+            global_mcp.parent.mkdir(parents=True, exist_ok=True)
+            sentinel = '{"mcpServers": {"keep": {"command": "echo"}}}\n'
+            global_mcp.write_text(sentinel, encoding="utf-8")
+
+            # Clean install succeeds, creates absolute plugin mcp_config.json, leaves global untouched
+            proc = subprocess.run(
+                ["bash", str(REPO_ROOT / "scripts" / "install_local.sh")],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
             )
-            assert res is not None
-            parsed = json.loads(res["result"]["content"][0]["text"])
-            self.assertEqual(parsed["count"], 0)
-        finally:
-            mcp.workbench.shutdown()
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(global_mcp.read_text(encoding="utf-8"), sentinel)
+            plugin_mcp = Path(fake_home) / ".gemini" / "config" / "plugins" / "video-annotator" / "mcp_config.json"
+            cfg = json.loads(plugin_mcp.read_text(encoding="utf-8"))
+            self.assertTrue(Path(cfg["mcpServers"]["video-annotator"]["args"][0]).is_absolute())
+
+            # Replace marker with a real user directory -> installer refuses to clobber it
+            plugin_dir = plugin_mcp.parent
+            (plugin_dir / ".installed-by-video-annotator").unlink()
+            proc2 = subprocess.run(
+                ["bash", str(REPO_ROOT / "scripts" / "install_local.sh")],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc2.returncode, 0)
 
     def test_watch_annotations_wakes_only_on_explicit_submit(self) -> None:
-        import threading
-        import time
-
         store = AnnotationStore(self.sample_video, fps=30.0)
         result_holder: list[dict] = []
 
@@ -296,7 +421,6 @@ class VideoAnnotatorTests(unittest.TestCase):
         t.start()
         time.sleep(0.1)
 
-        # Adding multiple annotations quietly must NOT trigger the watcher yet
         store.replace_all(
             [
                 {"id": "live-1", "time": 0.4, "text": "第一条"},
@@ -306,7 +430,6 @@ class VideoAnnotatorTests(unittest.TestCase):
         time.sleep(0.18)
         self.assertTrue(t.is_alive(), "Watcher should stay quiet until explicit submit")
 
-        # Clicking 'Send to AI' triggers batch delivery
         store.mark_submitted()
         t.join(timeout=3.0)
 

@@ -21,10 +21,10 @@ Scrub local videos frame by frame in Antigravity's built-in browser, draw red sp
 
 ```bash
 chmod +x scripts/install_local.sh
-./scripts/install_local.sh --register-mcp
+./scripts/install_local.sh
 ```
 
-This symlinks the plugin into `~/.gemini/config/plugins/video-annotator` and registers the `video-annotator` stdio MCP server in `~/.gemini/config/mcp_config.json`. Reload Antigravity to activate the MCP tools.
+This installs the plugin into `~/.gemini/config/plugins/video-annotator` with an absolute-path `mcp_config.json` discovered automatically by Antigravity (without modifying your global `~/.gemini/config/mcp_config.json`). Reload Antigravity to activate the MCP tools.
 
 ## Standalone CLI Usage
 

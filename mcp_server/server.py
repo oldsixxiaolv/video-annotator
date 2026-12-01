@@ -22,6 +22,8 @@ from server.web import WorkbenchManager
 SERVER_NAME = "video-annotator"
 SERVER_VERSION = "0.1.0"
 PROTOCOL_VERSION = "2024-11-05"
+SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18"}
+MAX_MESSAGE_BYTES = 1024 * 1024  # 1 MiB cap on incoming JSON-RPC frames
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -81,7 +83,7 @@ TOOLS: list[dict[str, Any]] = [
                 "annotation_ids": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional subset of annotation IDs to extract; omit to extract all open annotations (or all if status='all').",
+                    "description": "Optional subset of annotation IDs to extract; omit to extract open annotations.",
                 },
                 "status": {
                     "type": "string",
@@ -90,7 +92,7 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "output_dir": {
                     "type": "string",
-                    "description": "Optional directory path to save extracted PNG frames.",
+                    "description": "Optional directory path inside the video's parent directory to save PNG frames.",
                 },
             },
             "required": ["video_path"],
@@ -146,7 +148,7 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "output_path": {
                     "type": "string",
-                    "description": "Optional explicit output file path.",
+                    "description": "Optional explicit output file path inside the video's parent directory.",
                 },
             },
             "required": ["video_path", "format"],
@@ -156,27 +158,56 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
+class FrameError(Exception):
+    """Structured JSON-RPC frame error that keeps the MCP stdio loop alive."""
+
+    def __init__(self, code: int, message: str, use_ndjson: bool = True) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.use_ndjson = use_ndjson
+
+
 class VideoAnnotatorMCP:
     """Stateless-tool + shared-workbench MCP request dispatcher."""
 
     def __init__(self, port: int = 0) -> None:
         self.workbench = WorkbenchManager(port=port)
 
-    def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:
-        method = req.get("method")
+    def handle_request(self, req: Any) -> dict[str, Any] | None:
+        if not isinstance(req, dict):
+            return self._error(None, -32600, "Invalid Request: message must be a JSON object")
+
+        if req.get("jsonrpc") != "2.0" or not isinstance(req.get("method"), str):
+            return self._error(req.get("id"), -32600, "Invalid Request: expected jsonrpc '2.0' and string method")
+
+        method = req["method"]
         req_id = req.get("id")
-        params = req.get("params") or {}
+        params = req.get("params")
+        if params is None:
+            params = {}
+        elif not isinstance(params, dict):
+            if req_id is None:
+                return None
+            return self._error(req_id, -32602, "Invalid params: expected JSON object")
 
         # Notifications have no id and expect no response.
         if req_id is None:
             return None
 
         if method == "initialize":
-            client_proto = params.get("protocolVersion") or PROTOCOL_VERSION
+            client_proto = params.get("protocolVersion")
+            if client_proto is not None:
+                if not isinstance(client_proto, str) or client_proto not in SUPPORTED_PROTOCOL_VERSIONS:
+                    return self._error(
+                        req_id,
+                        -32602,
+                        f"Unsupported protocolVersion '{client_proto}'. Supported: {sorted(SUPPORTED_PROTOCOL_VERSIONS)}",
+                    )
             return self._ok(
                 req_id,
                 {
-                    "protocolVersion": client_proto,
+                    "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
                 },
@@ -191,6 +222,8 @@ class VideoAnnotatorMCP:
         if method == "tools/call":
             name = params.get("name")
             arguments = params.get("arguments") or {}
+            if not isinstance(arguments, dict):
+                return self._error(req_id, -32602, "Invalid params: tool arguments must be an object")
             try:
                 result = self._call_tool(str(name), arguments)
                 return self._ok(
@@ -214,11 +247,7 @@ class VideoAnnotatorMCP:
                     },
                 )
 
-        return {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "error": {"code": -32601, "message": f"Method not found: {method}"},
-        }
+        return self._error(req_id, -32601, f"Method not found: {method}")
 
     def _call_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         if name == "open_video_annotator":
@@ -256,8 +285,14 @@ class VideoAnnotatorMCP:
                 items = store.list()
             else:
                 items = store.list(status=status)
-            out_dir = Path(args["output_dir"]).expanduser().resolve() if args.get("output_dir") else None
-            frames = extract_annotation_frames(meta, items, output_dir=out_dir, annotation_ids=ids)
+            out_dir = Path(args["output_dir"]) if args.get("output_dir") else None
+            frames = extract_annotation_frames(
+                meta,
+                items,
+                output_dir=out_dir,
+                annotation_ids=ids,
+                allow_external_output=False,
+            )
             return {
                 "video": meta.name,
                 "extracted_count": len(frames),
@@ -287,36 +322,67 @@ class VideoAnnotatorMCP:
                 raise ValueError("video_path and format are required")
             meta = probe_video(video_path)
             store = AnnotationStore(video_path, fps=meta.fps)
-            return export_annotations(meta, store.list(), str(fmt), args.get("output_path"))
+            return export_annotations(
+                meta,
+                store.list(),
+                str(fmt),
+                args.get("output_path"),
+                allow_external_output=False,
+            )
 
         raise ValueError(f"Unknown tool: {name}")
 
     def _ok(self, req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
         return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
+    def _error(self, req_id: Any, code: int, message: str) -> dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
 
-def _read_message(stdin: Any) -> tuple[dict[str, Any] | None, bool]:
-    """Read one MCP JSON-RPC message; supports both NDJSON and Content-Length framing."""
+
+def _read_message(stdin: Any) -> tuple[Any, bool, bool]:
+    """Read one MCP JSON-RPC message; returns (obj, use_ndjson, is_eof).
+
+    Raises FrameError on malformed JSON or oversized Content-Length without terminating the server.
+    """
     while True:
-        line = stdin.readline()
+        line = stdin.readline(MAX_MESSAGE_BYTES + 1)
         if not line:
-            return None, True
+            return None, True, True
+        if len(line) > MAX_MESSAGE_BYTES:
+            # Drain remainder of oversized line
+            while line and not line.endswith(b"\n"):
+                line = stdin.readline(65536)
+            raise FrameError(-32600, f"Message exceeds {MAX_MESSAGE_BYTES} byte limit", use_ndjson=True)
         stripped = line.strip()
         if not stripped:
             continue
         lower = stripped.lower()
         if lower.startswith(b"content-length:"):
-            length = int(stripped.split(b":", 1)[1].strip())
-            # Consume remaining headers until empty line
+            try:
+                length = int(stripped.split(b":", 1)[1].strip())
+            except ValueError as exc:
+                raise FrameError(-32700, "Invalid Content-Length header", use_ndjson=False) from exc
+            # Consume remaining headers until blank line
             while True:
-                hdr = stdin.readline()
+                hdr = stdin.readline(65536)
                 if not hdr or hdr in (b"\r\n", b"\n"):
                     break
+            if length < 0 or length > MAX_MESSAGE_BYTES:
+                # Drain capped oversized body safely if reasonable, else reject
+                if 0 < length <= 16 * MAX_MESSAGE_BYTES:
+                    stdin.read(length)
+                raise FrameError(-32600, f"Content-Length {length} out of bounds (max {MAX_MESSAGE_BYTES})", use_ndjson=False)
             body = stdin.read(length)
-            if not body:
-                return None, False
-            return json.loads(body.decode("utf-8")), False
-        return json.loads(stripped.decode("utf-8")), True
+            if not body or len(body) < length:
+                return None, False, True
+            try:
+                return json.loads(body.decode("utf-8")), False, False
+            except Exception as exc:
+                raise FrameError(-32700, f"Parse error: {exc}", use_ndjson=False) from exc
+        try:
+            return json.loads(stripped.decode("utf-8")), True, False
+        except Exception as exc:
+            raise FrameError(-32700, f"Parse error: {exc}", use_ndjson=True) from exc
 
 
 def _write_message(stdout: Any, msg: dict[str, Any], use_ndjson: bool) -> None:
@@ -337,10 +403,11 @@ def main() -> None:
     try:
         while True:
             try:
-                msg, use_ndjson = _read_message(raw_in)
-            except Exception:
-                break
-            if msg is None:
+                msg, use_ndjson, is_eof = _read_message(raw_in)
+            except FrameError as err:
+                _write_message(raw_out, server._error(None, err.code, err.message), err.use_ndjson)
+                continue
+            if is_eof:
                 break
             resp = server.handle_request(msg)
             if resp is not None:

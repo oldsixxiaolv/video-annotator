@@ -1,13 +1,13 @@
-"""Threaded local HTTP Range server with Host validation and session file whitelisting."""
+"""Threaded local HTTP Range server with Host/Origin/Fetch-Site checks and unguessable sessions."""
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import http.server
 import json
 import mimetypes
 import re
+import secrets
 import socketserver
 import sys
 import threading
@@ -22,10 +22,22 @@ if str(REPO_ROOT) not in sys.path:
 
 from core.exporter import render_markdown, render_srt
 from core.probe import VideoMetadata, probe_video
-from core.store import AnnotationStore
+from core.store import AnnotationStore, CorruptAnnotationsError
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+SESSION_ID_RE = r"[a-f0-9]{32}"
+
+
+def build_content_disposition(filename: str) -> str:
+    """Build a safe RFC 5987 Content-Disposition header immune to header injection & Unicode loss."""
+    clean = re.sub(r"[\r\n\"\\]+", "_", filename).strip() or "annotations"
+    ascii_fallback = re.sub(r"[^\x20-\x7e]+", "_", clean).strip("_")
+    if not ascii_fallback or ascii_fallback.startswith("."):
+        ext = Path(clean).suffix
+        ascii_fallback = f"annotations{ext}"
+    encoded = urllib.parse.quote(clean, safe="")
+    return f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded}'
 
 
 @dataclass
@@ -36,21 +48,24 @@ class VideoSession:
 
 
 class SessionRegistry:
-    """Thread-safe whitelist registry mapping opaque session IDs to local videos."""
+    """Thread-safe whitelist registry mapping unguessable session tokens to local videos."""
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._sessions: dict[str, VideoSession] = {}
+        self._path_to_sid: dict[str, str] = {}
         self._latest_id: str | None = None
 
     def register(self, video_path: str | Path) -> VideoSession:
         resolved = Path(video_path).expanduser().resolve()
-        sid = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:12]
+        key = str(resolved)
         meta = probe_video(resolved)
         store = AnnotationStore(resolved, fps=meta.fps)
-        session = VideoSession(session_id=sid, meta=meta, store=store)
         with self._lock:
+            sid = self._path_to_sid.get(key) or secrets.token_hex(16)
+            session = VideoSession(session_id=sid, meta=meta, store=store)
             self._sessions[sid] = session
+            self._path_to_sid[key] = sid
             self._latest_id = sid
         return session
 
@@ -98,23 +113,49 @@ class AnnotatorHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             "[::1]",
         }
 
+    def allowed_origins(self) -> set[str]:
+        p = self.bound_port
+        return {
+            f"http://127.0.0.1:{p}",
+            f"http://localhost:{p}",
+            f"http://[::1]:{p}",
+        }
+
 
 class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server: AnnotatorHTTPServer
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Keep stdio clean when hosted alongside a stdio MCP server.
         return
 
-    def _validate_host(self) -> bool:
+    def _validate_request_origin(self) -> bool:
+        """Protect against DNS rebinding and cross-site CSRF on every route."""
         host = (self.headers.get("Host") or "").strip().lower()
         if host not in self.server.allowed_hosts():
             self._send_json(400, {"error": "Invalid Host header"})
             return False
+
+        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if fetch_site in {"cross-site", "same-site"}:
+            self._send_json(403, {"error": "Cross-site requests are forbidden"})
+            return False
+
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if origin and origin not in self.server.allowed_origins():
+            self._send_json(403, {"error": "Origin not allowed"})
+            return False
+
         return True
 
-    def _send_bytes(self, code: int, body: bytes, content_type: str, extra_headers: dict[str, str] | None = None) -> None:
+    def _send_bytes(
+        self,
+        code: int,
+        body: bytes,
+        content_type: str,
+        extra_headers: dict[str, str] | None = None,
+        head_only: bool = False,
+    ) -> None:
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -123,14 +164,21 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
             for k, v in extra_headers.items():
                 self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(body)
+        if not head_only:
+            self.wfile.write(body)
 
-    def _send_json(self, code: int, obj: Any) -> None:
+    def _send_json(self, code: int, obj: Any, head_only: bool = False) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        self._send_bytes(code, body, "application/json; charset=utf-8")
+        self._send_bytes(code, body, "application/json; charset=utf-8", head_only=head_only)
+
+    def do_HEAD(self) -> None:
+        self._handle_read(head_only=True)
 
     def do_GET(self) -> None:
-        if not self._validate_host():
+        self._handle_read(head_only=False)
+
+    def _handle_read(self, head_only: bool) -> None:
+        if not self._validate_request_origin():
             return
 
         parsed = urllib.parse.urlsplit(self.path)
@@ -138,61 +186,83 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if path in ("/", "/index.html"):
             html = (WEB_DIR / "index.html").read_bytes()
-            self._send_bytes(200, html, "text/html; charset=utf-8")
+            self._send_bytes(200, html, "text/html; charset=utf-8", head_only=head_only)
             return
 
         if path == "/api/health":
-            self._send_json(200, {"ok": True, "sessions": len(self.server.registry.list_sessions())})
+            self._send_json(200, {"ok": True, "sessions": len(self.server.registry.list_sessions())}, head_only=head_only)
             return
 
         if path == "/api/sessions":
-            self._send_json(200, {"sessions": self.server.registry.list_sessions()})
+            self._send_json(200, {"sessions": self.server.registry.list_sessions()}, head_only=head_only)
             return
 
-        m = re.match(r"^/api/session/([a-f0-9]{12})/(meta|annotations|video|export/markdown|export/srt)$", path)
+        m = re.match(
+            rf"^/api/session/({SESSION_ID_RE})/(meta|annotations|video|export/markdown|export/srt)$",
+            path,
+        )
         if m:
             sid, action = m.group(1), m.group(2)
             session = self.server.registry.get(sid)
             if not session:
-                self._send_json(404, {"error": f"Unknown session: {sid}"})
+                self._send_json(404, {"error": f"Unknown session: {sid}"}, head_only=head_only)
                 return
 
             if action == "meta":
                 payload = session.meta.to_dict()
                 payload["session_id"] = session.session_id
                 payload["annotations_path"] = str(session.store.path)
-                self._send_json(200, payload)
+                self._send_json(200, payload, head_only=head_only)
                 return
 
             if action == "annotations":
-                self._send_json(200, session.store.load_document())
+                try:
+                    doc = session.store.load_document()
+                except CorruptAnnotationsError as exc:
+                    self._send_json(422, {"error": str(exc)}, head_only=head_only)
+                    return
+                self._send_json(200, doc, head_only=head_only)
                 return
 
             if action == "video":
-                self._serve_video(session.meta.path)
+                self._serve_video(session.meta.path, head_only=head_only)
                 return
 
             if action == "export/markdown":
-                md = render_markdown(session.meta, session.store.list()).encode("utf-8")
+                try:
+                    items = session.store.list()
+                except CorruptAnnotationsError as exc:
+                    self._send_json(422, {"error": str(exc)}, head_only=head_only)
+                    return
+                md = render_markdown(session.meta, items).encode("utf-8")
+                disp = build_content_disposition(f"{Path(session.meta.name).stem}_annotations.md")
                 self._send_bytes(
                     200,
                     md,
                     "text/markdown; charset=utf-8",
-                    {"Content-Disposition": f'attachment; filename="{Path(session.meta.name).stem}_annotations.md"'},
+                    {"Content-Disposition": disp},
+                    head_only=head_only,
                 )
                 return
 
             if action == "export/srt":
-                srt = render_srt(session.meta, session.store.list()).encode("utf-8")
+                try:
+                    items = session.store.list()
+                except CorruptAnnotationsError as exc:
+                    self._send_json(422, {"error": str(exc)}, head_only=head_only)
+                    return
+                srt = render_srt(session.meta, items).encode("utf-8")
+                disp = build_content_disposition(f"{Path(session.meta.name).stem}_annotations.srt")
                 self._send_bytes(
                     200,
                     srt,
                     "text/plain; charset=utf-8",
-                    {"Content-Disposition": f'attachment; filename="{Path(session.meta.name).stem}_annotations.srt"'},
+                    {"Content-Disposition": disp},
+                    head_only=head_only,
                 )
                 return
 
-        self._send_json(404, {"error": "Not found"})
+        self._send_json(404, {"error": "Not found"}, head_only=head_only)
 
     def do_PUT(self) -> None:
         self._handle_write()
@@ -201,11 +271,11 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
         self._handle_write()
 
     def _handle_write(self) -> None:
-        if not self._validate_host():
+        if not self._validate_request_origin():
             return
 
         parsed = urllib.parse.urlsplit(self.path)
-        m = re.match(r"^/api/session/([a-f0-9]{12})/(annotations|submit)$", parsed.path)
+        m = re.match(rf"^/api/session/({SESSION_ID_RE})/(annotations|submit)$", parsed.path)
         if not m:
             self._send_json(404, {"error": "Not found"})
             return
@@ -235,7 +305,11 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if action == "submit":
             note = str(data.get("note") or "") if isinstance(data, dict) else ""
-            submit_info = session.store.mark_submitted(note=note)
+            try:
+                submit_info = session.store.mark_submitted(note=note)
+            except CorruptAnnotationsError as exc:
+                self._send_json(422, {"error": str(exc)})
+                return
             self._send_json(200, {"ok": True, "submit": submit_info})
             return
 
@@ -244,7 +318,15 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(400, {"error": "Expected a list or {annotations: [...]}"})
             return
 
-        doc = session.store.replace_all(items)
+        try:
+            doc = session.store.replace_all(items)
+        except CorruptAnnotationsError as exc:
+            self._send_json(422, {"error": str(exc)})
+            return
+        except ValueError as exc:
+            self._send_json(400, {"error": f"Invalid annotation field: {exc}"})
+            return
+
         self._send_json(
             200,
             {
@@ -255,10 +337,10 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
             },
         )
 
-    def _serve_video(self, video_path_str: str) -> None:
+    def _serve_video(self, video_path_str: str, head_only: bool = False) -> None:
         video_path = Path(video_path_str)
         if not video_path.exists() or not video_path.is_file():
-            self._send_json(404, {"error": "Video file no longer exists on disk"})
+            self._send_json(404, {"error": "Video file no longer exists on disk"}, head_only=head_only)
             return
 
         file_size = video_path.stat().st_size
@@ -312,6 +394,9 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
         self.end_headers()
+
+        if head_only:
+            return
 
         with video_path.open("rb") as f:
             f.seek(start)

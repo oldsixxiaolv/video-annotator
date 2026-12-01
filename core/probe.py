@@ -62,7 +62,14 @@ def probe_video(video_path: str | Path) -> VideoMetadata:
         "-show_streams",
         str(path),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
     if proc.returncode != 0:
         raise RuntimeError(f"ffprobe failed ({proc.returncode}): {proc.stderr.strip()}")
 
