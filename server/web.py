@@ -1,0 +1,385 @@
+"""Threaded local HTTP Range server with Host validation and session file whitelisting."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import http.server
+import json
+import mimetypes
+import re
+import socketserver
+import threading
+import urllib.parse
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from core.exporter import render_markdown, render_srt
+from core.probe import VideoMetadata, probe_video
+from core.store import AnnotationStore
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+@dataclass
+class VideoSession:
+    session_id: str
+    meta: VideoMetadata
+    store: AnnotationStore
+
+
+class SessionRegistry:
+    """Thread-safe whitelist registry mapping opaque session IDs to local videos."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._sessions: dict[str, VideoSession] = {}
+        self._latest_id: str | None = None
+
+    def register(self, video_path: str | Path) -> VideoSession:
+        resolved = Path(video_path).expanduser().resolve()
+        sid = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:12]
+        meta = probe_video(resolved)
+        store = AnnotationStore(resolved, fps=meta.fps)
+        session = VideoSession(session_id=sid, meta=meta, store=store)
+        with self._lock:
+            self._sessions[sid] = session
+            self._latest_id = sid
+        return session
+
+    def get(self, session_id: str | None) -> VideoSession | None:
+        with self._lock:
+            if not session_id:
+                return self._sessions.get(self._latest_id) if self._latest_id else None
+            return self._sessions.get(session_id)
+
+    def list_sessions(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [
+                {
+                    "session_id": s.session_id,
+                    "name": s.meta.name,
+                    "duration": s.meta.duration,
+                    "fps": s.meta.fps,
+                    "width": s.meta.width,
+                    "height": s.meta.height,
+                }
+                for s in self._sessions.values()
+            ]
+
+
+class AnnotatorHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, server_address: tuple[str, int], registry: SessionRegistry) -> None:
+        self.registry = registry
+        super().__init__(server_address, AnnotatorRequestHandler)
+
+    @property
+    def bound_port(self) -> int:
+        return int(self.server_address[1])
+
+    def allowed_hosts(self) -> set[str]:
+        p = self.bound_port
+        return {
+            f"127.0.0.1:{p}",
+            f"localhost:{p}",
+            f"[::1]:{p}",
+            "127.0.0.1",
+            "localhost",
+            "[::1]",
+        }
+
+
+class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server: AnnotatorHTTPServer
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # Keep stdio clean when hosted alongside a stdio MCP server.
+        return
+
+    def _validate_host(self) -> bool:
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host not in self.server.allowed_hosts():
+            self._send_json(400, {"error": "Invalid Host header"})
+            return False
+        return True
+
+    def _send_bytes(self, code: int, body: bytes, content_type: str, extra_headers: dict[str, str] | None = None) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, code: int, obj: Any) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self._send_bytes(code, body, "application/json; charset=utf-8")
+
+    def do_GET(self) -> None:
+        if not self._validate_host():
+            return
+
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+
+        if path in ("/", "/index.html"):
+            html = (WEB_DIR / "index.html").read_bytes()
+            self._send_bytes(200, html, "text/html; charset=utf-8")
+            return
+
+        if path == "/api/health":
+            self._send_json(200, {"ok": True, "sessions": len(self.server.registry.list_sessions())})
+            return
+
+        if path == "/api/sessions":
+            self._send_json(200, {"sessions": self.server.registry.list_sessions()})
+            return
+
+        m = re.match(r"^/api/session/([a-f0-9]{12})/(meta|annotations|video|export/markdown|export/srt)$", path)
+        if m:
+            sid, action = m.group(1), m.group(2)
+            session = self.server.registry.get(sid)
+            if not session:
+                self._send_json(404, {"error": f"Unknown session: {sid}"})
+                return
+
+            if action == "meta":
+                payload = session.meta.to_dict()
+                payload["session_id"] = session.session_id
+                payload["annotations_path"] = str(session.store.path)
+                self._send_json(200, payload)
+                return
+
+            if action == "annotations":
+                self._send_json(200, session.store.load_document())
+                return
+
+            if action == "video":
+                self._serve_video(session.meta.path)
+                return
+
+            if action == "export/markdown":
+                md = render_markdown(session.meta, session.store.list()).encode("utf-8")
+                self._send_bytes(
+                    200,
+                    md,
+                    "text/markdown; charset=utf-8",
+                    {"Content-Disposition": f'attachment; filename="{Path(session.meta.name).stem}_annotations.md"'},
+                )
+                return
+
+            if action == "export/srt":
+                srt = render_srt(session.meta, session.store.list()).encode("utf-8")
+                self._send_bytes(
+                    200,
+                    srt,
+                    "text/plain; charset=utf-8",
+                    {"Content-Disposition": f'attachment; filename="{Path(session.meta.name).stem}_annotations.srt"'},
+                )
+                return
+
+        self._send_json(404, {"error": "Not found"})
+
+    def do_PUT(self) -> None:
+        self._handle_write()
+
+    def do_POST(self) -> None:
+        self._handle_write()
+
+    def _handle_write(self) -> None:
+        if not self._validate_host():
+            return
+
+        parsed = urllib.parse.urlsplit(self.path)
+        m = re.match(r"^/api/session/([a-f0-9]{12})/annotations$", parsed.path)
+        if not m:
+            self._send_json(404, {"error": "Not found"})
+            return
+
+        sid = m.group(1)
+        session = self.server.registry.get(sid)
+        if not session:
+            self._send_json(404, {"error": f"Unknown session: {sid}"})
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length"})
+            return
+
+        if length < 0 or length > 10 * 1024 * 1024:
+            self._send_json(413, {"error": "Payload too large"})
+            return
+
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except Exception as exc:
+            self._send_json(400, {"error": f"Invalid JSON: {exc}"})
+            return
+
+        items = data.get("annotations") if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            self._send_json(400, {"error": "Expected a list or {annotations: [...]}"})
+            return
+
+        doc = session.store.replace_all(items)
+        self._send_json(
+            200,
+            {
+                "ok": True,
+                "count": len(doc["annotations"]),
+                "annotations_path": str(session.store.path),
+                "document": doc,
+            },
+        )
+
+    def _serve_video(self, video_path_str: str) -> None:
+        video_path = Path(video_path_str)
+        if not video_path.exists() or not video_path.is_file():
+            self._send_json(404, {"error": "Video file no longer exists on disk"})
+            return
+
+        file_size = video_path.stat().st_size
+        mime_type, _ = mimetypes.guess_type(video_path.name)
+        content_type = mime_type or "video/mp4"
+
+        range_header = self.headers.get("Range")
+        start = 0
+        end = file_size - 1
+        status = 200
+
+        if range_header:
+            m = RANGE_RE.match(range_header.strip())
+            if not m:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+
+            g_start, g_end = m.group(1), m.group(2)
+            if g_start == "" and g_end == "":
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+
+            if g_start == "":
+                suffix = int(g_end)
+                start = max(0, file_size - suffix)
+                end = file_size - 1
+            else:
+                start = int(g_start)
+                end = int(g_end) if g_end else file_size - 1
+
+            end = min(end, file_size - 1)
+            if start > end or start >= file_size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            status = 206
+
+        chunk_len = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(chunk_len))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+        self.end_headers()
+
+        with video_path.open("rb") as f:
+            f.seek(start)
+            remaining = chunk_len
+            buf_size = 256 * 1024
+            while remaining > 0:
+                chunk = f.read(min(buf_size, remaining))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    break
+                remaining -= len(chunk)
+
+
+class WorkbenchManager:
+    """Manages a single background AnnotatorHTTPServer instance shared across tool calls."""
+
+    def __init__(self, port: int = 0) -> None:
+        self._port = port
+        self._lock = threading.Lock()
+        self.registry = SessionRegistry()
+        self._httpd: AnnotatorHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+
+    def ensure_started(self) -> int:
+        with self._lock:
+            if self._httpd is None:
+                self._httpd = AnnotatorHTTPServer(("127.0.0.1", self._port), self.registry)
+                self._thread = threading.Thread(
+                    target=self._httpd.serve_forever,
+                    name="video-annotator-http",
+                    daemon=True,
+                )
+                self._thread.start()
+            return self._httpd.bound_port
+
+    def open_video(self, video_path: str | Path) -> dict[str, Any]:
+        session = self.registry.register(video_path)
+        port = self.ensure_started()
+        url = f"http://127.0.0.1:{port}/?session={session.session_id}"
+        return {
+            "url": url,
+            "session_id": session.session_id,
+            "video": session.meta.to_dict(),
+            "annotations_path": str(session.store.path),
+            "existing_annotation_count": len(session.store.list()),
+        }
+
+    def shutdown(self) -> None:
+        with self._lock:
+            if self._httpd is not None:
+                self._httpd.shutdown()
+                self._httpd.server_close()
+                self._httpd = None
+                self._thread = None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run the Video Annotator local web workbench.")
+    parser.add_argument("videos", nargs="+", help="One or more local video file paths to register.")
+    parser.add_argument("--port", type=int, default=8766, help="Local TCP port on 127.0.0.1 (default: 8766).")
+    args = parser.parse_args()
+
+    registry = SessionRegistry()
+    sessions = [registry.register(v) for v in args.videos]
+    with AnnotatorHTTPServer(("127.0.0.1", args.port), registry) as httpd:
+        port = httpd.bound_port
+        for s in sessions:
+            print(
+                f"Video Annotator ready: http://127.0.0.1:{port}/?session={s.session_id}  ({s.meta.name})",
+                flush=True,
+            )
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Video Annotator — 逐帧批注工作台</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #131924;
+    --panel2: #1a2232;
+    --border: #283246;
+    --text: #e6edf3;
+    --muted: #8b98ad;
+    --accent: #3b82f6;
+    --accent-soft: rgba(59,130,246,0.16);
+    --danger: #ef4444;
+    --warn: #f59e0b;
+    --ok: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    height: 50px;
+    padding: 0 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: #93c5fd;
+    border: 1px solid rgba(59,130,246,0.35);
+    white-space: nowrap;
+  }
+  .video-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  button {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { background: #243045; border-color: #425372; }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  button.primary:hover { background: #2563eb; }
+  button.ok {
+    border-color: rgba(34,197,94,0.45);
+    color: #86efac;
+  }
+  button.ok:hover { background: rgba(34,197,94,0.16); }
+  button.danger { color: #fca5a5; }
+  button.danger:hover { background: rgba(239,68,68,0.16); border-color: var(--danger); }
+  button.active-pill {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: #93c5fd;
+  }
+  select, textarea, input[type="text"] {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-family: inherit;
+  }
+
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    min-height: 0;
+  }
+  @media (max-width: 960px) {
+    body { height: auto; min-height: 100vh; overflow-y: auto; }
+    main { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+    .sidebar { border-left: none; border-top: 1px solid var(--border); min-height: 460px; }
+  }
+
+  .stage-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .player-box {
+    position: relative;
+    flex: 1;
+    min-height: 220px;
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .video-wrap {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 16 / 9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  video {
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #000;
+  }
+  canvas#overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+  .hint-pill {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    background: rgba(11,15,23,0.78);
+    border: 1px solid rgba(255,255,255,0.14);
+    color: #cbd5e1;
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    pointer-events: none;
+  }
+
+  .timeline-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .scrubber-wrap {
+    position: relative;
+    height: 32px;
+    display: flex;
+    align-items: center;
+  }
+  .ranges-track {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: 13px;
+    height: 6px;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .range-bar {
+    position: absolute;
+    top: 0;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(245,158,11,0.55);
+  }
+  .range-bar.draft {
+    background: rgba(59,130,246,0.7);
+  }
+  .markers-track {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: 0;
+    height: 12px;
+    pointer-events: none;
+    z-index: 3;
+  }
+  .marker-dot {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    margin-left: -5px;
+    border-radius: 50%;
+    background: var(--warn);
+    border: 1.5px solid #000;
+    pointer-events: auto;
+    cursor: pointer;
+    transition: transform .1s;
+  }
+  .marker-dot.resolved { background: var(--ok); opacity: 0.7; }
+  .marker-dot:hover, .marker-dot.active {
+    transform: scale(1.35);
+    background: var(--danger);
+    opacity: 1;
+  }
+  input[type="range"]#scrubber {
+    width: 100%;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+    z-index: 2;
+  }
+  .controls-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .btn-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .timecode {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 4px 9px;
+    border-radius: 6px;
+    color: #93c5fd;
+  }
+  .framecode {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .sidebar {
+    border-left: 1px solid var(--border);
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .composer {
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: var(--panel2);
+  }
+  .composer-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .range-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  textarea {
+    width: 100%;
+    min-height: 64px;
+    resize: vertical;
+  }
+  .box-status {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .list-header {
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .filter-pills {
+    display: flex;
+    gap: 4px;
+  }
+  .filter-pills button {
+    padding: 2px 7px;
+    font-size: 11px;
+  }
+  .list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .empty-state {
+    padding: 28px 14px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 10px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .card:hover { border-color: #425372; }
+  .card.active {
+    border-color: var(--accent);
+    background: rgba(59,130,246,0.08);
+  }
+  .card.resolved { opacity: 0.72; }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 5px;
+  }
+  .card-time {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #93c5fd;
+  }
+  .card-tag {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(245,158,11,0.16);
+    color: #fcd34d;
+  }
+  .card-status {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+  .card-status.open { background: rgba(239,68,68,0.16); color: #fca5a5; }
+  .card-status.resolved { background: rgba(34,197,94,0.16); color: #86efac; }
+  .card-text {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text);
+    white-space: pre-wrap;
+  }
+  .card-note {
+    margin-top: 5px;
+    padding: 4px 7px;
+    border-left: 2px solid var(--ok);
+    background: rgba(34,197,94,0.08);
+    font-size: 11.5px;
+    color: #a7f3d0;
+  }
+  .card-actions {
+    margin-top: 7px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .card-actions button {
+    padding: 2px 7px;
+    font-size: 11px;
+  }
+  .save-status {
+    font-size: 12px;
+    color: var(--ok);
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="badge" id="fpsBadge">-- fps</span>
+    <select id="sessionSelect" style="display:none;max-width:260px"></select>
+    <span class="video-title" id="videoTitle">Loading...</span>
+  </div>
+  <div class="header-actions">
+    <span class="save-status" id="saveStatus">就绪</span>
+    <button id="btnExportMd">导出 MD</button>
+    <button id="btnExportSrt">导出 SRT</button>
+  </div>
+</header>
+
+<main>
+  <section class="stage-col">
+    <div class="player-box">
+      <div class="video-wrap" id="videoWrap">
+        <video id="player" preload="auto" playsinline></video>
+        <canvas id="overlay"></canvas>
+        <div class="hint-pill">拖拽画面画红框 · Space 播放/暂停 · ← / → 逐帧 · J / L ±1s · I / O 设区间</div>
+      </div>
+    </div>
+
+    <div class="timeline-card">
+      <div class="scrubber-wrap">
+        <div class="ranges-track" id="rangesTrack"></div>
+        <div class="markers-track" id="markersTrack"></div>
+        <input type="range" id="scrubber" min="0" max="1" step="0.0166667" value="0" />
+      </div>
+      <div class="controls-row">
+        <div class="btn-group">
+          <button id="btnPlay">▶ 播放</button>
+          <button id="btnPrevSec" title="后退1秒 (J)">-1s</button>
+          <button id="btnPrevFrame" title="上一帧 (←)">-1帧</button>
+          <button id="btnNextFrame" title="下一帧 (→)">+1帧</button>
+          <button id="btnNextSec" title="前进1秒 (L)">+1s</button>
+          <button id="btnMarkIn" title="设入点 (I)">设入点 I</button>
+          <button id="btnMarkOut" title="设出点 (O)">设出点 O</button>
+        </div>
+        <div class="btn-group">
+          <span class="timecode" id="timecode">00:00.000 / 00:00.000</span>
+          <span class="framecode" id="framecode">F 0 / 0</span>
+        </div>
+        <div class="btn-group">
+          <select id="speedSelect" title="播放倍速">
+            <option value="0.25">0.25x</option>
+            <option value="0.5">0.5x</option>
+            <option value="1" selected>1.0x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2.0x</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="sidebar">
+    <div class="composer">
+      <div class="composer-top">
+        <strong style="font-size:13px" id="composerTitle">添加批注</strong>
+        <span class="timecode" id="composerTime" style="font-size:11px;padding:2px 6px">00:00.000</span>
+      </div>
+      <div class="range-row">
+        <span id="rangeStatus">单帧批注（按 I / O 可标记时间段）</span>
+        <button id="btnClearRange" style="padding:2px 6px;font-size:11px;display:none">清除区间</button>
+      </div>
+      <div style="display:flex;gap:6px">
+        <select id="tagSelect" style="flex:1">
+          <option value="画面瑕疵">画面瑕疵</option>
+          <option value="字幕遮挡">字幕遮挡</option>
+          <option value="排版重叠">排版重叠</option>
+          <option value="节奏转场">节奏转场</option>
+          <option value="文案修改">文案修改</option>
+          <option value="音效配乐">音效配乐</option>
+          <option value="其他" selected>其他</option>
+        </select>
+        <button id="btnClearBox">清除红框</button>
+      </div>
+      <div class="box-status" id="boxStatus">未框选画面区域（在左侧画面直接拖拽即可画红框）</div>
+      <textarea id="commentInput" placeholder="写下这一时刻或时间段的修改意见... (Cmd/Ctrl + Enter 提交)"></textarea>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button id="btnCancelEdit" style="display:none">取消编辑</button>
+        <button class="primary" id="btnAdd">+ 添加批注</button>
+      </div>
+    </div>
+
+    <div class="list-header">
+      <span>批注 (<span id="countSpan">0</span>)</span>
+      <div class="filter-pills">
+        <button data-filter="all" class="active-pill">全部</button>
+        <button data-filter="open">待改</button>
+        <button data-filter="resolved">已解决</button>
+      </div>
+    </div>
+    <div class="list" id="annotationList"></div>
+  </aside>
+</main>
+
+<script>
+const player = document.getElementById('player');
+const videoWrap = document.getElementById('videoWrap');
+const overlay = document.getElementById('overlay');
+const ctx = overlay.getContext('2d');
+const scrubber = document.getElementById('scrubber');
+const rangesTrack = document.getElementById('rangesTrack');
+const markersTrack = document.getElementById('markersTrack');
+const timecodeEl = document.getElementById('timecode');
+const framecodeEl = document.getElementById('framecode');
+const fpsBadge = document.getElementById('fpsBadge');
+const videoTitle = document.getElementById('videoTitle');
+const sessionSelect = document.getElementById('sessionSelect');
+const composerTitle = document.getElementById('composerTitle');
+const composerTimeEl = document.getElementById('composerTime');
+const rangeStatus = document.getElementById('rangeStatus');
+const btnClearRange = document.getElementById('btnClearRange');
+const btnPlay = document.getElementById('btnPlay');
+const commentInput = document.getElementById('commentInput');
+const tagSelect = document.getElementById('tagSelect');
+const boxStatus = document.getElementById('boxStatus');
+const listEl = document.getElementById('annotationList');
+const countSpan = document.getElementById('countSpan');
+const saveStatus = document.getElementById('saveStatus');
+const btnAdd = document.getElementById('btnAdd');
+const btnCancelEdit = document.getElementById('btnCancelEdit');
+
+let sessionId = null;
+let meta = { fps: 30, duration: 1, total_frames: 30, width: 1920, height: 1080 };
+let annotations = [];
+let activeId = null;
+let editingId = null;
+let statusFilter = 'all';
+
+let draftBox = null;
+let draftIn = null;
+let draftOut = null;
+let dragging = false;
+let dragStart = null;
+
+function fmtTime(sec) {
+  sec = Math.max(0, Number(sec) || 0);
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  const ms = Math.floor((sec - Math.floor(sec)) * 1000);
+  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${String(ms).padStart(3,'0')}`;
+}
+
+function resizeCanvas() {
+  const rect = overlay.getBoundingClientRect();
+  overlay.width = Math.max(1, Math.round(rect.width * devicePixelRatio));
+  overlay.height = Math.max(1, Math.round(rect.height * devicePixelRatio));
+  drawOverlay();
+}
+
+function drawBox(box, color, label) {
+  if (!box) return;
+  const w = overlay.width;
+  const h = overlay.height;
+  const x = box.x * w;
+  const y = box.y * h;
+  const bw = box.w * w;
+  const bh = box.h * h;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.5 * devicePixelRatio;
+  ctx.fillStyle = color === '#ef4444' ? 'rgba(239,68,68,0.14)' :
+                  color === '#22c55e' ? 'rgba(34,197,94,0.12)' :
+                  color === '#3b82f6' ? 'rgba(59,130,246,0.14)' : 'rgba(245,158,11,0.14)';
+  ctx.fillRect(x, y, bw, bh);
+  ctx.strokeRect(x, y, bw, bh);
+  if (label) {
+    ctx.font = `${12 * devicePixelRatio}px -apple-system, sans-serif`;
+    const pad = 4 * devicePixelRatio;
+    const tw = ctx.measureText(label).width + pad * 2;
+    const th = 18 * devicePixelRatio;
+    const ly = Math.max(0, y - th);
+    ctx.fillStyle = color;
+    ctx.fillRect(x, ly, tw, th);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(label, x + pad, ly + 13 * devicePixelRatio);
+  }
+  ctx.restore();
+}
+
+function isTimeInAnnotation(a, t) {
+  if (a.end_time && a.end_time > a.time) {
+    return t >= a.time - 0.05 && t <= a.end_time + 0.05;
+  }
+  return Math.abs(a.time - t) <= 0.35;
+}
+
+function drawOverlay() {
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  const t = player.currentTime || 0;
+  for (const a of annotations) {
+    if (!a.box) continue;
+    if (a.id === activeId || isTimeInAnnotation(a, t)) {
+      const color = a.id === activeId ? '#ef4444' : (a.status === 'resolved' ? '#22c55e' : '#f59e0b');
+      drawBox(a.box, color, `${fmtTime(a.time)} ${a.tag}`);
+    }
+  }
+  if (draftBox) {
+    drawBox(draftBox, '#3b82f6', '新框选区域');
+  }
+}
+
+function updateRangeUI() {
+  if (draftIn !== null || draftOut !== null) {
+    const start = draftIn !== null ? fmtTime(draftIn) : fmtTime(player.currentTime || 0);
+    const end = draftOut !== null ? fmtTime(draftOut) : '未定';
+    rangeStatus.textContent = `区间批注：${start} → ${end}`;
+    btnClearRange.style.display = 'inline-block';
+  } else {
+    rangeStatus.textContent = '单帧批注（按 I / O 可标记时间段）';
+    btnClearRange.style.display = 'none';
+  }
+  renderRanges();
+}
+
+function updateReadout() {
+  const dur = player.duration || meta.duration || 1;
+  const t = player.currentTime || 0;
+  const fps = meta.fps || 30;
+  scrubber.max = dur;
+  scrubber.step = 1 / fps;
+  scrubber.value = t;
+  const f = Math.round(t * fps);
+  const totalF = meta.total_frames || Math.round(dur * fps);
+  timecodeEl.textContent = `${fmtTime(t)} / ${fmtTime(dur)}`;
+  framecodeEl.textContent = `F ${f} / ${totalF}`;
+  if (!editingId) {
+    composerTimeEl.textContent = draftIn !== null ? `${fmtTime(draftIn)}${draftOut !== null ? ' → ' + fmtTime(draftOut) : ''}` : fmtTime(t);
+  }
+  drawOverlay();
+}
+
+function renderRanges() {
+  const dur = player.duration || meta.duration || 1;
+  rangesTrack.innerHTML = '';
+  for (const a of annotations) {
+    if (a.end_time && a.end_time > a.time) {
+      const bar = document.createElement('div');
+      bar.className = 'range-bar';
+      const left = Math.min(100, Math.max(0, (a.time / dur) * 100));
+      const width = Math.min(100 - left, Math.max(0.5, ((a.end_time - a.time) / dur) * 100));
+      bar.style.left = `${left}%`;
+      bar.style.width = `${width}%`;
+      rangesTrack.appendChild(bar);
+    }
+  }
+  if (draftIn !== null && draftOut !== null && draftOut > draftIn) {
+    const bar = document.createElement('div');
+    bar.className = 'range-bar draft';
+    const left = Math.min(100, Math.max(0, (draftIn / dur) * 100));
+    const width = Math.min(100 - left, Math.max(0.5, ((draftOut - draftIn) / dur) * 100));
+    bar.style.left = `${left}%`;
+    bar.style.width = `${width}%`;
+    rangesTrack.appendChild(bar);
+  }
+}
+
+function renderMarkers() {
+  const dur = player.duration || meta.duration || 1;
+  markersTrack.innerHTML = '';
+  for (const a of annotations) {
+    const dot = document.createElement('div');
+    dot.className = 'marker-dot' + (a.status === 'resolved' ? ' resolved' : '') + (a.id === activeId ? ' active' : '');
+    dot.style.left = `${Math.min(100, Math.max(0, (a.time / dur) * 100))}%`;
+    dot.title = `[${fmtTime(a.time)}] ${a.tag}: ${a.text}`;
+    dot.onclick = (e) => {
+      e.stopPropagation();
+      jumpTo(a);
+    };
+    markersTrack.appendChild(dot);
+  }
+  renderRanges();
+}
+
+function renderList() {
+  annotations.sort((a, b) => a.time - b.time);
+  const filtered = statusFilter === 'all' ? annotations : annotations.filter(a => a.status === statusFilter);
+  countSpan.textContent = `${filtered.length}/${annotations.length}`;
+  listEl.innerHTML = '';
+
+  if (filtered.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.innerHTML = annotations.length === 0
+      ? '暂无批注。<br>暂停在任意一帧，在画面上拖拽红框或在上方直接输入意见即可添加。'
+      : '当前筛选条件下没有批注。';
+    listEl.appendChild(empty);
+    renderMarkers();
+    drawOverlay();
+    return;
+  }
+
+  for (const a of filtered) {
+    const card = document.createElement('div');
+    card.className = 'card' + (a.id === activeId ? ' active' : '') + (a.status === 'resolved' ? ' resolved' : '');
+    card.onclick = () => jumpTo(a);
+
+    const timeLabel = a.end_time
+      ? `${fmtTime(a.time)} → ${fmtTime(a.end_time)} · F${a.frame}–${a.end_frame}`
+      : `${fmtTime(a.time)} · F${a.frame}`;
+
+    const head = document.createElement('div');
+    head.className = 'card-head';
+    head.innerHTML = `
+      <span class="card-time">${timeLabel}</span>
+      <span style="display:flex;gap:5px;align-items:center">
+        <span class="card-tag">${escapeHtml(a.tag)}</span>
+        <span class="card-status ${a.status}">${a.status === 'resolved' ? '已解决' : '待改'}</span>
+      </span>
+    `;
+
+    const body = document.createElement('div');
+    body.className = 'card-text';
+    body.textContent = a.text;
+    card.append(head, body);
+
+    if (a.resolution_note) {
+      const note = document.createElement('div');
+      note.className = 'card-note';
+      note.textContent = `处理说明：${a.resolution_note}`;
+      card.appendChild(note);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'card-actions';
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.className = a.status === 'resolved' ? '' : 'ok';
+    toggleBtn.textContent = a.status === 'resolved' ? '重开' : '标为已解决';
+    toggleBtn.onclick = (e) => {
+      e.stopPropagation();
+      a.status = a.status === 'resolved' ? 'open' : 'resolved';
+      persist();
+      renderAll();
+    };
+
+    const editBtn = document.createElement('button');
+    editBtn.textContent = '编辑';
+    editBtn.onclick = (e) => {
+      e.stopPropagation();
+      startEdit(a);
+    };
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'danger';
+    delBtn.textContent = '删除';
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      annotations = annotations.filter(x => x.id !== a.id);
+      if (activeId === a.id) activeId = null;
+      if (editingId === a.id) cancelEdit();
+      persist();
+      renderAll();
+    };
+
+    actions.append(toggleBtn, editBtn, delBtn);
+    card.appendChild(actions);
+    listEl.appendChild(card);
+  }
+  renderMarkers();
+  drawOverlay();
+}
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+function renderAll() {
+  renderList();
+  updateReadout();
+}
+
+function jumpTo(a) {
+  activeId = a.id;
+  player.pause();
+  player.currentTime = a.time;
+  renderAll();
+}
+
+function startEdit(a) {
+  editingId = a.id;
+  activeId = a.id;
+  player.pause();
+  player.currentTime = a.time;
+  composerTitle.textContent = '编辑批注';
+  composerTimeEl.textContent = a.end_time ? `${fmtTime(a.time)} → ${fmtTime(a.end_time)}` : fmtTime(a.time);
+  tagSelect.value = a.tag || '其他';
+  commentInput.value = a.text;
+  draftBox = a.box ? { ...a.box } : null;
+  draftIn = a.time;
+  draftOut = a.end_time || null;
+  updateBoxStatus();
+  updateRangeUI();
+  btnAdd.textContent = '保存修改';
+  btnCancelEdit.style.display = 'inline-block';
+  commentInput.focus();
+  drawOverlay();
+}
+
+function cancelEdit() {
+  editingId = null;
+  draftBox = null;
+  draftIn = null;
+  draftOut = null;
+  commentInput.value = '';
+  composerTitle.textContent = '添加批注';
+  btnAdd.textContent = '+ 添加批注';
+  btnCancelEdit.style.display = 'none';
+  updateBoxStatus();
+  updateRangeUI();
+  updateReadout();
+}
+
+function updateBoxStatus() {
+  if (draftBox) {
+    boxStatus.textContent = `已框选红框 (${Math.round(draftBox.w*100)}% × ${Math.round(draftBox.h*100)}%)`;
+  } else {
+    boxStatus.textContent = '未框选画面区域（在左侧画面直接拖拽即可画红框）';
+  }
+}
+
+async function persist() {
+  if (!sessionId) return;
+  saveStatus.textContent = '保存中...';
+  saveStatus.style.color = '#fcd34d';
+  try {
+    const res = await fetch(`/api/session/${sessionId}/annotations`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ annotations }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.document && Array.isArray(data.document.annotations)) {
+        annotations = data.document.annotations;
+      }
+      saveStatus.textContent = '已自动保存';
+      saveStatus.style.color = '#22c55e';
+    } else {
+      saveStatus.textContent = '保存失败';
+      saveStatus.style.color = '#ef4444';
+    }
+  } catch {
+    saveStatus.textContent = '连接中断';
+    saveStatus.style.color = '#ef4444';
+  }
+}
+
+function submitComment() {
+  const text = commentInput.value.trim();
+  if (!text) return;
+  const fps = meta.fps || 30;
+
+  let startT = draftIn !== null ? draftIn : Number((player.currentTime || 0).toFixed(3));
+  let endT = draftOut !== null && draftOut > startT ? Number(draftOut.toFixed(3)) : null;
+
+  if (editingId) {
+    const idx = annotations.findIndex(x => x.id === editingId);
+    if (idx >= 0) {
+      annotations[idx].time = startT;
+      annotations[idx].frame = Math.round(startT * fps);
+      annotations[idx].end_time = endT;
+      annotations[idx].end_frame = endT !== null ? Math.round(endT * fps) : null;
+      annotations[idx].tag = tagSelect.value;
+      annotations[idx].text = text;
+      annotations[idx].box = draftBox ? { ...draftBox } : null;
+    }
+    cancelEdit();
+  } else {
+    const item = {
+      id: 'ann-' + Date.now() + '-' + Math.random().toString(16).slice(2, 6),
+      time: startT,
+      frame: Math.round(startT * fps),
+      end_time: endT,
+      end_frame: endT !== null ? Math.round(endT * fps) : null,
+      tag: tagSelect.value,
+      text,
+      box: draftBox ? { ...draftBox } : null,
+      status: 'open',
+      resolution_note: '',
+    };
+    annotations.push(item);
+    activeId = item.id;
+    commentInput.value = '';
+    draftBox = null;
+    draftIn = null;
+    draftOut = null;
+    updateBoxStatus();
+    updateRangeUI();
+  }
+  persist().then(() => renderAll());
+}
+
+function stepFrame(delta) {
+  player.pause();
+  const fps = meta.fps || 30;
+  const dur = player.duration || meta.duration || 1;
+  player.currentTime = Math.min(dur, Math.max(0, (player.currentTime || 0) + delta / fps));
+}
+
+function markIn() {
+  draftIn = Number((player.currentTime || 0).toFixed(3));
+  if (draftOut !== null && draftOut <= draftIn) draftOut = null;
+  updateRangeUI();
+  updateReadout();
+}
+
+function markOut() {
+  const t = Number((player.currentTime || 0).toFixed(3));
+  if (draftIn === null) draftIn = Math.max(0, Number((t - 1).toFixed(3)));
+  if (t > draftIn) {
+    draftOut = t;
+  } else {
+    draftOut = draftIn;
+    draftIn = t;
+  }
+  updateRangeUI();
+  updateReadout();
+}
+
+// Player & control bindings
+player.addEventListener('loadedmetadata', () => {
+  resizeCanvas();
+  renderAll();
+});
+player.addEventListener('timeupdate', updateReadout);
+player.addEventListener('seeked', updateReadout);
+player.addEventListener('play', () => { btnPlay.textContent = '⏸ 暂停'; });
+player.addEventListener('pause', () => { btnPlay.textContent = '▶ 播放'; });
+
+btnPlay.onclick = () => player.paused ? player.play() : player.pause();
+document.getElementById('btnPrevFrame').onclick = () => stepFrame(-1);
+document.getElementById('btnNextFrame').onclick = () => stepFrame(1);
+document.getElementById('btnPrevSec').onclick = () => { player.currentTime = Math.max(0, (player.currentTime || 0) - 1); };
+document.getElementById('btnNextSec').onclick = () => { player.currentTime = Math.min(player.duration || meta.duration, (player.currentTime || 0) + 1); };
+document.getElementById('btnMarkIn').onclick = markIn;
+document.getElementById('btnMarkOut').onclick = markOut;
+btnClearRange.onclick = () => { draftIn = null; draftOut = null; updateRangeUI(); updateReadout(); };
+document.getElementById('speedSelect').onchange = (e) => { player.playbackRate = parseFloat(e.target.value); };
+scrubber.oninput = (e) => { player.pause(); player.currentTime = parseFloat(e.target.value); };
+
+// Filter pills
+document.querySelectorAll('.filter-pills button').forEach(btn => {
+  btn.onclick = () => {
+    statusFilter = btn.dataset.filter;
+    document.querySelectorAll('.filter-pills button').forEach(b => b.classList.remove('active-pill'));
+    btn.classList.add('active-pill');
+    renderList();
+  };
+});
+
+// Canvas drag-to-box
+overlay.addEventListener('mousedown', (e) => {
+  player.pause();
+  const r = overlay.getBoundingClientRect();
+  dragging = true;
+  dragStart = {
+    x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+    y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
+  };
+});
+window.addEventListener('mousemove', (e) => {
+  if (!dragging) return;
+  const r = overlay.getBoundingClientRect();
+  const cx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  const cy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+  draftBox = {
+    x: Math.min(dragStart.x, cx),
+    y: Math.min(dragStart.y, cy),
+    w: Math.abs(cx - dragStart.x),
+    h: Math.abs(cy - dragStart.y),
+  };
+  drawOverlay();
+});
+window.addEventListener('mouseup', () => {
+  if (!dragging) return;
+  dragging = false;
+  if (draftBox && (draftBox.w < 0.015 || draftBox.h < 0.015)) {
+    draftBox = {
+      x: Math.max(0, dragStart.x - 0.03),
+      y: Math.max(0, dragStart.y - 0.05),
+      w: 0.06,
+      h: 0.10,
+    };
+  }
+  updateBoxStatus();
+  drawOverlay();
+  commentInput.focus();
+});
+
+document.getElementById('btnClearBox').onclick = () => { draftBox = null; updateBoxStatus(); drawOverlay(); };
+btnAdd.onclick = submitComment;
+btnCancelEdit.onclick = cancelEdit;
+
+commentInput.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault();
+    submitComment();
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+  if (e.code === 'Space' || e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    player.paused ? player.play() : player.pause();
+  } else if (e.key === 'ArrowLeft' || e.key === ',') {
+    e.preventDefault();
+    stepFrame(-1);
+  } else if (e.key === 'ArrowRight' || e.key === '.') {
+    e.preventDefault();
+    stepFrame(1);
+  } else if (e.key.toLowerCase() === 'j') {
+    e.preventDefault();
+    player.currentTime = Math.max(0, (player.currentTime || 0) - 1);
+  } else if (e.key.toLowerCase() === 'l') {
+    e.preventDefault();
+    player.currentTime = Math.min(player.duration || meta.duration, (player.currentTime || 0) + 1);
+  } else if (e.key.toLowerCase() === 'i') {
+    e.preventDefault();
+    markIn();
+  } else if (e.key.toLowerCase() === 'o') {
+    e.preventDefault();
+    markOut();
+  }
+});
+
+document.getElementById('btnExportMd').onclick = () => {
+  if (sessionId) window.location.href = `/api/session/${sessionId}/export/markdown`;
+};
+document.getElementById('btnExportSrt').onclick = () => {
+  if (sessionId) window.location.href = `/api/session/${sessionId}/export/srt`;
+};
+
+window.addEventListener('resize', resizeCanvas);
+new ResizeObserver(resizeCanvas).observe(overlay);
+
+async function loadSession(sid) {
+  sessionId = sid;
+  const metaRes = await fetch(`/api/session/${sid}/meta`);
+  if (!metaRes.ok) {
+    videoTitle.textContent = '无法加载视频会话';
+    return;
+  }
+  meta = await metaRes.json();
+  videoTitle.textContent = meta.name;
+  document.title = `${meta.name} — Video Annotator`;
+  fpsBadge.textContent = `${Number(meta.fps).toFixed(meta.fps % 1 === 0 ? 0 : 2)} fps · ${meta.width}×${meta.height}`;
+  if (meta.width > 0 && meta.height > 0) {
+    videoWrap.style.aspectRatio = `${meta.width} / ${meta.height}`;
+  }
+
+  player.src = `/api/session/${sid}/video`;
+  const annRes = await fetch(`/api/session/${sid}/annotations`);
+  const annDoc = await annRes.json();
+  annotations = Array.isArray(annDoc.annotations) ? annDoc.annotations : [];
+  activeId = null;
+  cancelEdit();
+  renderAll();
+}
+
+async function boot() {
+  const params = new URLSearchParams(window.location.search);
+  const requested = params.get('session');
+  const res = await fetch('/api/sessions');
+  const data = await res.json();
+  const sessions = data.sessions || [];
+  if (sessions.length === 0) {
+    videoTitle.textContent = '尚未注册视频会话';
+    return;
+  }
+  if (sessions.length > 1) {
+    sessionSelect.style.display = 'inline-block';
+    sessionSelect.innerHTML = '';
+    for (const s of sessions) {
+      const opt = document.createElement('option');
+      opt.value = s.session_id;
+      opt.textContent = s.name;
+      sessionSelect.appendChild(opt);
+    }
+    sessionSelect.onchange = () => {
+      const next = sessionSelect.value;
+      history.replaceState(null, '', `/?session=${next}`);
+      loadSession(next);
+    };
+  }
+  const initial = (requested && sessions.some(s => s.session_id === requested))
+    ? requested
+    : sessions[sessions.length - 1].session_id;
+  sessionSelect.value = initial;
+  await loadSession(initial);
+}
+
+boot();
+</script>
+</body>
+</html>
