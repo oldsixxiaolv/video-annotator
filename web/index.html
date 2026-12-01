@@ -902,6 +902,9 @@ const toast = document.getElementById('toast');
 const toastMsg = document.getElementById('toastMsg');
 
 let sessionId = null;
+let activeVideoPath = null;
+let activeVideoStreamUrl = null;
+let mcpMode = false;
 let meta = { fps: 30, duration: 1, total_frames: 30, width: 1920, height: 1080 };
 let annotations = [];
 let activeId = null;
@@ -909,6 +912,149 @@ let editingId = null;
 let statusFilter = 'all';
 let sidecarCorrupt = false;
 let sidecarErrorMsg = '';
+
+// ── SEP-1865 MCP Apps JSON-RPC over postMessage Bridge ──────────────
+let mcpRpcId = 1;
+const mcpPending = new Map();
+
+function mcpPost(msg) {
+  window.parent.postMessage(msg, '*');
+}
+
+function mcpRequest(method, params, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const id = mcpRpcId++;
+    const timer = setTimeout(() => {
+      mcpPending.delete(id);
+      reject(new Error(`MCP App request timed out: ${method}`));
+    }, timeoutMs);
+    mcpPending.set(id, { resolve, reject, timer });
+    mcpPost({ jsonrpc: '2.0', id, method, params: params || {} });
+  });
+}
+
+function mcpNotify(method, params) {
+  mcpPost({ jsonrpc: '2.0', method, params: params || {} });
+}
+
+function formatAnnotationsSummary(openList) {
+  const name = meta.name || 'video';
+  const vpath = activeVideoPath || meta.path || name;
+  const header = `[Video Annotator — ${openList.length} open comment${openList.length === 1 ? '' : 's'} for ${name}]\nVideo: ${vpath}`;
+  if (openList.length === 0) {
+    return `${header}\n(No open annotations queued.)`;
+  }
+  const lines = openList.map((a, i) => {
+    const tc = a.end_time ? `${fmtTime(a.time)}→${fmtTime(a.end_time)}` : fmtTime(a.time);
+    const fr = a.end_frame != null ? `F${a.frame}–${a.end_frame}` : `F${a.frame}`;
+    const box = a.box ? ` · Box(x=${a.box.x.toFixed(2)},y=${a.box.y.toFixed(2)},w=${a.box.w.toFixed(2)},h=${a.box.h.toFixed(2)})` : '';
+    return `${i + 1}. [${tc} · ${fr}${box}] ${a.text}`;
+  });
+  return `${header}\n${lines.join('\n')}`;
+}
+
+async function syncMcpModelContext() {
+  if (!mcpMode || !activeVideoPath) return;
+  const openList = annotations.filter(a => a.status !== 'resolved');
+  try {
+    await mcpRequest('ui/update-model-context', {
+      content: [{ type: 'text', text: formatAnnotationsSummary(openList) }],
+    }, 5000);
+  } catch {
+    // Non-fatal if host does not implement update-model-context
+  }
+}
+
+async function mcpCallServerTool(name, args) {
+  const res = await mcpRequest('tools/call', { name, arguments: args || {} });
+  if (res && res.isError) {
+    const msg = res.content && res.content[0] ? res.content[0].text : `Tool ${name} failed`;
+    throw new Error(msg);
+  }
+  if (res && res.structuredContent) return res.structuredContent;
+  const txt = res && res.content && res.content[0] && res.content[0].text;
+  return txt ? JSON.parse(txt) : {};
+}
+
+async function applyMcpToolPayload(payload) {
+  if (!payload || typeof payload !== 'object') return;
+  if (payload.video && payload.video.path) {
+    activeVideoPath = payload.video.path;
+    meta = payload.video;
+  } else if (payload.video_path) {
+    activeVideoPath = payload.video_path;
+  }
+  if (payload.session_id) sessionId = payload.session_id;
+  if (payload.video_stream_url) {
+    activeVideoStreamUrl = payload.video_stream_url;
+  } else if (payload.base_url && payload.session_id) {
+    activeVideoStreamUrl = `${payload.base_url}/api/session/${payload.session_id}/video`;
+  }
+
+  if (!meta || !meta.name) return;
+  sidecarCorrupt = false;
+  sidecarErrorMsg = '';
+  videoTitle.textContent = meta.name;
+  document.title = `${meta.name} — Video Annotator`;
+  const fpsStr = Number(meta.fps || 30).toFixed((meta.fps || 30) % 1 === 0 ? 0 : 2);
+  metaPill.textContent = `${fpsStr} fps · ${meta.width}×${meta.height}`;
+  if (meta.width > 0 && meta.height > 0) {
+    videoFrame.style.aspectRatio = `${meta.width} / ${meta.height}`;
+  }
+  if (activeVideoStreamUrl) {
+    player.src = activeVideoStreamUrl;
+  }
+
+  if (activeVideoPath) {
+    try {
+      const data = await mcpCallServerTool('list_annotations', { video_path: activeVideoPath });
+      annotations = Array.isArray(data.annotations) ? data.annotations : [];
+      syncLabel.textContent = '已连接对话';
+      renderAll();
+      await syncMcpModelContext();
+    } catch (err) {
+      sidecarCorrupt = true;
+      sidecarErrorMsg = String(err && err.message ? err.message : err);
+      syncLabel.textContent = '读取失败';
+      renderAll();
+    }
+  }
+}
+
+let pendingToolPayload = null;
+
+window.addEventListener('message', (event) => {
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return;
+  if (msg.id != null && mcpPending.has(msg.id)) {
+    const entry = mcpPending.get(msg.id);
+    mcpPending.delete(msg.id);
+    clearTimeout(entry.timer);
+    if (msg.error) {
+      entry.reject(new Error(msg.error.message || 'MCP App RPC error'));
+    } else {
+      entry.resolve(msg.result);
+    }
+    return;
+  }
+  if (msg.method === 'ui/notifications/tool-result' && msg.params) {
+    let payload = msg.params.structuredContent;
+    if (!payload && Array.isArray(msg.params.content) && msg.params.content[0] && msg.params.content[0].text) {
+      try { payload = JSON.parse(msg.params.content[0].text); } catch {}
+    }
+    if (payload) {
+      if (mcpMode) {
+        applyMcpToolPayload(payload);
+      } else {
+        pendingToolPayload = payload;
+      }
+    }
+  } else if (msg.method === 'ui/notifications/tool-input' && msg.params && msg.params.arguments) {
+    if (msg.params.arguments.video_path) {
+      activeVideoPath = msg.params.arguments.video_path;
+    }
+  }
+});
 
 // Single-flight persist queue + generation/session guards
 let persistGen = 0;
@@ -1334,7 +1480,7 @@ function cancelEdit() {
 }
 
 function persist(toastMessage) {
-  if (!sessionId || sidecarCorrupt) {
+  if ((!sessionId && !mcpMode) || sidecarCorrupt) {
     return Promise.resolve(false);
   }
   if (toastMessage) persistToastQueue = toastMessage;
@@ -1352,9 +1498,10 @@ async function drainPersistQueue() {
   persistInFlight = true;
   let lastOk = true;
   try {
-    while (persistPending && sessionId && !sidecarCorrupt) {
+    while (persistPending && (sessionId || mcpMode) && !sidecarCorrupt) {
       persistPending = false;
       const targetSid = sessionId;
+      const targetPath = activeVideoPath;
       const gen = ++persistGen;
       const toastToShow = persistToastQueue;
       persistToastQueue = null;
@@ -1362,6 +1509,31 @@ async function drainPersistQueue() {
       liveDot.classList.add('saving');
       syncLabel.textContent = '保存中…';
       try {
+        if (mcpMode) {
+          if (!targetPath) {
+            liveDot.classList.remove('saving');
+            lastOk = false;
+            break;
+          }
+          const data = await mcpCallServerTool('save_annotations', {
+            video_path: targetPath,
+            annotations,
+          });
+          if (targetPath !== activeVideoPath) {
+            lastOk = false;
+            break;
+          }
+          if (gen === persistGen && !persistPending && data.document && Array.isArray(data.document.annotations)) {
+            annotations = data.document.annotations;
+          }
+          liveDot.classList.remove('saving');
+          syncLabel.textContent = '已同步对话';
+          lastOk = true;
+          await syncMcpModelContext();
+          if (toastToShow) showToast(toastToShow);
+          continue;
+        }
+
         const res = await fetch(`/api/session/${targetSid}/annotations`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -1396,10 +1568,18 @@ async function drainPersistQueue() {
           showToast('保存失败，请重试');
           lastOk = false;
         }
-      } catch {
+      } catch (err) {
         liveDot.classList.remove('saving');
-        syncLabel.textContent = '连接中断';
-        showToast('连接中断，本地改动尚未落盘');
+        const msg = String(err && err.message ? err.message : '');
+        if (msg.includes('Corrupt annotation sidecar')) {
+          sidecarCorrupt = true;
+          sidecarErrorMsg = msg;
+          syncLabel.textContent = '文件已损坏';
+          renderAll();
+        } else {
+          syncLabel.textContent = '保存失败';
+          showToast('保存失败，本地改动尚未落盘');
+        }
         lastOk = false;
       }
     }
@@ -1477,7 +1657,7 @@ function submitComment() {
 }
 
 async function sendBatchToAI() {
-  if (!sessionId || sidecarCorrupt) return;
+  if ((!sessionId && !mcpMode) || sidecarCorrupt) return;
 
   // Commit unsaved draft text, or warn if a box/span exists without comment text
   if (commentInput.value.trim().length > 0) {
@@ -1494,12 +1674,28 @@ async function sendBatchToAI() {
     return;
   }
 
-  const openCount = annotations.filter(a => a.status !== 'resolved').length;
+  const openItems = annotations.filter(a => a.status !== 'resolved');
+  const openCount = openItems.length;
   if (openCount === 0) return;
 
   btnSendToAI.disabled = true;
   sendAILabel.textContent = '发送中…';
   try {
+    if (mcpMode) {
+      await syncMcpModelContext();
+      await mcpRequest('ui/message', {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: `请处理我在视频中提交的 ${openCount} 条批注（可调用 extract_annotation_frames 查看对应帧与红框）：\n\n${formatAnnotationsSummary(openItems)}`,
+          },
+        ],
+      });
+      showToast(`已将 ${openCount} 条批注发进对话`);
+      return;
+    }
+
     const res = await fetch(`/api/session/${sessionId}/submit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1511,7 +1707,7 @@ async function sendBatchToAI() {
       showToast('发送失败，请重试');
     }
   } catch {
-    showToast('连接中断');
+    showToast('发送失败，请重试');
   } finally {
     updateSendAIButton();
   }
@@ -1782,12 +1978,24 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-document.getElementById('btnExportMd').onclick = () => {
-  if (sessionId && !sidecarCorrupt) window.location.href = `/api/session/${sessionId}/export/markdown`;
-};
-document.getElementById('btnExportSrt').onclick = () => {
-  if (sessionId && !sidecarCorrupt) window.location.href = `/api/session/${sessionId}/export/srt`;
-};
+async function triggerExport(fmt) {
+  if (sidecarCorrupt) return;
+  if (mcpMode && activeVideoPath) {
+    try {
+      const res = await mcpCallServerTool('export_annotations', { video_path: activeVideoPath, format: fmt });
+      showToast(`已导出：${res.output_path || fmt}`);
+    } catch {
+      showToast('导出失败');
+    }
+    return;
+  }
+  if (sessionId) {
+    window.location.href = `/api/session/${sessionId}/export/${fmt}`;
+  }
+}
+
+document.getElementById('btnExportMd').onclick = () => triggerExport('markdown');
+document.getElementById('btnExportSrt').onclick = () => triggerExport('srt');
 
 window.addEventListener('resize', () => {
   resizeCanvas();
@@ -1872,7 +2080,37 @@ async function loadSession(sid) {
   }
 }
 
+async function tryInitMcpApp() {
+  if (window.parent === window) return false;
+  try {
+    await mcpRequest(
+      'ui/initialize',
+      {
+        appInfo: { name: 'video-annotator', version: '0.2.0' },
+        appCapabilities: {},
+        protocolVersion: '2026-01-26',
+      },
+      1200
+    );
+    mcpNotify('ui/notifications/initialized', {});
+    mcpMode = true;
+    syncLabel.textContent = '已连接对话';
+    videoTitle.textContent = '等待加载视频…';
+    if (pendingToolPayload) {
+      const p = pendingToolPayload;
+      pendingToolPayload = null;
+      await applyMcpToolPayload(p);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function boot() {
+  if (await tryInitMcpApp()) {
+    return;
+  }
   const params = new URLSearchParams(window.location.search);
   const requested = params.get('session');
   const res = await fetch('/api/sessions');

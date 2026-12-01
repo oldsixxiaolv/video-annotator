@@ -129,12 +129,20 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         return
 
-    def _validate_request_origin(self) -> bool:
-        """Protect against DNS rebinding and cross-site CSRF on every route."""
+    def _validate_request_origin(self, allow_capability_media: bool = False) -> bool:
+        """Protect against DNS rebinding and cross-site CSRF on every route.
+
+        Read-only video streaming (/api/session/<128-bit-token>/video) uses an unguessable
+        capability token and is permitted from sandboxed MCP App iframes (Origin: null / host
+        sandbox); all state-mutating routes and metadata/export routes enforce strict same-origin.
+        """
         host = (self.headers.get("Host") or "").strip().lower()
         if host not in self.server.allowed_hosts():
             self._send_json(400, {"error": "Invalid Host header"})
             return False
+
+        if allow_capability_media:
+            return True
 
         fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
         if fetch_site in {"cross-site", "same-site"}:
@@ -178,11 +186,11 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
         self._handle_read(head_only=False)
 
     def _handle_read(self, head_only: bool) -> None:
-        if not self._validate_request_origin():
-            return
-
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
+        is_media_route = bool(re.match(rf"^/api/session/({SESSION_ID_RE})/video$", path))
+        if not self._validate_request_origin(allow_capability_media=is_media_route):
+            return
 
         if path in ("/", "/index.html"):
             html = (WEB_DIR / "index.html").read_bytes()
@@ -390,6 +398,8 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
+        self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Length", str(chunk_len))
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
@@ -438,14 +448,23 @@ class WorkbenchManager:
     def open_video(self, video_path: str | Path) -> dict[str, Any]:
         session = self.registry.register(video_path)
         port = self.ensure_started()
-        url = f"http://127.0.0.1:{port}/?session={session.session_id}"
+        base_url = f"http://127.0.0.1:{port}"
+        url = f"{base_url}/?session={session.session_id}"
         return {
             "url": url,
+            "base_url": base_url,
+            "video_stream_url": f"{base_url}/api/session/{session.session_id}/video",
             "session_id": session.session_id,
             "video": session.meta.to_dict(),
             "annotations_path": str(session.store.path),
             "existing_annotation_count": len(session.store.list()),
         }
+
+    def current_base_url(self) -> str | None:
+        with self._lock:
+            if self._httpd is None:
+                return None
+            return f"http://127.0.0.1:{self._httpd.bound_port}"
 
     def shutdown(self) -> None:
         with self._lock:

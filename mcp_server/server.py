@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency stdio MCP server for the Antigravity Video Annotator plugin."""
+"""Zero-dependency stdio MCP server + SEP-1865 MCP App host for Antigravity Video Annotator."""
 
 from __future__ import annotations
 
@@ -17,20 +17,24 @@ if str(REPO_ROOT) not in sys.path:
 from core.exporter import export_annotations, extract_annotation_frames
 from core.probe import probe_video
 from core.store import AnnotationStore
-from server.web import WorkbenchManager
+from server.web import WEB_DIR, WorkbenchManager
 
 SERVER_NAME = "video-annotator"
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = "0.2.0"
 PROTOCOL_VERSION = "2024-11-05"
 SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 MAX_MESSAGE_BYTES = 1024 * 1024  # 1 MiB cap on incoming JSON-RPC frames
+
+UI_RESOURCE_URI = "ui://video-annotator/workbench.html"
+UI_MIME_TYPE = "text/html;profile=mcp-app"
 
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "open_video_annotator",
         "description": (
             "Probe a local video with ffprobe, register it in the local frame-accurate "
-            "Video Annotator workbench, and return the localhost URL to open in Antigravity's browser."
+            "Video Annotator workbench, and return structured session metadata + localhost URL. "
+            "Renders natively as an Antigravity MCP App when supported by the host."
         ),
         "inputSchema": {
             "type": "object",
@@ -42,6 +46,12 @@ TOOLS: list[dict[str, Any]] = [
             },
             "required": ["video_path"],
             "additionalProperties": False,
+        },
+        "_meta": {
+            "ui": {
+                "resourceUri": UI_RESOURCE_URI,
+            },
+            "ui/resourceUri": UI_RESOURCE_URI,
         },
     },
     {
@@ -65,6 +75,34 @@ TOOLS: list[dict[str, Any]] = [
             },
             "required": ["video_path"],
             "additionalProperties": False,
+        },
+    },
+    {
+        "name": "save_annotations",
+        "description": (
+            "Persist the normalized annotation list for a local video (used by the embedded "
+            "Video Annotator MCP App over postMessage)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "video_path": {
+                    "type": "string",
+                    "description": "Absolute path to the local video file.",
+                },
+                "annotations": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "Full annotation array to save atomically.",
+                },
+            },
+            "required": ["video_path", "annotations"],
+            "additionalProperties": False,
+        },
+        "_meta": {
+            "ui": {
+                "visibility": ["app"],
+            }
         },
     },
     {
@@ -169,10 +207,29 @@ class FrameError(Exception):
 
 
 class VideoAnnotatorMCP:
-    """Stateless-tool + shared-workbench MCP request dispatcher."""
+    """Stateless-tool + shared-workbench + SEP-1865 MCP App request dispatcher."""
 
     def __init__(self, port: int = 0) -> None:
         self.workbench = WorkbenchManager(port=port)
+
+    def _ui_resource_meta(self) -> dict[str, Any]:
+        # Ensure loopback server is bound so CSP can whitelist its exact origin.
+        port = self.workbench.ensure_started()
+        loopback_origin = f"http://127.0.0.1:{port}"
+        return {
+            "ui": {
+                "prefersBorder": False,
+                "csp": {
+                    "connectDomains": [loopback_origin],
+                    "resourceDomains": [loopback_origin],
+                },
+            },
+            "com.google.antigravity/ui": {
+                "entrypoints": [
+                    {"type": "aux_pane", "title": "Video Annotator"},
+                ]
+            },
+        }
 
     def handle_request(self, req: Any) -> dict[str, Any] | None:
         if not isinstance(req, dict):
@@ -208,7 +265,10 @@ class VideoAnnotatorMCP:
                 req_id,
                 {
                     "protocolVersion": PROTOCOL_VERSION,
-                    "capabilities": {"tools": {"listChanged": False}},
+                    "capabilities": {
+                        "tools": {"listChanged": False},
+                        "resources": {"listChanged": False},
+                    },
                     "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
                 },
             )
@@ -218,6 +278,41 @@ class VideoAnnotatorMCP:
 
         if method == "tools/list":
             return self._ok(req_id, {"tools": TOOLS})
+
+        if method == "resources/list":
+            return self._ok(
+                req_id,
+                {
+                    "resources": [
+                        {
+                            "uri": UI_RESOURCE_URI,
+                            "name": "Video Annotator Workbench",
+                            "description": "Frame-accurate video annotation studio UI (SEP-1865 MCP App).",
+                            "mimeType": UI_MIME_TYPE,
+                            "_meta": self._ui_resource_meta(),
+                        }
+                    ]
+                },
+            )
+
+        if method == "resources/read":
+            uri = params.get("uri")
+            if uri != UI_RESOURCE_URI:
+                return self._error(req_id, -32602, f"Unknown resource URI: {uri}")
+            html_text = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+            return self._ok(
+                req_id,
+                {
+                    "contents": [
+                        {
+                            "uri": UI_RESOURCE_URI,
+                            "mimeType": UI_MIME_TYPE,
+                            "text": html_text,
+                            "_meta": self._ui_resource_meta(),
+                        }
+                    ]
+                },
+            )
 
         if method == "tools/call":
             name = params.get("name")
@@ -235,6 +330,7 @@ class VideoAnnotatorMCP:
                                 "text": json.dumps(result, ensure_ascii=False, indent=2),
                             }
                         ],
+                        "structuredContent": result,
                         "isError": False,
                     },
                 )
@@ -271,6 +367,21 @@ class VideoAnnotatorMCP:
                 "annotations_path": str(store.path),
                 "count": len(items),
                 "annotations": items,
+            }
+
+        if name == "save_annotations":
+            video_path = args.get("video_path")
+            annotations = args.get("annotations")
+            if not video_path or not isinstance(annotations, list):
+                raise ValueError("video_path and annotations list are required")
+            meta = probe_video(video_path)
+            store = AnnotationStore(video_path, fps=meta.fps)
+            doc = store.replace_all(annotations)
+            return {
+                "ok": True,
+                "count": len(doc["annotations"]),
+                "annotations_path": str(store.path),
+                "document": doc,
             }
 
         if name == "extract_annotation_frames":
@@ -351,7 +462,6 @@ def _read_message(stdin: Any) -> tuple[Any, bool, bool]:
         if not line:
             return None, True, True
         if len(line) > MAX_MESSAGE_BYTES:
-            # Drain remainder of oversized line
             while line and not line.endswith(b"\n"):
                 line = stdin.readline(65536)
             raise FrameError(-32600, f"Message exceeds {MAX_MESSAGE_BYTES} byte limit", use_ndjson=True)
@@ -364,13 +474,11 @@ def _read_message(stdin: Any) -> tuple[Any, bool, bool]:
                 length = int(stripped.split(b":", 1)[1].strip())
             except ValueError as exc:
                 raise FrameError(-32700, "Invalid Content-Length header", use_ndjson=False) from exc
-            # Consume remaining headers until blank line
             while True:
                 hdr = stdin.readline(65536)
                 if not hdr or hdr in (b"\r\n", b"\n"):
                     break
             if length < 0 or length > MAX_MESSAGE_BYTES:
-                # Drain capped oversized body safely if reasonable, else reject
                 if 0 < length <= 16 * MAX_MESSAGE_BYTES:
                     stdin.read(length)
                 raise FrameError(-32600, f"Content-Length {length} out of bounds (max {MAX_MESSAGE_BYTES})", use_ndjson=False)

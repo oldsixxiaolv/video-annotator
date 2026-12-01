@@ -254,13 +254,18 @@ class VideoAnnotatorTests(unittest.TestCase):
             self.assertEqual(body, b"")
             conn.close()
 
-            # 5. HTTP Range 206 Partial Content video streaming
+            # 5. HTTP Range 206 Partial Content video streaming (including sandboxed iframe Origin: null)
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            conn.request("GET", f"/api/session/{sid}/video", headers={"Range": "bytes=0-1023"})
+            conn.request(
+                "GET",
+                f"/api/session/{sid}/video",
+                headers={"Range": "bytes=0-1023", "Origin": "null", "Sec-Fetch-Site": "cross-site"},
+            )
             resp = conn.getresponse()
             chunk = resp.read()
             self.assertEqual(resp.status, 206)
             self.assertEqual(len(chunk), 1024)
+            self.assertEqual(resp.getheader("Access-Control-Allow-Origin"), "*")
             self.assertTrue(resp.getheader("Content-Range", "").startswith("bytes 0-1023/"))
             conn.close()
 
@@ -364,13 +369,16 @@ class VideoAnnotatorTests(unittest.TestCase):
                 [
                     "open_video_annotator",
                     "list_annotations",
+                    "save_annotations",
                     "extract_annotation_frames",
                     "update_annotation_status",
                     "export_annotations",
                 ],
             )
+            open_tool = next(t for t in cl_resp["result"]["tools"] if t["name"] == "open_video_annotator")
+            self.assertEqual(open_tool["_meta"]["ui"]["resourceUri"], "ui://video-annotator/workbench.html")
 
-            # 6. open_video_annotator returns resolved watcher_script path
+            # 6. open_video_annotator returns structuredContent + resolved watcher_script + video_stream_url
             open_resp = send_raw_line(
                 (
                     json.dumps(
@@ -388,8 +396,64 @@ class VideoAnnotatorTests(unittest.TestCase):
                 ).encode("utf-8")
             )
             self.assertFalse(open_resp["result"]["isError"])
-            opened = json.loads(open_resp["result"]["content"][0]["text"])
+            opened = open_resp["result"]["structuredContent"]
             self.assertTrue(Path(opened["watcher_script"]).is_file())
+            self.assertIn("/api/session/", opened["video_stream_url"])
+
+            # 7. SEP-1865 MCP App resources/list and resources/read
+            res_list = send_raw_line(
+                (json.dumps({"jsonrpc": "2.0", "id": 5, "method": "resources/list", "params": {}}) + "\n").encode("utf-8")
+            )
+            resources = res_list["result"]["resources"]
+            self.assertEqual(len(resources), 1)
+            self.assertEqual(resources[0]["uri"], "ui://video-annotator/workbench.html")
+            self.assertEqual(resources[0]["mimeType"], "text/html;profile=mcp-app")
+
+            res_read = send_raw_line(
+                (
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 6,
+                            "method": "resources/read",
+                            "params": {"uri": "ui://video-annotator/workbench.html"},
+                        }
+                    )
+                    + "\n"
+                ).encode("utf-8")
+            )
+            content_item = res_read["result"]["contents"][0]
+            self.assertEqual(content_item["mimeType"], "text/html;profile=mcp-app")
+            self.assertIn("ui/update-model-context", content_item["text"])
+            self.assertIn("ui/message", content_item["text"])
+            self.assertIn(opened["base_url"], content_item["_meta"]["ui"]["csp"]["resourceDomains"])
+            self.assertEqual(
+                content_item["_meta"]["com.google.antigravity/ui"]["entrypoints"][0]["type"],
+                "aux_pane",
+            )
+
+            # 8. App-visibility save_annotations tool persists atomically
+            save_resp = send_raw_line(
+                (
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 7,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "save_annotations",
+                                "arguments": {
+                                    "video_path": str(self.sample_video),
+                                    "annotations": [{"id": "app-1", "time": 0.5, "text": "来自 MCP App 的批注"}],
+                                },
+                            },
+                        }
+                    )
+                    + "\n"
+                ).encode("utf-8")
+            )
+            self.assertFalse(save_resp["result"]["isError"])
+            self.assertEqual(save_resp["result"]["structuredContent"]["count"], 1)
         finally:
             proc.stdin.close()
             proc.stdout.close()

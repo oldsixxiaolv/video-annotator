@@ -32,15 +32,15 @@ agy plugin install ./video-annotator
 
 Reload Antigravity after installing so the `video-annotator` MCP server is loaded.
 
-## How It Works
+## How It Works (Dual-Mode: Native MCP App + Browser Fallback)
 
-1. **Open**: Ask Antigravity *"Open `/path/to/video.mp4` in Video Annotator"*. The agent calls `open_video_annotator`, opens the minimal dark review workbench in Antigravity's built-in browser, and arms the quiet batch-submit watcher.
+1. **Open**: Ask Antigravity *"Open `/path/to/video.mp4` in Video Annotator"*. The agent calls `open_video_annotator`, which binds the SEP-1865 MCP App resource (`ui://video-annotator/workbench.html`, MIME `text/html;profile=mcp-app`) with Antigravity `aux_pane` entrypoint support.
 2. **Annotate**:
-   - Play/pause (`Space` / `K`), step single frames (`←` / `→` or `,` / `.`), jump ±1s (`J` / `L`), or scrub the pointer-captured timeline.
-   - Drag directly on any paused frame to draw a red bounding box (strictly frame-locked — disappears immediately when you move to another frame).
+   - Play/pause (`Space` / `K`), step exact integer frames (`←` / `→` or `,` / `.`), jump ±1s (`J` / `L`), or scrub the pointer-captured timeline.
+   - Drag directly on any paused frame to draw a red bounding box (strictly integer-frame-locked — disappears immediately when you move to another frame).
    - Optionally click **+ 标成时间段** to mark a multi-frame span.
-   - Press `Cmd/Ctrl + Enter` to queue as many annotations as you want quietly without interrupting the chat.
-3. **Batch Submit**: Click **发送给 AI (N)** in the top bar. All open annotations are handed to Antigravity in one batch.
+   - Press `Cmd/Ctrl + Enter` to queue as many annotations as you want quietly. In MCP App mode, every queued edit syncs silently to the model context via **`ui/update-model-context`** (just like inline code comments — never interrupting your flow).
+3. **Batch Submit**: Either click **发送给 AI (N)** (invoking **`ui/message`** directly into the conversation) or simply press Enter in Antigravity's chat box with your follow-up instruction.
 4. **Inspect & Act**: Antigravity calls `list_annotations` and `extract_annotation_frames` (rendering exact keyframe PNGs with clamped red bounding boxes), visually inspects each marked frame, applies edits or exports deliverables, and marks handled items `resolved` via `update_annotation_status`.
 
 ## MCP Tools

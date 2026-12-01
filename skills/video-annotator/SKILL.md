@@ -1,31 +1,32 @@
 ---
 name: video-annotator
-description: Open a frame-accurate local video annotation workbench in the built-in browser, read user frame/range/box annotations, inspect annotated keyframes, resolve items, or export review deliverables. Use when the user wants to annotate a video, review marked timestamps, apply edits from video annotations, or export Markdown/SRT/burned review video.
+description: Open a frame-accurate local video annotation workbench (native Antigravity MCP App + browser fallback), read user frame/range/box annotations, inspect annotated keyframes, resolve items, or export review deliverables. Use when the user wants to annotate a video, review marked timestamps, apply edits from video annotations, or export Markdown/SRT/burned review video.
 ---
 
 # Video Annotator
 
-Use the `video-annotator` MCP tools together with Antigravity's built-in browser to run a human-in-the-loop video review workflow.
+Use the `video-annotator` MCP server (`ui://video-annotator/workbench.html` SEP-1865 MCP App) to run a human-in-the-loop video review workflow.
 
 ## Workflow
 
-### 1. Open a video for human annotation (batch submit sync)
-1. Call `open_video_annotator(video_path)` with the absolute local video path. It returns `{ url, session_id, video, annotations_path, watcher_script }`.
-2. Immediately delegate opening the returned `url` (`http://127.0.0.1:<port>/?session=<id>`) to the `browser` subagent so the workbench appears in Antigravity's built-in browser pane and stays open for the user.
-3. Start the batch-submit watcher as a background shell command (`WaitMsBeforeAsync: 500`, `IsDaemon: false`) using the exact `watcher_script` path returned in step 1:
-   ```bash
-   python3 "<watcher_script>" "<video_path>" --timeout 3600
-   ```
-   - **Stdout & exit contract**: The watcher stays quiet while the user adds/edits multiple annotations locally. Only when the user clicks **发送给 AI** (`POST /api/session/<sid>/submit`) does it exit with code `0` and print JSON with `"event": "submitted"` and `"annotations": [...]`. On timeout it exits with code `2` and `"event": "timeout"`. Trigger review handling only when `exit_code == 0` and `event == "submitted"`.
+### 1. Open a video for human annotation
+1. Call `open_video_annotator(video_path)` with the absolute local video path. It returns `{ url, video_stream_url, session_id, video, annotations_path, watcher_script }` and binds the native `ui://video-annotator/workbench.html` MCP App view.
+2. **Native MCP App mode (preferred)**: Antigravity renders the embedded Video Annotator UI automatically. Every queued comment syncs silently via `ui/update-model-context` (never interrupting chat), and clicking **发送给 AI** (or pressing Enter in chat) delivers all queued open comments directly into the conversation via `ui/message`.
+3. **Built-in browser fallback** (when the host does not mount the MCP App iframe or the user asks to open in browser):
+   - Delegate opening the returned `url` (`http://127.0.0.1:<port>/?session=<id>`) to the `browser` subagent.
+   - Start the batch-submit watcher as a background shell command (`WaitMsBeforeAsync: 500`, `IsDaemon: false`):
+     ```bash
+     python3 "<watcher_script>" "<video_path>" --timeout 3600
+     ```
+   - Trigger review handling only when the watcher exits `0` with `"event": "submitted"` (exit `2` means timeout).
 4. Never pre-populate unsolicited draft annotations.
-- **Done when**: the browser subagent confirms the page and video metadata loaded cleanly and the submit watcher is armed.
 
 ### 2. Inspect annotations and act on them
-When the submit watcher returns `event == "submitted"` (or the user asks to review/fix marked moments):
-1. Call `list_annotations(video_path, status="open")` to fetch structured timestamps, exact frames, optional end ranges, and normalized bounding boxes (`x, y, w, h`).
+When the user submits queued annotations (via MCP App `ui/message`, chat prompt with `ui/update-model-context`, or watcher `event == "submitted"`):
+1. Call `list_annotations(video_path, status="open")` to fetch structured timestamps, exact integer frames, optional end ranges, and normalized bounding boxes (`x, y, w, h`).
 2. Call `extract_annotation_frames(video_path, status="open")` to render exact PNG frames with red bounding boxes drawn on marked regions.
 3. Visually inspect every extracted PNG with `read_file` before proposing or applying edits so spatial references match the frame.
-4. Apply the requested edits (e.g. Remotion/FFmpeg code fixes) or produce the requested review summary, then call `update_annotation_status(video_path, annotation_id, status="resolved", resolution_note=...)` for each completed item.
+4. Apply the requested edits or review deliverables, then call `update_annotation_status(video_path, annotation_id, status="resolved", resolution_note=...)` for each completed item.
 - **Done when**: every open annotation is inspected, acted on, and updated with its resolution status.
 
 ### 3. Export deliverables
