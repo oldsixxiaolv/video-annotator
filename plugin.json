@@ -11,8 +11,11 @@
     "Export my video annotations to Markdown, SRT, and burned-in review video"
   ],
   "author": {
-    "name": "oldsixxiaolv"
+    "name": "oldsixxiaolv",
+    "url": "https://github.com/oldsixxiaolv"
   },
+  "homepage": "https://github.com/oldsixxiaolv/video-annotator#readme",
+  "repository": "https://github.com/oldsixxiaolv/video-annotator",
   "license": "MIT",
   "keywords": [
     "video",

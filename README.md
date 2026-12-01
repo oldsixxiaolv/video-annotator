@@ -1,41 +1,77 @@
 # Video Annotator — Antigravity Plugin
 
-Frame-accurate local video annotation workbench built for the **Antigravity Plugin Marketplace**.
+Frame-accurate, human-in-the-loop local video annotation workbench built for **Google Antigravity**.
 
-Scrub local videos frame by frame in Antigravity's built-in browser, draw red spatial bounding boxes, mark single frames or `[in → out]` time ranges, and feed structured annotations + annotated keyframe PNGs directly back to your agent via MCP.
+Scrub any local video frame by frame inside Antigravity's built-in browser, drag red spatial bounding boxes locked to exact integer frames, mark optional time spans, batch-submit review comments to your agent, and let the agent inspect exact annotated keyframe PNGs via MCP.
 
-## Features
+## Prerequisites
 
-- **Zero third-party Python dependencies** — runs on Python 3 stdlib + local `ffmpeg`/`ffprobe`.
-- **Automatic video probing** — detects exact FPS (24/25/30/59.94/60), resolution, duration, and audio streams.
-- **Human-first workbench** — clean empty timeline on new videos, single-frame stepping (`←`/`→`), `±1s` (`J`/`L`), `I`/`O` range markers, canvas bounding boxes, `open`/`resolved` status workflow, responsive split-pane layout.
-- **Security by design** — binds strictly to `127.0.0.1`, validates `Host` headers against DNS rebinding, and enforces an opaque session whitelist (never serves arbitrary paths).
-- **5 MCP tools**:
-  - `open_video_annotator(video_path)`
-  - `list_annotations(video_path, status?)`
-  - `extract_annotation_frames(video_path, annotation_ids?, status?, output_dir?)`
-  - `update_annotation_status(video_path, annotation_id, status, resolution_note?)`
-  - `export_annotations(video_path, format, output_path?)` (`markdown` | `srt` | `burned_mp4`)
+- **Python 3.10+** (standard library only — **zero third-party Python packages** required)
+- **`ffmpeg` and `ffprobe`** available in `PATH`:
+  - **macOS**: `brew install ffmpeg`
+  - **Ubuntu / Debian**: `sudo apt-get install ffmpeg`
+  - **Windows**: `winget install Gyan.FFmpeg`
 
-## Local Installation (Antigravity)
+## Installation
+
+### Install directly via Antigravity CLI (recommended)
 
 ```bash
-chmod +x scripts/install_local.sh
-./scripts/install_local.sh
+agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
 
-This installs the plugin into `~/.gemini/config/plugins/video-annotator` with an absolute-path `mcp_config.json` discovered automatically by Antigravity (without modifying your global `~/.gemini/config/mcp_config.json`). Reload Antigravity to activate the MCP tools.
-
-## Standalone CLI Usage
+### Install from a local clone
 
 ```bash
-python3 server/web.py /path/to/video.mp4 --port 8766
+git clone https://github.com/oldsixxiaolv/video-annotator.git
+agy plugin validate --strict ./video-annotator
+agy plugin install ./video-annotator
 ```
 
-## Running Tests
+*(For local development with live symlinks, you can also run `./scripts/install_local.sh`.)*
+
+Reload Antigravity after installing so the `video-annotator` MCP server is loaded.
+
+## How It Works
+
+1. **Open**: Ask Antigravity *"Open `/path/to/video.mp4` in Video Annotator"*. The agent calls `open_video_annotator`, opens the minimal dark review workbench in Antigravity's built-in browser, and arms the quiet batch-submit watcher.
+2. **Annotate**:
+   - Play/pause (`Space` / `K`), step single frames (`←` / `→` or `,` / `.`), jump ±1s (`J` / `L`), or scrub the pointer-captured timeline.
+   - Drag directly on any paused frame to draw a red bounding box (strictly frame-locked — disappears immediately when you move to another frame).
+   - Optionally click **+ 标成时间段** to mark a multi-frame span.
+   - Press `Cmd/Ctrl + Enter` to queue as many annotations as you want quietly without interrupting the chat.
+3. **Batch Submit**: Click **发送给 AI (N)** in the top bar. All open annotations are handed to Antigravity in one batch.
+4. **Inspect & Act**: Antigravity calls `list_annotations` and `extract_annotation_frames` (rendering exact keyframe PNGs with clamped red bounding boxes), visually inspects each marked frame, applies edits or exports deliverables, and marks handled items `resolved` via `update_annotation_status`.
+
+## MCP Tools
+
+| Tool | Purpose |
+|---|---|
+| `open_video_annotator(video_path)` | Probes the video via `ffprobe`, registers an unguessable 128-bit session in the local Range HTTP workbench, and returns `{ url, session_id, video, annotations_path, watcher_script }`. |
+| `list_annotations(video_path, status?)` | Reads structured annotations (`open` / `resolved` / all) from `<video_stem>.annotations.json`. |
+| `extract_annotation_frames(video_path, annotation_ids?, status?, output_dir?)` | Extracts exact PNG keyframes with clamped red bounding boxes via FFmpeg `drawbox`. |
+| `update_annotation_status(video_path, annotation_id, status, resolution_note?)` | Marks an annotation `resolved` or `open` with a resolution note. |
+| `export_annotations(video_path, format, output_path?)` | Exports `markdown`, `srt`, or `burned_mp4` (with matching sidecar `.srt`). |
+
+## Security Architecture
+
+- **Loopback-only binding**: Local HTTP server binds strictly to `127.0.0.1`.
+- **DNS rebinding & CSRF defense**: Every route validates `Host` (`400`), rejects `Sec-Fetch-Site` in `{cross-site, same-site}` (`403`), and rejects non-local `Origin` headers (`403`).
+- **Opaque session whitelist**: Sessions use 128-bit `secrets.token_hex(16)` tokens; arbitrary filesystem paths are never accepted over HTTP.
+- **Confinement & header hygiene**: Export outputs are confined to the video's parent directory; download filenames use sanitized RFC 5987 `Content-Disposition`.
+- **Concurrency & corruption safety**: Sidecar JSON writes use exclusive `fcntl.flock` + in-process locking + `fsync` + atomic `os.replace`; corrupt sidecar files raise HTTP `422` and lock writes instead of overwriting with an empty list.
+
+## Development & Validation
 
 ```bash
+# Run unit & integration tests
 python3 -m unittest discover -s tests -v
+
+# Run Antigravity strict plugin validation
+agy plugin validate --strict .
+
+# Launch standalone workbench without MCP
+python3 server/web.py /path/to/video.mp4 --port 8766
 ```
 
 ## License

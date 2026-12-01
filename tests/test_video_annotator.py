@@ -369,6 +369,27 @@ class VideoAnnotatorTests(unittest.TestCase):
                     "export_annotations",
                 ],
             )
+
+            # 6. open_video_annotator returns resolved watcher_script path
+            open_resp = send_raw_line(
+                (
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 4,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "open_video_annotator",
+                                "arguments": {"video_path": str(self.sample_video)},
+                            },
+                        }
+                    )
+                    + "\n"
+                ).encode("utf-8")
+            )
+            self.assertFalse(open_resp["result"]["isError"])
+            opened = json.loads(open_resp["result"]["content"][0]["text"])
+            self.assertTrue(Path(opened["watcher_script"]).is_file())
         finally:
             proc.stdin.close()
             proc.stdout.close()

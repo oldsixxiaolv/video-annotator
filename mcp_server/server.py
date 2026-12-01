@@ -254,7 +254,9 @@ class VideoAnnotatorMCP:
             video_path = args.get("video_path")
             if not video_path:
                 raise ValueError("video_path is required")
-            return self.workbench.open_video(video_path)
+            opened = self.workbench.open_video(video_path)
+            opened["watcher_script"] = str(REPO_ROOT / "scripts" / "watch_annotations.py")
+            return opened
 
         if name == "list_annotations":
             video_path = args.get("video_path")
