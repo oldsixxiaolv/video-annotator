@@ -347,11 +347,11 @@ class VideoAnnotatorTests(unittest.TestCase):
             )
             self.assertEqual(err3["error"]["code"], -32602)
 
-            # 4. Valid initialize + tools/list + open_video_annotator still work after bad frames
+            # 4. Valid initialize (2025-11-25) + tools/list + open_video_annotator still work after bad frames
             init = send_raw_line(
-                (json.dumps({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}) + "\n").encode("utf-8")
+                (json.dumps({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}) + "\n").encode("utf-8")
             )
-            self.assertEqual(init["result"]["protocolVersion"], "2024-11-05")
+            self.assertEqual(init["result"]["protocolVersion"], "2025-11-25")
             self.assertEqual(init["result"]["serverInfo"]["name"], "video-annotator")
 
             # 5. Content-Length framed request works in the same process

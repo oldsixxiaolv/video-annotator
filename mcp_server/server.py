@@ -21,8 +21,8 @@ from server.web import WEB_DIR, WorkbenchManager
 
 SERVER_NAME = "video-annotator"
 SERVER_VERSION = "0.2.0"
-PROTOCOL_VERSION = "2024-11-05"
-SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18"}
+PROTOCOL_VERSION = "2025-11-25"
+SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
 MAX_MESSAGE_BYTES = 1024 * 1024  # 1 MiB cap on incoming JSON-RPC frames
 
 UI_RESOURCE_URI = "ui://video-annotator/workbench.html"
@@ -254,6 +254,7 @@ class VideoAnnotatorMCP:
 
         if method == "initialize":
             client_proto = params.get("protocolVersion")
+            negotiated = PROTOCOL_VERSION
             if client_proto is not None:
                 if not isinstance(client_proto, str) or client_proto not in SUPPORTED_PROTOCOL_VERSIONS:
                     return self._error(
@@ -261,10 +262,11 @@ class VideoAnnotatorMCP:
                         -32602,
                         f"Unsupported protocolVersion '{client_proto}'. Supported: {sorted(SUPPORTED_PROTOCOL_VERSIONS)}",
                     )
+                negotiated = client_proto
             return self._ok(
                 req_id,
                 {
-                    "protocolVersion": PROTOCOL_VERSION,
+                    "protocolVersion": negotiated,
                     "capabilities": {
                         "tools": {"listChanged": False},
                         "resources": {"listChanged": False},
