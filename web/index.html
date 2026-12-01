@@ -939,10 +939,12 @@ function mcpNotify(method, params) {
   mcpPost({ jsonrpc: '2.0', method, params: params || {} });
 }
 
+let mcpContextPublished = false;
+
 function formatAnnotationsSummary(openList) {
   const name = meta.name || 'video';
   const vpath = activeVideoPath || meta.path || name;
-  const header = `[Video Annotator — ${openList.length} open comment${openList.length === 1 ? '' : 's'} for ${name}]\nVideo: ${vpath}`;
+  const header = `💬 ${openList.length} Comment${openList.length === 1 ? '' : 's'} · ${name}\nVideo: ${vpath}`;
   if (openList.length === 0) {
     return `${header}\n(No open annotations queued.)`;
   }
@@ -958,10 +960,21 @@ function formatAnnotationsSummary(openList) {
 async function syncMcpModelContext() {
   if (!mcpMode || !activeVideoPath) return;
   const openList = annotations.filter(a => a.status !== 'resolved');
+  if (openList.length === 0) {
+    if (!mcpContextPublished) return;
+    try {
+      await mcpRequest('ui/update-model-context', { content: [] }, 5000);
+      mcpContextPublished = false;
+    } catch {
+      // Non-fatal if host does not implement update-model-context
+    }
+    return;
+  }
   try {
     await mcpRequest('ui/update-model-context', {
       content: [{ type: 'text', text: formatAnnotationsSummary(openList) }],
     }, 5000);
+    mcpContextPublished = true;
   } catch {
     // Non-fatal if host does not implement update-model-context
   }
@@ -2176,6 +2189,9 @@ function startExternalSyncLoop() {
         lastSyncedUpdatedAt = nextStamp;
         const nowResolved = annotations.filter(a => a.status === 'resolved').length;
         renderAll();
+        if (mcpMode) {
+          await syncMcpModelContext();
+        }
         if (nowResolved > prevResolved) {
           showToast(`AI 已将 ${nowResolved - prevResolved} 条批注标为已处理`);
         }

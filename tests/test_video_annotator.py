@@ -557,6 +557,13 @@ class VideoAnnotatorTests(unittest.TestCase):
         )
         self.assertNotEqual(proc3.returncode, 0)
 
+    def test_mcp_app_ui_silent_when_zero_open_comments(self) -> None:
+        html = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("let mcpContextPublished = false;", html)
+        self.assertIn("if (!mcpContextPublished) return;", html)
+        self.assertIn("await mcpRequest('ui/update-model-context', { content: [] }, 5000);", html)
+        self.assertIn("💬 ${openList.length} Comment", html)
+
 
 if __name__ == "__main__":
     unittest.main()
