@@ -912,6 +912,8 @@ let editingId = null;
 let statusFilter = 'all';
 let sidecarCorrupt = false;
 let sidecarErrorMsg = '';
+let lastSyncedUpdatedAt = null;
+let externalSyncTimer = null;
 
 // ── SEP-1865 MCP Apps JSON-RPC over postMessage Bridge ──────────────
 let mcpRpcId = 1;
@@ -1525,6 +1527,7 @@ async function drainPersistQueue() {
           }
           if (gen === persistGen && !persistPending && data.document && Array.isArray(data.document.annotations)) {
             annotations = data.document.annotations;
+            lastSyncedUpdatedAt = data.document.updated_at || lastSyncedUpdatedAt;
           }
           liveDot.classList.remove('saving');
           syncLabel.textContent = '已同步对话';
@@ -1557,6 +1560,7 @@ async function drainPersistQueue() {
           const data = await res.json();
           if (gen === persistGen && !persistPending && data.document && Array.isArray(data.document.annotations)) {
             annotations = data.document.annotations;
+            lastSyncedUpdatedAt = data.document.updated_at || lastSyncedUpdatedAt;
           }
           liveDot.classList.remove('saving');
           syncLabel.textContent = '已保存';
@@ -2069,8 +2073,10 @@ async function loadSession(sid) {
     const annDoc = await annRes.json();
     if (myGen !== loadGen || sid !== sessionId) return;
     annotations = Array.isArray(annDoc.annotations) ? annDoc.annotations : [];
+    lastSyncedUpdatedAt = annDoc.updated_at || null;
     syncLabel.textContent = '已保存';
     renderAll();
+    startExternalSyncLoop();
   } catch (err) {
     if (err && err.name === 'AbortError') return;
     sidecarCorrupt = true;
@@ -2144,6 +2150,42 @@ async function boot() {
     : sessions[sessions.length - 1].session_id;
   sessionSelect.value = initial;
   await loadSession(initial);
+}
+
+function startExternalSyncLoop() {
+  if (externalSyncTimer !== null) return;
+  externalSyncTimer = setInterval(async () => {
+    if (document.hidden || persistInFlight || persistPending || sidecarCorrupt || editingId !== null) return;
+    if (!sessionId && !mcpMode) return;
+    const targetSid = sessionId;
+    try {
+      let doc = null;
+      if (mcpMode && activeVideoPath) {
+        const res = await mcpCallServerTool('list_annotations', { video_path: activeVideoPath });
+        doc = { annotations: res.annotations || [], updated_at: JSON.stringify(res.annotations || []) };
+      } else if (targetSid) {
+        const res = await fetch(`/api/session/${targetSid}/annotations`);
+        if (!res.ok || targetSid !== sessionId) return;
+        doc = await res.json();
+      }
+      if (!doc || !Array.isArray(doc.annotations)) return;
+      const nextStamp = doc.updated_at || JSON.stringify(doc.annotations);
+      if (lastSyncedUpdatedAt !== null && nextStamp !== lastSyncedUpdatedAt && !persistInFlight && !persistPending) {
+        const prevResolved = annotations.filter(a => a.status === 'resolved').length;
+        annotations = doc.annotations;
+        lastSyncedUpdatedAt = nextStamp;
+        const nowResolved = annotations.filter(a => a.status === 'resolved').length;
+        renderAll();
+        if (nowResolved > prevResolved) {
+          showToast(`AI 已将 ${nowResolved - prevResolved} 条批注标为已处理`);
+        }
+      } else if (lastSyncedUpdatedAt === null) {
+        lastSyncedUpdatedAt = nextStamp;
+      }
+    } catch {
+      // Ignore transient poll hiccups
+    }
+  }, 1500);
 }
 
 boot();
