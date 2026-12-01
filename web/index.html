@@ -1424,26 +1424,26 @@ function submitComment() {
   if (!text) return false;
   const fps = meta.fps || 30;
   const curFrame = currentFrameIndex();
-  const snappedNow = Number((curFrame / fps).toFixed(3));
 
-  let startT = snappedNow;
-  let endT = null;
+  let startFrame = curFrame;
+  let endFrame = null;
   if (spanStart !== null) {
-    const candidateEnd = spanEnd !== null ? spanEnd : snappedNow;
-    startT = Number(Math.min(spanStart, candidateEnd).toFixed(3));
-    const hi = Number(Math.max(spanStart, candidateEnd).toFixed(3));
-    endT = hi > startT + (0.5 / fps) ? hi : null;
+    const candidateEndFrame = spanEnd !== null ? Math.round(spanEnd * fps) : curFrame;
+    const rawStartFrame = Math.round(spanStart * fps);
+    startFrame = Math.min(rawStartFrame, candidateEndFrame);
+    const hiFrame = Math.max(rawStartFrame, candidateEndFrame);
+    endFrame = hiFrame > startFrame ? hiFrame : null;
   }
 
-  const startFrame = Math.round(startT * fps);
-  const endFrame = endT !== null ? Math.round(endT * fps) : null;
+  const startTime = Number((startFrame / fps).toFixed(3));
+  const endTime = endFrame !== null ? Number((endFrame / fps).toFixed(3)) : null;
 
   if (editingId) {
     const idx = annotations.findIndex(x => x.id === editingId);
     if (idx >= 0) {
-      annotations[idx].time = Number((startFrame / fps).toFixed(3));
+      annotations[idx].time = startTime;
       annotations[idx].frame = startFrame;
-      annotations[idx].end_time = endFrame !== null ? Number((endFrame / fps).toFixed(3)) : null;
+      annotations[idx].end_time = endTime;
       annotations[idx].end_frame = endFrame;
       annotations[idx].text = text;
       annotations[idx].box = draftBox ? { ...draftBox } : null;
@@ -1453,9 +1453,9 @@ function submitComment() {
   } else {
     const item = {
       id: 'ann-' + Date.now() + '-' + Math.random().toString(16).slice(2, 6),
-      time: Number((startFrame / fps).toFixed(3)),
+      time: startTime,
       frame: startFrame,
-      end_time: endFrame !== null ? Number((endFrame / fps).toFixed(3)) : null,
+      end_time: endTime,
       end_frame: endFrame,
       tag: '',
       text,
@@ -1810,7 +1810,6 @@ async function loadSession(sid) {
   sessionId = sid;
   sidecarCorrupt = false;
   sidecarErrorMsg = '';
-  annotations = [];
   activeId = null;
   cancelEdit();
 

@@ -36,8 +36,9 @@ Call `export_annotations(video_path, format=...)` with:
 - `burned_mp4` — review video with red bounding boxes burned in at marked intervals plus matching `.srt` (`<stem>_annotated.mp4`)
 
 ## Fallback (when MCP server is not yet loaded)
-If `video-annotator` MCP tools are not loaded in the current session, start the local workbench directly from the installed plugin repo (`REPO="$(dirname "$(readlink ~/.gemini/config/plugins/video-annotator/plugin.json)")"`):
+If `video-annotator` MCP tools are not loaded in the current session, resolve the plugin repository root safely (works for both symlinked and copied installs) and start the local workbench directly:
 ```bash
+REPO="$(python3 -c 'from pathlib import Path; print(Path("~/.gemini/config/plugins/video-annotator/plugin.json").expanduser().resolve().parent)')"
 python3 "$REPO/server/web.py" "<video_path>" --port 8766
 ```
 Then open the printed `http://127.0.0.1:8766/?session=<id>` URL in the built-in browser, and read annotations from `<video_stem>.annotations.json`.

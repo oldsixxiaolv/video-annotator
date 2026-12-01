@@ -63,9 +63,15 @@ def watch_next_submit(
         raise ValueError("timeout must be >= 0")
 
     ann_path = annotations_path_for(video_path)
-    initial_doc = _read_doc(ann_path)
-    baseline_id = _submit_id(initial_doc)
     deadline = time.monotonic() + timeout
+    initial_doc = _read_doc(ann_path)
+    while initial_doc is None and time.monotonic() < deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(poll_interval, remaining))
+        initial_doc = _read_doc(ann_path)
+    baseline_id = _submit_id(initial_doc)
 
     while time.monotonic() < deadline:
         remaining = deadline - time.monotonic()
