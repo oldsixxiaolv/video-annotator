@@ -47,8 +47,8 @@ def render_markdown(meta: VideoMetadata, annotations: list[dict[str, Any]]) -> s
         f"- **Duration**: {format_timecode(meta.duration)} ({meta.total_frames} frames)",
         f"- **Total Annotations**: {len(annotations)}",
         "",
-        "| # | Timecode | Frame | Tag | Status | Box | Comment |",
-        "|---:|---|---:|---|---|---|---|",
+        "| # | Timecode | Frame | Status | Box | Comment |",
+        "|---:|---|---:|---|---|---|",
     ]
     for idx, a in enumerate(annotations, 1):
         tc = format_timecode(a["time"])
@@ -68,7 +68,7 @@ def render_markdown(meta: VideoMetadata, annotations: list[dict[str, Any]]) -> s
         if note:
             text = f"{text}<br>*(Resolved: {note})*"
         lines.append(
-            f"| {idx} | `{tc}` | `{fr}` | {a.get('tag', '其他')} | `{a.get('status', 'open')}` | `{box_str}` | {text} |"
+            f"| {idx} | `{tc}` | `{fr}` | `{a.get('status', 'open')}` | `{box_str}` | {text} |"
         )
     lines.append("")
     return "\n".join(lines)
@@ -82,7 +82,9 @@ def render_srt(meta: VideoMetadata, annotations: list[dict[str, Any]]) -> str:
         if end <= start:
             end = start + 0.5
         status_prefix = "[已解决] " if a.get("status") == "resolved" else ""
-        text = f"{status_prefix}[{a.get('tag', '其他')}] {a.get('text', '')}".strip()
+        tag = (a.get("tag") or "").strip()
+        tag_prefix = f"[{tag}] " if tag else ""
+        text = f"{status_prefix}{tag_prefix}{a.get('text', '')}".strip()
         blocks.append(f"{idx}\n{format_srt_time(start)} --> {format_srt_time(end)}\n{text}\n")
     return "\n".join(blocks)
 

@@ -18,6 +18,7 @@ from core.exporter import export_annotations, extract_annotation_frames, render_
 from core.probe import parse_fps, probe_video
 from core.store import AnnotationStore
 from mcp_server.server import VideoAnnotatorMCP
+from scripts.watch_annotations import watch_next_change
 from server.web import WorkbenchManager
 
 
@@ -271,6 +272,27 @@ class VideoAnnotatorTests(unittest.TestCase):
             self.assertEqual(parsed["count"], 0)
         finally:
             mcp.workbench.shutdown()
+
+    def test_watch_annotations_detects_new_entry(self) -> None:
+        import threading
+        import time
+
+        store = AnnotationStore(self.sample_video, fps=30.0)
+        result_holder: list[dict] = []
+
+        def run_watcher() -> None:
+            result_holder.append(watch_next_change(self.sample_video, poll_interval=0.05, timeout=3.0))
+
+        t = threading.Thread(target=run_watcher, daemon=True)
+        t.start()
+        time.sleep(0.12)
+        store.replace_all([{"id": "live-1", "time": 0.8, "text": "这里切换太快"}])
+        t.join(timeout=3.0)
+
+        self.assertEqual(len(result_holder), 1)
+        self.assertEqual(result_holder[0]["event"], "changed")
+        self.assertEqual(len(result_holder[0]["added"]), 1)
+        self.assertEqual(result_holder[0]["added"][0]["id"], "live-1")
 
 
 if __name__ == "__main__":

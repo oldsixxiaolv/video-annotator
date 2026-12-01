@@ -82,7 +82,7 @@ def normalize_annotation(item: dict[str, Any], fps: float = 30.0) -> dict[str, A
         "frame": frame,
         "end_time": end_time,
         "end_frame": end_frame,
-        "tag": str(item.get("tag") or "其他").strip() or "其他",
+        "tag": str(item.get("tag") or "").strip(),
         "text": str(item.get("text") or "").strip(),
         "box": normalize_box(item.get("box")),
         "status": status,

@@ -9,11 +9,16 @@ Use the `video-annotator` MCP tools together with Antigravity's built-in browser
 
 ## Workflow
 
-### 1. Open a video for human annotation
+### 1. Open a video for human annotation (with live chat sync)
 1. Call `open_video_annotator(video_path)` with the absolute local video path.
 2. Immediately delegate opening the returned `url` (`http://127.0.0.1:<port>/?session=<id>`) to the `browser` subagent so the workbench appears in Antigravity's built-in browser pane and stays open for the user.
-3. Let the user scrub frame-by-frame (`←/→`), mark optional ranges (`I/O`), drag red bounding boxes on the canvas, and write notes. Never pre-populate unsolicited draft annotations.
-- **Done when**: the browser subagent confirms the page and video metadata loaded cleanly.
+3. Start the live annotation watcher as a background command (`WaitMsBeforeAsync: 500`, `IsDaemon: false`):
+   ```bash
+   python3 <plugin_dir>/scripts/watch_annotations.py "<video_path>"
+   ```
+   When the user submits a new annotation in the browser, the watcher exits and automatically wakes you up with the exact added/updated annotation payload—immediately acknowledge it in chat (extracting its frame if useful) and re-arm the watcher so every annotation streams into the conversation one by one.
+4. Never pre-populate unsolicited draft annotations.
+- **Done when**: the browser subagent confirms the page and video metadata loaded cleanly and the live watcher is armed.
 
 ### 2. Inspect annotations and act on them
 When the user says annotations are ready (or asks to review/fix marked moments):
