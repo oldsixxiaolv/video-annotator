@@ -205,12 +205,12 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         parsed = urllib.parse.urlsplit(self.path)
-        m = re.match(r"^/api/session/([a-f0-9]{12})/annotations$", parsed.path)
+        m = re.match(r"^/api/session/([a-f0-9]{12})/(annotations|submit)$", parsed.path)
         if not m:
             self._send_json(404, {"error": "Not found"})
             return
 
-        sid = m.group(1)
+        sid, action = m.group(1), m.group(2)
         session = self.server.registry.get(sid)
         if not session:
             self._send_json(404, {"error": f"Unknown session: {sid}"})
@@ -226,11 +226,17 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(413, {"error": "Payload too large"})
             return
 
-        raw = self.rfile.read(length)
+        raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
-            data = json.loads(raw.decode("utf-8"))
+            data = json.loads(raw.decode("utf-8")) if raw.strip() else {}
         except Exception as exc:
             self._send_json(400, {"error": f"Invalid JSON: {exc}"})
+            return
+
+        if action == "submit":
+            note = str(data.get("note") or "") if isinstance(data, dict) else ""
+            submit_info = session.store.mark_submitted(note=note)
+            self._send_json(200, {"ok": True, "submit": submit_info})
             return
 
         items = data.get("annotations") if isinstance(data, dict) else data

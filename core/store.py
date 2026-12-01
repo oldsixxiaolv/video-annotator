@@ -127,6 +127,7 @@ class AnnotationStore:
                 "fps": self.fps,
             },
             "updated_at": str(raw.get("updated_at") or _utc_now()),
+            "last_submit": raw.get("last_submit"),
             "annotations": items,
         }
 
@@ -139,6 +140,7 @@ class AnnotationStore:
 
     def replace_all(self, annotations: list[dict[str, Any]]) -> dict[str, Any]:
         """Validate, normalize, sort, and atomically persist the full annotation list."""
+        existing = self.load_document() if self.path.exists() else {}
         normalized = [normalize_annotation(x, self.fps) for x in annotations if isinstance(x, dict)]
         normalized.sort(key=lambda a: (a["time"], a["created_at"]))
         doc = {
@@ -149,10 +151,27 @@ class AnnotationStore:
                 "fps": self.fps,
             },
             "updated_at": _utc_now(),
+            "last_submit": existing.get("last_submit"),
             "annotations": normalized,
         }
         self._atomic_write(doc)
         return doc
+
+    def mark_submitted(self, note: str = "") -> dict[str, Any]:
+        """Record an explicit batch-submit event so the agent wakes up only when the user clicks Submit."""
+        doc = self.load_document()
+        open_items = [a for a in doc["annotations"] if a["status"] == "open"]
+        submit_info = {
+            "submit_id": f"sub-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}",
+            "submitted_at": _utc_now(),
+            "open_count": len(open_items),
+            "annotation_ids": [a["id"] for a in open_items],
+            "note": note.strip(),
+        }
+        doc["last_submit"] = submit_info
+        doc["updated_at"] = submit_info["submitted_at"]
+        self._atomic_write(doc)
+        return submit_info
 
     def update_status(
         self,
@@ -191,6 +210,7 @@ class AnnotationStore:
                 "fps": self.fps,
             },
             "updated_at": _utc_now(),
+            "last_submit": None,
             "annotations": [],
         }
 

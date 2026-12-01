@@ -18,7 +18,7 @@ from core.exporter import export_annotations, extract_annotation_frames, render_
 from core.probe import parse_fps, probe_video
 from core.store import AnnotationStore
 from mcp_server.server import VideoAnnotatorMCP
-from scripts.watch_annotations import watch_next_change
+from scripts.watch_annotations import watch_next_submit
 from server.web import WorkbenchManager
 
 
@@ -179,9 +179,9 @@ class VideoAnnotatorTests(unittest.TestCase):
             self.assertTrue(resp.getheader("Content-Range", "").startswith("bytes 0-1023/"))
             conn.close()
 
-            # 4. PUT and GET annotations round-trip
+            # 4. PUT and GET annotations round-trip + explicit POST /submit
             payload = json.dumps(
-                {"annotations": [{"id": "http-1", "time": 1.0, "tag": "文案修改", "text": "改个词"}]}
+                {"annotations": [{"id": "http-1", "time": 1.0, "text": "改个词"}]}
             ).encode("utf-8")
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             conn.request(
@@ -194,6 +194,15 @@ class VideoAnnotatorTests(unittest.TestCase):
             body = json.loads(resp.read().decode("utf-8"))
             self.assertEqual(resp.status, 200)
             self.assertEqual(body["count"], 1)
+            conn.close()
+
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("POST", f"/api/session/{sid}/submit", body=b"{}", headers={"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            sub = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(resp.status, 200)
+            self.assertTrue(sub["ok"])
+            self.assertEqual(sub["submit"]["open_count"], 1)
             conn.close()
         finally:
             mgr.shutdown()
@@ -273,7 +282,7 @@ class VideoAnnotatorTests(unittest.TestCase):
         finally:
             mcp.workbench.shutdown()
 
-    def test_watch_annotations_detects_new_entry(self) -> None:
+    def test_watch_annotations_wakes_only_on_explicit_submit(self) -> None:
         import threading
         import time
 
@@ -281,18 +290,30 @@ class VideoAnnotatorTests(unittest.TestCase):
         result_holder: list[dict] = []
 
         def run_watcher() -> None:
-            result_holder.append(watch_next_change(self.sample_video, poll_interval=0.05, timeout=3.0))
+            result_holder.append(watch_next_submit(self.sample_video, poll_interval=0.05, timeout=3.0))
 
         t = threading.Thread(target=run_watcher, daemon=True)
         t.start()
-        time.sleep(0.12)
-        store.replace_all([{"id": "live-1", "time": 0.8, "text": "这里切换太快"}])
+        time.sleep(0.1)
+
+        # Adding multiple annotations quietly must NOT trigger the watcher yet
+        store.replace_all(
+            [
+                {"id": "live-1", "time": 0.4, "text": "第一条"},
+                {"id": "live-2", "time": 1.2, "text": "第二条"},
+            ]
+        )
+        time.sleep(0.18)
+        self.assertTrue(t.is_alive(), "Watcher should stay quiet until explicit submit")
+
+        # Clicking 'Send to AI' triggers batch delivery
+        store.mark_submitted()
         t.join(timeout=3.0)
 
         self.assertEqual(len(result_holder), 1)
-        self.assertEqual(result_holder[0]["event"], "changed")
-        self.assertEqual(len(result_holder[0]["added"]), 1)
-        self.assertEqual(result_holder[0]["added"][0]["id"], "live-1")
+        self.assertEqual(result_holder[0]["event"], "submitted")
+        self.assertEqual(result_holder[0]["open_count"], 2)
+        self.assertEqual([a["id"] for a in result_holder[0]["annotations"]], ["live-1", "live-2"])
 
 
 if __name__ == "__main__":
