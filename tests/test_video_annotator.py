@@ -438,6 +438,40 @@ class VideoAnnotatorTests(unittest.TestCase):
         self.assertEqual(result_holder[0]["open_count"], 2)
         self.assertEqual([a["id"] for a in result_holder[0]["annotations"]], ["live-1", "live-2"])
 
+    def test_watch_annotations_cli_timeout_corrupt_and_bad_args(self) -> None:
+        watcher_py = str(REPO_ROOT / "scripts" / "watch_annotations.py")
+        ann_path = self.sample_video.with_name(f"{self.sample_video.stem}.annotations.json")
+
+        # Non-list annotations and corrupt JSON do not crash watcher; timeout exits with code 2
+        ann_path.write_text('{"annotations": "not-a-list"}', encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, watcher_py, str(self.sample_video), "--interval", "0.02", "--timeout", "0.06"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 2)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["event"], "timeout")
+
+        ann_path.write_text("{corrupt json", encoding="utf-8")
+        proc2 = subprocess.run(
+            [sys.executable, watcher_py, str(self.sample_video), "--interval", "0.02", "--timeout", "0.06"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc2.returncode, 2)
+
+        # Negative interval rejected by CLI parser
+        proc3 = subprocess.run(
+            [sys.executable, watcher_py, str(self.sample_video), "--interval", "-1"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(proc3.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -777,7 +777,7 @@
     </div>
 
     <div class="dock">
-      <div class="timeline" id="timeline" role="slider" aria-label="视频时间轴" tabindex="0">
+      <div class="timeline" id="timeline" role="slider" aria-label="视频时间轴" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" aria-valuetext="00:00.000" tabindex="0">
         <div class="hover-tip" id="hoverTip">00:00.000</div>
         <div class="track-rail">
           <div class="track-fill" id="trackFill"></div>
@@ -907,12 +907,25 @@ let annotations = [];
 let activeId = null;
 let editingId = null;
 let statusFilter = 'all';
+let sidecarCorrupt = false;
+let sidecarErrorMsg = '';
+
+// Single-flight persist queue + generation/session guards
+let persistGen = 0;
+let persistInFlight = false;
+let persistPending = false;
+let persistToastQueue = null;
+let persistResolvers = [];
+
+// Load abort/generation guard
+let loadGen = 0;
+let loadAbort = null;
 
 // Optional time span: null when single-frame comment
 let spanStart = null;
 let spanEnd = null;
 let draftBox = null;
-let draftBoxTime = null;
+let draftBoxFrame = null;
 
 // Dragging state (canvas box & timeline scrub)
 let boxDragging = false;
@@ -920,6 +933,7 @@ let boxOrigin = null;
 let scrubbing = false;
 let rafId = null;
 let toastTimer = null;
+let lastDpr = window.devicePixelRatio || 1;
 
 function fmtTime(sec) {
   sec = Math.max(0, Number(sec) || 0);
@@ -929,22 +943,53 @@ function fmtTime(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
 }
 
+function currentFrameIndex() {
+  const fps = meta.fps || 30;
+  return Math.max(0, Math.round((player.currentTime || 0) * fps));
+}
+
+function hasDirtyDraft() {
+  return Boolean(
+    editingId !== null ||
+    commentInput.value.trim().length > 0 ||
+    draftBox !== null ||
+    spanStart !== null ||
+    spanEnd !== null
+  );
+}
+
 function showToast(msg) {
   toastMsg.textContent = msg;
   toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2400);
 }
 
 function resizeCanvas() {
   const rect = overlay.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
-  overlay.width = Math.round(rect.width * devicePixelRatio);
-  overlay.height = Math.round(rect.height * devicePixelRatio);
+  const dpr = window.devicePixelRatio || 1;
+  lastDpr = dpr;
+  const nextW = Math.round(rect.width * dpr);
+  const nextH = Math.round(rect.height * dpr);
+  if (overlay.width !== nextW || overlay.height !== nextH) {
+    overlay.width = nextW;
+    overlay.height = nextH;
+  }
   drawOverlay();
 }
 
+function traceRoundedRect(x, y, w, h, r) {
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+  } else {
+    ctx.rect(x, y, w, h);
+  }
+}
+
 function drawBox(box, stroke, fill, label) {
+  const dpr = window.devicePixelRatio || 1;
   const w = overlay.width;
   const h = overlay.height;
   const x = box.x * w;
@@ -954,54 +999,54 @@ function drawBox(box, stroke, fill, label) {
   ctx.save();
   ctx.fillStyle = fill;
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 2 * devicePixelRatio;
-  ctx.beginPath();
-  ctx.roundRect(x, y, bw, bh, 4 * devicePixelRatio);
+  ctx.lineWidth = 2 * dpr;
+  traceRoundedRect(x, y, bw, bh, 4 * dpr);
   ctx.fill();
   ctx.stroke();
   if (label) {
-    ctx.font = `500 ${11 * devicePixelRatio}px ui-monospace, Menlo, monospace`;
-    const padX = 6 * devicePixelRatio;
+    ctx.font = `500 ${11 * dpr}px ui-monospace, Menlo, monospace`;
+    const padX = 6 * dpr;
     const tw = ctx.measureText(label).width + padX * 2;
-    const th = 18 * devicePixelRatio;
-    const ly = Math.max(0, y - th - 3 * devicePixelRatio);
+    const th = 18 * dpr;
+    const ly = Math.max(0, y - th - 3 * dpr);
     ctx.fillStyle = stroke;
-    ctx.beginPath();
-    ctx.roundRect(x, ly, tw, th, 4 * devicePixelRatio);
+    traceRoundedRect(x, ly, tw, th, 4 * dpr);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(label, x + padX, ly + 12.5 * devicePixelRatio);
+    ctx.fillText(label, x + padX, ly + 12.5 * dpr);
   }
   ctx.restore();
 }
 
-function isTimeInAnn(a, t) {
+function isFrameInAnn(a, frameIdx) {
   const fps = meta.fps || 30;
-  const frameTol = Math.max(0.025, 1.5 / fps);
+  const startFrame = typeof a.frame === 'number' ? a.frame : Math.round((a.time || 0) * fps);
   if (a.end_time && a.end_time > a.time) {
-    return t >= a.time - frameTol && t <= a.end_time + frameTol;
+    const endFrame = typeof a.end_frame === 'number' ? a.end_frame : Math.round(a.end_time * fps);
+    return frameIdx >= startFrame && frameIdx <= endFrame;
   }
-  // Single-frame annotation: only visible on that exact frame
-  return Math.abs(a.time - t) <= frameTol;
+  // Exact integer frame lock for single-frame annotations
+  return frameIdx === startFrame;
 }
 
 function drawOverlay() {
+  if ((window.devicePixelRatio || 1) !== lastDpr) {
+    resizeCanvas();
+    return;
+  }
   ctx.clearRect(0, 0, overlay.width, overlay.height);
-  const t = player.currentTime || 0;
-  const fps = meta.fps || 30;
-  const frameTol = Math.max(0.025, 1.5 / fps);
+  const frameIdx = currentFrameIndex();
 
   for (const a of annotations) {
     if (!a.box) continue;
-    // Strictly tie every saved box to its own frame/range (never pin across other frames)
-    if (isTimeInAnn(a, t)) {
+    if (isFrameInAnn(a, frameIdx)) {
       const isSelected = a.id === activeId;
       const stroke = isSelected ? '#f43f5e' : (a.status === 'resolved' ? '#22c55e' : '#f59e0b');
       const fill = isSelected ? 'rgba(244,63,94,0.14)' : (a.status === 'resolved' ? 'rgba(34,197,94,0.10)' : 'rgba(245,158,11,0.12)');
       drawBox(a.box, stroke, fill, fmtTime(a.time));
     }
   }
-  if (draftBox && (draftBoxTime === null || Math.abs(draftBoxTime - t) <= frameTol || spanStart !== null)) {
+  if (draftBox && (draftBoxFrame === null || frameIdx === draftBoxFrame || spanStart !== null)) {
     drawBox(draftBox, '#3b82f6', 'rgba(59,130,246,0.14)', '选区');
   }
 }
@@ -1015,18 +1060,24 @@ function updateTimelineVisual() {
   trackFill.style.transform = `scaleX(${ratio})`;
   playhead.style.transform = `translateX(${ratio * width}px)`;
 
-  const fps = meta.fps || 30;
-  timeNow.textContent = fmtTime(t);
+  const frameIdx = currentFrameIndex();
+  const tcText = fmtTime(t);
+  timeNow.textContent = tcText;
   timeTotal.textContent = `/ ${fmtTime(dur)}`;
-  frameNow.textContent = `帧 ${Math.round(t * fps)}`;
+  frameNow.textContent = `帧 ${frameIdx}`;
+
+  timeline.setAttribute('aria-valuemin', '0');
+  timeline.setAttribute('aria-valuemax', String(Number(dur.toFixed(3))));
+  timeline.setAttribute('aria-valuenow', String(Number(t.toFixed(3))));
+  timeline.setAttribute('aria-valuetext', `${tcText} 帧 ${frameIdx}`);
 
   if (!editingId) {
     if (spanStart !== null && spanEnd !== null) {
       composerTc.textContent = `${fmtTime(spanStart)} → ${fmtTime(spanEnd)}`;
     } else if (spanStart !== null) {
-      composerTc.textContent = `${fmtTime(spanStart)} → ${fmtTime(t)}`;
+      composerTc.textContent = `${fmtTime(spanStart)} → ${tcText}`;
     } else {
-      composerTc.textContent = fmtTime(t);
+      composerTc.textContent = tcText;
     }
   }
   drawOverlay();
@@ -1035,11 +1086,14 @@ function updateTimelineVisual() {
 function startRafLoop() {
   if (rafId !== null) return;
   const tick = () => {
-    updateTimelineVisual();
-    if (!player.paused && !player.ended) {
-      rafId = requestAnimationFrame(tick);
-    } else {
-      rafId = null;
+    try {
+      updateTimelineVisual();
+    } finally {
+      if (!player.paused && !player.ended) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = null;
+      }
     }
   };
   rafId = requestAnimationFrame(tick);
@@ -1087,7 +1141,8 @@ function renderPinsAndRanges() {
 
 function updateSendAIButton() {
   const openCount = annotations.filter(a => a.status !== 'resolved').length;
-  btnSendToAI.disabled = openCount === 0;
+  const hasTextDraft = commentInput.value.trim().length > 0;
+  btnSendToAI.disabled = sidecarCorrupt || (openCount === 0 && !hasTextDraft);
   sendAILabel.textContent = openCount > 0 ? `发送给 AI (${openCount})` : '发送给 AI';
 }
 
@@ -1097,6 +1152,21 @@ function renderComments() {
   const filtered = statusFilter === 'all' ? annotations : annotations.filter(a => a.status === statusFilter);
   countChip.textContent = String(filtered.length);
   commentsList.innerHTML = '';
+
+  if (sidecarCorrupt) {
+    const err = document.createElement('div');
+    err.className = 'empty-state';
+    const strong = document.createElement('strong');
+    strong.style.color = '#fda4af';
+    strong.textContent = '批注文件 JSON 已损坏（已保护原文件，禁止写入）';
+    const detail = document.createElement('div');
+    detail.textContent = sidecarErrorMsg || '请修复对应 .annotations.json 文件后刷新页面。';
+    err.append(strong, detail);
+    commentsList.appendChild(err);
+    renderPinsAndRanges();
+    drawOverlay();
+    return;
+  }
 
   if (filtered.length === 0) {
     const empty = document.createElement('div');
@@ -1200,12 +1270,16 @@ function renderAll() {
 function jumpTo(a) {
   activeId = a.id;
   player.pause();
-  player.currentTime = a.time;
+  const fps = meta.fps || 30;
+  const targetFrame = typeof a.frame === 'number' ? a.frame : Math.round((a.time || 0) * fps);
+  player.currentTime = targetFrame / fps;
+  clearStaleDraftBoxOnNavigate();
   renderAll();
 }
 
 function updateComposerControls() {
-  btnSubmit.disabled = commentInput.value.trim().length === 0;
+  btnSubmit.disabled = sidecarCorrupt || commentInput.value.trim().length === 0;
+  updateSendAIButton();
   if (draftBox) {
     btnBoxChip.style.display = 'inline-flex';
     btnBoxChip.classList.add('active');
@@ -1232,10 +1306,12 @@ function startEdit(a) {
   editingId = a.id;
   activeId = a.id;
   player.pause();
-  player.currentTime = a.time;
+  const fps = meta.fps || 30;
+  const targetFrame = typeof a.frame === 'number' ? a.frame : Math.round((a.time || 0) * fps);
+  player.currentTime = targetFrame / fps;
   commentInput.value = a.text;
   draftBox = a.box ? { ...a.box } : null;
-  draftBoxTime = a.box ? a.time : null;
+  draftBoxFrame = a.box ? targetFrame : null;
   spanStart = a.end_time ? a.time : null;
   spanEnd = a.end_time || null;
   composerTc.textContent = a.end_time ? `${fmtTime(a.time)} → ${fmtTime(a.end_time)}` : fmtTime(a.time);
@@ -1248,7 +1324,7 @@ function startEdit(a) {
 function cancelEdit() {
   editingId = null;
   draftBox = null;
-  draftBoxTime = null;
+  draftBoxFrame = null;
   spanStart = null;
   spanEnd = null;
   commentInput.value = '';
@@ -1257,54 +1333,118 @@ function cancelEdit() {
   updateComposerControls();
 }
 
-async function persist(toastMessage) {
-  if (!sessionId) return;
-  liveDot.classList.add('saving');
-  syncLabel.textContent = '同步中…';
-  try {
-    const res = await fetch(`/api/session/${sessionId}/annotations`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ annotations }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.document && Array.isArray(data.document.annotations)) {
-        annotations = data.document.annotations;
-      }
-      liveDot.classList.remove('saving');
-      syncLabel.textContent = '已保存';
-      if (toastMessage) showToast(toastMessage);
-    } else {
-      syncLabel.textContent = '同步失败';
+function persist(toastMessage) {
+  if (!sessionId || sidecarCorrupt) {
+    return Promise.resolve(false);
+  }
+  if (toastMessage) persistToastQueue = toastMessage;
+  persistPending = true;
+  return new Promise((resolve) => {
+    persistResolvers.push(resolve);
+    if (!persistInFlight) {
+      drainPersistQueue();
     }
-  } catch {
-    syncLabel.textContent = '连接中断';
+  });
+}
+
+async function drainPersistQueue() {
+  if (persistInFlight) return;
+  persistInFlight = true;
+  let lastOk = true;
+  try {
+    while (persistPending && sessionId && !sidecarCorrupt) {
+      persistPending = false;
+      const targetSid = sessionId;
+      const gen = ++persistGen;
+      const toastToShow = persistToastQueue;
+      persistToastQueue = null;
+
+      liveDot.classList.add('saving');
+      syncLabel.textContent = '保存中…';
+      try {
+        const res = await fetch(`/api/session/${targetSid}/annotations`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ annotations }),
+        });
+        if (targetSid !== sessionId) {
+          lastOk = false;
+          break;
+        }
+        if (res.status === 422) {
+          const errData = await res.json().catch(() => ({}));
+          sidecarCorrupt = true;
+          sidecarErrorMsg = errData.error || '批注文件 JSON 已损坏';
+          liveDot.classList.remove('saving');
+          syncLabel.textContent = '文件已损坏';
+          lastOk = false;
+          renderAll();
+          break;
+        }
+        if (res.ok) {
+          const data = await res.json();
+          if (gen === persistGen && !persistPending && data.document && Array.isArray(data.document.annotations)) {
+            annotations = data.document.annotations;
+          }
+          liveDot.classList.remove('saving');
+          syncLabel.textContent = '已保存';
+          lastOk = true;
+          if (toastToShow) showToast(toastToShow);
+        } else {
+          liveDot.classList.remove('saving');
+          syncLabel.textContent = '保存失败';
+          showToast('保存失败，请重试');
+          lastOk = false;
+        }
+      } catch {
+        liveDot.classList.remove('saving');
+        syncLabel.textContent = '连接中断';
+        showToast('连接中断，本地改动尚未落盘');
+        lastOk = false;
+      }
+    }
+  } finally {
+    persistInFlight = false;
+    const waiting = persistResolvers;
+    persistResolvers = [];
+    for (const r of waiting) r(lastOk);
   }
 }
 
-function submitComment() {
-  const text = commentInput.value.trim();
-  if (!text) return;
-  const fps = meta.fps || 30;
-  const nowT = Number((player.currentTime || 0).toFixed(3));
+function flushPersistQueue() {
+  if (!persistInFlight && !persistPending) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    persistResolvers.push(resolve);
+  });
+}
 
-  let startT = nowT;
+function submitComment() {
+  if (sidecarCorrupt) return false;
+  const text = commentInput.value.trim();
+  if (!text) return false;
+  const fps = meta.fps || 30;
+  const curFrame = currentFrameIndex();
+  const snappedNow = Number((curFrame / fps).toFixed(3));
+
+  let startT = snappedNow;
   let endT = null;
   if (spanStart !== null) {
-    const candidateEnd = spanEnd !== null ? spanEnd : nowT;
+    const candidateEnd = spanEnd !== null ? spanEnd : snappedNow;
     startT = Number(Math.min(spanStart, candidateEnd).toFixed(3));
     const hi = Number(Math.max(spanStart, candidateEnd).toFixed(3));
-    endT = hi > startT + 0.02 ? hi : null;
+    endT = hi > startT + (0.5 / fps) ? hi : null;
   }
+
+  const startFrame = Math.round(startT * fps);
+  const endFrame = endT !== null ? Math.round(endT * fps) : null;
 
   if (editingId) {
     const idx = annotations.findIndex(x => x.id === editingId);
     if (idx >= 0) {
-      annotations[idx].time = startT;
-      annotations[idx].frame = Math.round(startT * fps);
-      annotations[idx].end_time = endT;
-      annotations[idx].end_frame = endT !== null ? Math.round(endT * fps) : null;
+      annotations[idx].time = Number((startFrame / fps).toFixed(3));
+      annotations[idx].frame = startFrame;
+      annotations[idx].end_time = endFrame !== null ? Number((endFrame / fps).toFixed(3)) : null;
+      annotations[idx].end_frame = endFrame;
       annotations[idx].text = text;
       annotations[idx].box = draftBox ? { ...draftBox } : null;
     }
@@ -1313,10 +1453,10 @@ function submitComment() {
   } else {
     const item = {
       id: 'ann-' + Date.now() + '-' + Math.random().toString(16).slice(2, 6),
-      time: startT,
-      frame: Math.round(startT * fps),
-      end_time: endT,
-      end_frame: endT !== null ? Math.round(endT * fps) : null,
+      time: Number((startFrame / fps).toFixed(3)),
+      frame: startFrame,
+      end_time: endFrame !== null ? Number((endFrame / fps).toFixed(3)) : null,
+      end_frame: endFrame,
       tag: '',
       text,
       box: draftBox ? { ...draftBox } : null,
@@ -1327,18 +1467,36 @@ function submitComment() {
     activeId = item.id;
     commentInput.value = '';
     draftBox = null;
-    draftBoxTime = null;
+    draftBoxFrame = null;
     spanStart = null;
     spanEnd = null;
     updateComposerControls();
-    persist('已加入批注列表（全部标完后点右上角「发送给 AI」）').then(renderAll);
+    persist('已加入批注列表').then(renderAll);
   }
+  return true;
 }
 
 async function sendBatchToAI() {
-  if (!sessionId) return;
+  if (!sessionId || sidecarCorrupt) return;
+
+  // Commit unsaved draft text, or warn if a box/span exists without comment text
+  if (commentInput.value.trim().length > 0) {
+    submitComment();
+  } else if (draftBox !== null || spanStart !== null) {
+    showToast('请先为当前红框/时间段输入批注内容，或清除后再发送');
+    commentInput.focus();
+    return;
+  }
+
+  const savedOk = await flushPersistQueue();
+  if (!savedOk) {
+    showToast('批注尚未保存成功，已取消发送');
+    return;
+  }
+
   const openCount = annotations.filter(a => a.status !== 'resolved').length;
   if (openCount === 0) return;
+
   btnSendToAI.disabled = true;
   sendAILabel.textContent = '发送中…';
   try {
@@ -1361,22 +1519,34 @@ async function sendBatchToAI() {
 
 function clearStaleDraftBoxOnNavigate() {
   if (editingId || spanStart !== null) return;
-  if (draftBox && draftBoxTime !== null) {
-    const t = player.currentTime || 0;
-    const fps = meta.fps || 30;
-    if (Math.abs(draftBoxTime - t) > Math.max(0.05, 2 / fps)) {
-      draftBox = null;
-      draftBoxTime = null;
-      updateComposerControls();
-    }
+  if (draftBox && draftBoxFrame !== null && currentFrameIndex() !== draftBoxFrame) {
+    draftBox = null;
+    draftBoxFrame = null;
+    updateComposerControls();
   }
 }
 
-function stepFrame(delta) {
+function seekToFrame(targetFrame) {
   player.pause();
   const fps = meta.fps || 30;
   const dur = player.duration || meta.duration || 1;
-  player.currentTime = Math.min(dur, Math.max(0, (player.currentTime || 0) + delta / fps));
+  const maxFrame = Math.max(0, Math.floor(dur * fps));
+  const clamped = Math.min(maxFrame, Math.max(0, Math.round(targetFrame)));
+  player.currentTime = clamped / fps;
+  clearStaleDraftBoxOnNavigate();
+  updateTimelineVisual();
+}
+
+function stepFrame(delta) {
+  seekToFrame(currentFrameIndex() + delta);
+}
+
+function stepSeconds(deltaSec) {
+  const fps = meta.fps || 30;
+  const dur = player.duration || meta.duration || 1;
+  const nextT = Math.min(dur, Math.max(0, (player.currentTime || 0) + deltaSec));
+  activeId = null;
+  player.currentTime = Math.round(nextT * fps) / fps;
   clearStaleDraftBoxOnNavigate();
   updateTimelineVisual();
 }
@@ -1396,7 +1566,8 @@ timeline.addEventListener('pointerdown', (e) => {
   player.pause();
   activeId = null;
   const { time } = timeFromPointer(e.clientX);
-  player.currentTime = time;
+  const fps = meta.fps || 30;
+  player.currentTime = Math.round(time * fps) / fps;
   clearStaleDraftBoxOnNavigate();
   updateTimelineVisual();
 });
@@ -1407,7 +1578,9 @@ timeline.addEventListener('pointermove', (e) => {
   hoverTip.style.left = `${ratio * 100}%`;
   hoverTip.classList.add('visible');
   if (scrubbing) {
-    player.currentTime = time;
+    const fps = meta.fps || 30;
+    player.currentTime = Math.round(time * fps) / fps;
+    clearStaleDraftBoxOnNavigate();
     updateTimelineVisual();
   }
 });
@@ -1416,21 +1589,45 @@ timeline.addEventListener('pointerleave', () => {
   if (!scrubbing) hoverTip.classList.remove('visible');
 });
 
-timeline.addEventListener('pointerup', (e) => {
+function endScrub(e) {
   if (!scrubbing) return;
   scrubbing = false;
   timeline.classList.remove('scrubbing');
   hoverTip.classList.remove('visible');
   try { timeline.releasePointerCapture(e.pointerId); } catch {}
+}
+timeline.addEventListener('pointerup', endScrub);
+timeline.addEventListener('pointercancel', endScrub);
+
+// Focused slider keyboard accessibility (Arrow / Shift+Arrow / Home / End)
+timeline.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    e.stopPropagation();
+    e.shiftKey ? stepSeconds(-1) : stepFrame(-1);
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    e.stopPropagation();
+    e.shiftKey ? stepSeconds(1) : stepFrame(1);
+  } else if (e.key === 'Home') {
+    e.preventDefault();
+    e.stopPropagation();
+    seekToFrame(0);
+  } else if (e.key === 'End') {
+    e.preventDefault();
+    e.stopPropagation();
+    seekToFrame(Math.floor((player.duration || meta.duration || 1) * (meta.fps || 30)));
+  }
 });
 
-// ── Canvas Drag-to-Box (with Pointer Capture) ───────────────────────
+// ── Canvas Drag-to-Box (with Pointer Capture & pointercancel) ───────
 overlay.addEventListener('pointerdown', (e) => {
+  if (sidecarCorrupt) return;
   player.pause();
   overlay.setPointerCapture(e.pointerId);
   const r = overlay.getBoundingClientRect();
   boxDragging = true;
-  draftBoxTime = Number((player.currentTime || 0).toFixed(3));
+  draftBoxFrame = currentFrameIndex();
   boxOrigin = {
     x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
     y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
@@ -1467,6 +1664,15 @@ overlay.addEventListener('pointerup', (e) => {
   commentInput.focus();
 });
 
+overlay.addEventListener('pointercancel', (e) => {
+  if (!boxDragging) return;
+  boxDragging = false;
+  draftBox = null;
+  draftBoxFrame = null;
+  try { overlay.releasePointerCapture(e.pointerId); } catch {}
+  updateComposerControls();
+});
+
 // ── Player & Control Events ─────────────────────────────────────────
 player.addEventListener('loadedmetadata', () => {
   resizeCanvas();
@@ -1478,7 +1684,7 @@ player.addEventListener('play', () => {
   activeId = null;
   if (!editingId && spanStart === null && draftBox) {
     draftBox = null;
-    draftBoxTime = null;
+    draftBoxFrame = null;
     updateComposerControls();
   }
   startRafLoop();
@@ -1488,7 +1694,10 @@ player.addEventListener('pause', () => {
   iconPause.style.display = 'none';
   updateTimelineVisual();
 });
-player.addEventListener('seeked', updateTimelineVisual);
+player.addEventListener('seeked', () => {
+  clearStaleDraftBoxOnNavigate();
+  updateTimelineVisual();
+});
 player.addEventListener('timeupdate', () => {
   if (player.paused) updateTimelineVisual();
 });
@@ -1496,14 +1705,8 @@ player.addEventListener('timeupdate', () => {
 document.getElementById('btnPlay').onclick = () => player.paused ? player.play() : player.pause();
 document.getElementById('btnPrevFrame').onclick = () => stepFrame(-1);
 document.getElementById('btnNextFrame').onclick = () => stepFrame(1);
-document.getElementById('btnPrevSec').onclick = () => {
-  player.currentTime = Math.max(0, (player.currentTime || 0) - 1);
-  updateTimelineVisual();
-};
-document.getElementById('btnNextSec').onclick = () => {
-  player.currentTime = Math.min(player.duration || meta.duration, (player.currentTime || 0) + 1);
-  updateTimelineVisual();
-};
+document.getElementById('btnPrevSec').onclick = () => stepSeconds(-1);
+document.getElementById('btnNextSec').onclick = () => stepSeconds(1);
 
 document.querySelectorAll('#speedGroup .speed-btn').forEach(btn => {
   btn.onclick = () => {
@@ -1543,7 +1746,7 @@ btnSpanToggle.onclick = () => {
 
 btnBoxChip.onclick = () => {
   draftBox = null;
-  draftBoxTime = null;
+  draftBoxFrame = null;
   updateComposerControls();
 };
 
@@ -1572,20 +1775,18 @@ window.addEventListener('keydown', (e) => {
     stepFrame(1);
   } else if (e.key.toLowerCase() === 'j') {
     e.preventDefault();
-    player.currentTime = Math.max(0, (player.currentTime || 0) - 1);
-    updateTimelineVisual();
+    stepSeconds(-1);
   } else if (e.key.toLowerCase() === 'l') {
     e.preventDefault();
-    player.currentTime = Math.min(player.duration || meta.duration, (player.currentTime || 0) + 1);
-    updateTimelineVisual();
+    stepSeconds(1);
   }
 });
 
 document.getElementById('btnExportMd').onclick = () => {
-  if (sessionId) window.location.href = `/api/session/${sessionId}/export/markdown`;
+  if (sessionId && !sidecarCorrupt) window.location.href = `/api/session/${sessionId}/export/markdown`;
 };
 document.getElementById('btnExportSrt').onclick = () => {
-  if (sessionId) window.location.href = `/api/session/${sessionId}/export/srt`;
+  if (sessionId && !sidecarCorrupt) window.location.href = `/api/session/${sessionId}/export/srt`;
 };
 
 window.addEventListener('resize', () => {
@@ -1598,13 +1799,37 @@ new ResizeObserver(() => {
 }).observe(overlay);
 
 async function loadSession(sid) {
+  if (loadAbort) loadAbort.abort();
+  const ctrl = new AbortController();
+  loadAbort = ctrl;
+  const myGen = ++loadGen;
+
+  await flushPersistQueue();
+  if (myGen !== loadGen) return;
+
   sessionId = sid;
-  const metaRes = await fetch(`/api/session/${sid}/meta`);
+  sidecarCorrupt = false;
+  sidecarErrorMsg = '';
+  annotations = [];
+  activeId = null;
+  cancelEdit();
+
+  let metaRes;
+  try {
+    metaRes = await fetch(`/api/session/${sid}/meta`, { signal: ctrl.signal });
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    videoTitle.textContent = '无法连接本地工作台服务';
+    return;
+  }
+  if (myGen !== loadGen || sid !== sessionId) return;
   if (!metaRes.ok) {
     videoTitle.textContent = '无法加载视频会话';
     return;
   }
   meta = await metaRes.json();
+  if (myGen !== loadGen || sid !== sessionId) return;
+
   videoTitle.textContent = meta.name;
   document.title = `${meta.name} — Video Annotator`;
   const fpsStr = Number(meta.fps).toFixed(meta.fps % 1 === 0 ? 0 : 2);
@@ -1614,12 +1839,38 @@ async function loadSession(sid) {
   }
 
   player.src = `/api/session/${sid}/video`;
-  const annRes = await fetch(`/api/session/${sid}/annotations`);
-  const annDoc = await annRes.json();
-  annotations = Array.isArray(annDoc.annotations) ? annDoc.annotations : [];
-  activeId = null;
-  cancelEdit();
-  renderAll();
+  try {
+    const annRes = await fetch(`/api/session/${sid}/annotations`, { signal: ctrl.signal });
+    if (myGen !== loadGen || sid !== sessionId) return;
+    if (annRes.status === 422) {
+      const errBody = await annRes.json().catch(() => ({}));
+      sidecarCorrupt = true;
+      sidecarErrorMsg = errBody.error || '批注 JSON 文件格式损坏';
+      syncLabel.textContent = '文件已损坏';
+      annotations = [];
+      renderAll();
+      return;
+    }
+    if (!annRes.ok) {
+      sidecarCorrupt = true;
+      sidecarErrorMsg = `读取批注失败 (HTTP ${annRes.status})，为防止覆盖已暂停写入。`;
+      syncLabel.textContent = '读取失败';
+      annotations = [];
+      renderAll();
+      return;
+    }
+    const annDoc = await annRes.json();
+    if (myGen !== loadGen || sid !== sessionId) return;
+    annotations = Array.isArray(annDoc.annotations) ? annDoc.annotations : [];
+    syncLabel.textContent = '已保存';
+    renderAll();
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    sidecarCorrupt = true;
+    sidecarErrorMsg = '读取批注时连接中断，已暂停写入以防覆盖原数据。';
+    syncLabel.textContent = '连接中断';
+    renderAll();
+  }
 }
 
 async function boot() {
@@ -1643,7 +1894,11 @@ async function boot() {
     }
     sessionSelect.onchange = () => {
       const next = sessionSelect.value;
-      history.replaceState(null, '', `/?session=${next}`);
+      if (hasDirtyDraft() && !window.confirm('当前输入框还有未保存的批注草稿，切换视频会丢失草稿，确认切换？')) {
+        sessionSelect.value = sessionId;
+        return;
+      }
+      history.replaceState(null, '', `/?session=${encodeURIComponent(next)}`);
       loadSession(next);
     };
   }
