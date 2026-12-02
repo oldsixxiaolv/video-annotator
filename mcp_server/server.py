@@ -15,13 +15,13 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from core.exporter import export_annotations, extract_annotation_frames
-from core.probe import probe_video
-from core.registry import SharedSessionRegistry
+from core.probe import VideoMetadata, probe_video
+from core.registry import SharedSessionRegistry, clear_hook_delivered_for_session, resolve_data_dir
 from core.store import AnnotationStore
 from server.web import WEB_DIR, WorkbenchManager
 
 SERVER_NAME = "video-annotator"
-SERVER_VERSION = "0.2.0"
+SERVER_VERSION = "0.4.0"
 PROTOCOL_VERSION = "2025-11-25"
 SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
 MAX_MESSAGE_BYTES = 1024 * 1024  # 1 MiB cap on incoming JSON-RPC frames
@@ -102,8 +102,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "extract_annotation_frames",
         "description": (
-            "Extract exact keyframe PNGs (with red bounding boxes drawn when present) for "
-            "the video's annotations so the agent can visually inspect each marked region via read_file."
+            "Extract exact keyframe PNGs (with red bounding boxes and directional arrows drawn when present, "
+            "where arrow=(x1,y1)->(x2,y2) points from tail to target tip) for the video's annotations "
+            "so the agent can visually inspect each marked region via read_file."
         ),
         "inputSchema": {
             "type": "object",
@@ -164,7 +165,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "export_annotations",
         "description": (
-            "Export a video's annotations to 'markdown', 'srt', or 'burned_mp4' (review MP4 with red boxes + matching SRT)."
+            "Export a video's annotations to 'markdown', 'srt', or 'burned_mp4' (review MP4 with red boxes, directional arrows, and matching SRT)."
         ),
         "inputSchema": {
             "type": "object",
@@ -233,17 +234,23 @@ class VideoAnnotatorMCP:
             return self._error(req.get("id"), -32600, "Invalid Request: expected jsonrpc '2.0' and string method")
 
         method = req["method"]
+        is_notification = "id" not in req
         req_id = req.get("id")
+        if not is_notification and req_id is not None and (
+            isinstance(req_id, bool) or not isinstance(req_id, (str, int, float))
+        ):
+            return self._error(None, -32600, "Invalid Request: 'id' must be a string, number, or null")
+
         params = req.get("params")
         if params is None:
             params = {}
         elif not isinstance(params, dict):
-            if req_id is None:
+            if is_notification:
                 return None
             return self._error(req_id, -32602, "Invalid params: expected JSON object")
 
-        # Notifications have no id and expect no response.
-        if req_id is None:
+        # Notifications have no 'id' member and expect no response.
+        if is_notification:
             return None
 
         if method == "initialize":
@@ -358,7 +365,12 @@ class VideoAnnotatorMCP:
                     }
                 video_path = latest["video_path"]
             shared_entry = reg.register_video(video_path, conversation_id=conv_id)
-            opened = self.workbench.open_video(video_path)
+            cached_meta = VideoMetadata.from_dict(shared_entry["meta"])
+            opened = self.workbench.open_video(
+                shared_entry["video_path"],
+                session_id=shared_entry["session_id"],
+                meta=cached_meta,
+            )
             opened["sidecar_url"] = "sidecar://video-annotator/workbench/"
             opened["shared_session_id"] = shared_entry["session_id"]
             opened["watcher_script"] = str(REPO_ROOT / "scripts" / "watch_annotations.py")
@@ -432,6 +444,12 @@ class VideoAnnotatorMCP:
             meta = probe_video(video_path)
             store = AnnotationStore(video_path, fps=meta.fps)
             updated = store.update_status(str(ann_id), str(status), str(note))
+            if str(status) == "resolved" and not store.list(status="open"):
+                reg = SharedSessionRegistry()
+                resolved_vp = str(Path(video_path).expanduser().resolve())
+                for s in reg.list_sessions().get("sessions", []):
+                    if s.get("video_path") == resolved_vp and s.get("session_id"):
+                        clear_hook_delivered_for_session(str(s["session_id"]), resolve_data_dir())
             return {
                 "ok": True,
                 "annotations_path": str(store.path),
@@ -462,10 +480,24 @@ class VideoAnnotatorMCP:
         return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
 
 
+def _read_exact(stream: Any, length: int) -> bytes:
+    """Read exactly length bytes from a buffered stream unless true EOF occurs."""
+    chunks: list[bytes] = []
+    remaining = length
+    while remaining > 0:
+        piece = stream.read(min(65536, remaining))
+        if not piece:
+            break
+        chunks.append(piece)
+        remaining -= len(piece)
+    return b"".join(chunks)
+
+
 def _read_message(stdin: Any) -> tuple[Any, bool, bool]:
     """Read one MCP JSON-RPC message; returns (obj, use_ndjson, is_eof).
 
-    Raises FrameError on malformed JSON or oversized Content-Length without terminating the server.
+    Supports both NDJSON and RFC 822 Content-Length framing (in any header order)
+    over buffered binary pipes without short-read truncation.
     """
     while True:
         line = stdin.readline(MAX_MESSAGE_BYTES + 1)
@@ -478,27 +510,43 @@ def _read_message(stdin: Any) -> tuple[Any, bool, bool]:
         stripped = line.strip()
         if not stripped:
             continue
-        lower = stripped.lower()
-        if lower.startswith(b"content-length:"):
-            try:
-                length = int(stripped.split(b":", 1)[1].strip())
-            except ValueError as exc:
-                raise FrameError(-32700, "Invalid Content-Length header", use_ndjson=False) from exc
-            while True:
-                hdr = stdin.readline(65536)
-                if not hdr or hdr in (b"\r\n", b"\n"):
-                    break
-            if length < 0 or length > MAX_MESSAGE_BYTES:
-                if 0 < length <= 16 * MAX_MESSAGE_BYTES:
-                    stdin.read(length)
-                raise FrameError(-32600, f"Content-Length {length} out of bounds (max {MAX_MESSAGE_BYTES})", use_ndjson=False)
-            body = stdin.read(length)
-            if not body or len(body) < length:
-                return None, False, True
-            try:
-                return json.loads(body.decode("utf-8")), False, False
-            except Exception as exc:
-                raise FrameError(-32700, f"Parse error: {exc}", use_ndjson=False) from exc
+
+        # Detect RFC 822 header block (e.g. Content-Length or Content-Type first)
+        if not stripped.startswith((b"{", b"[")) and b":" in stripped:
+            header_name = stripped.split(b":", 1)[0].strip().lower()
+            if header_name in (b"content-length", b"content-type"):
+                headers: dict[bytes, bytes] = {}
+                k0, v0 = stripped.split(b":", 1)
+                headers[k0.strip().lower()] = v0.strip()
+                while True:
+                    hdr = stdin.readline(65536)
+                    if not hdr or hdr in (b"\r\n", b"\n"):
+                        break
+                    if b":" in hdr:
+                        hk, hv = hdr.split(b":", 1)
+                        headers[hk.strip().lower()] = hv.strip()
+                if b"content-length" not in headers:
+                    raise FrameError(-32700, "Missing Content-Length header", use_ndjson=False)
+                try:
+                    length = int(headers[b"content-length"])
+                except ValueError as exc:
+                    raise FrameError(-32700, "Invalid Content-Length header", use_ndjson=False) from exc
+                if length < 0 or length > MAX_MESSAGE_BYTES:
+                    if 0 < length <= 16 * MAX_MESSAGE_BYTES:
+                        _read_exact(stdin, length)
+                    raise FrameError(
+                        -32600,
+                        f"Content-Length {length} out of bounds (max {MAX_MESSAGE_BYTES})",
+                        use_ndjson=False,
+                    )
+                body = _read_exact(stdin, length)
+                if len(body) < length:
+                    return None, False, True
+                try:
+                    return json.loads(body.decode("utf-8")), False, False
+                except Exception as exc:
+                    raise FrameError(-32700, f"Parse error: {exc}", use_ndjson=False) from exc
+
         try:
             return json.loads(stripped.decode("utf-8")), True, False
         except Exception as exc:
@@ -516,8 +564,8 @@ def _write_message(stdout: Any, msg: dict[str, Any], use_ndjson: bool) -> None:
 
 
 def main() -> None:
-    raw_in = os.fdopen(sys.stdin.fileno(), "rb", buffering=0)
-    raw_out = os.fdopen(sys.stdout.fileno(), "wb", buffering=0)
+    raw_in = sys.stdin.buffer
+    raw_out = sys.stdout.buffer
     port = int(os.environ.get("VIDEO_ANNOTATOR_PORT", "0"))
     server = VideoAnnotatorMCP(port=port)
     try:

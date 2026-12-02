@@ -22,11 +22,13 @@ if str(REPO_ROOT) not in sys.path:
 
 from core.exporter import render_markdown, render_srt
 from core.probe import VideoMetadata, probe_video
+from core.registry import resolve_data_dir
 from core.store import AnnotationStore, CorruptAnnotationsError
+from core.waveform import extract_waveform_peaks
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
-SESSION_ID_RE = r"[a-f0-9]{32}"
+SESSION_ID_RE = r"[a-f0-9]{16,64}"
 
 
 def build_content_disposition(filename: str) -> str:
@@ -56,14 +58,22 @@ class SessionRegistry:
         self._path_to_sid: dict[str, str] = {}
         self._latest_id: str | None = None
 
-    def register(self, video_path: str | Path) -> VideoSession:
-        resolved = Path(video_path).expanduser().resolve()
+    def register(
+        self,
+        video_path: str | Path,
+        session_id: str | None = None,
+        meta: VideoMetadata | None = None,
+    ) -> VideoSession:
+        raw_p = Path(video_path).expanduser()
+        if raw_p.is_symlink():
+            raise ValueError(f"Refusing to register symbolic link as video session: {raw_p}")
+        resolved = raw_p.resolve()
         key = str(resolved)
-        meta = probe_video(resolved)
-        store = AnnotationStore(resolved, fps=meta.fps)
+        probed_meta = meta or probe_video(resolved)
+        store = AnnotationStore(resolved, fps=probed_meta.fps)
         with self._lock:
-            sid = self._path_to_sid.get(key) or secrets.token_hex(16)
-            session = VideoSession(session_id=sid, meta=meta, store=store)
+            sid = session_id or self._path_to_sid.get(key) or secrets.token_hex(16)
+            session = VideoSession(session_id=sid, meta=probed_meta, store=store)
             self._sessions[sid] = session
             self._path_to_sid[key] = sid
             self._latest_id = sid
@@ -124,6 +134,7 @@ class AnnotatorHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 30
     server: AnnotatorHTTPServer
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -206,7 +217,7 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         m = re.match(
-            rf"^/api/session/({SESSION_ID_RE})/(meta|annotations|video|export/markdown|export/srt)$",
+            rf"^/api/session/({SESSION_ID_RE})/(meta|waveform|annotations|video|export/markdown|export/srt)$",
             path,
         )
         if m:
@@ -221,6 +232,11 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
                 payload["session_id"] = session.session_id
                 payload["annotations_path"] = str(session.store.path)
                 self._send_json(200, payload, head_only=head_only)
+                return
+
+            if action == "waveform":
+                wf = extract_waveform_peaks(session.meta.path, num_bars=160, cache_dir=resolve_data_dir() / "waveforms")
+                self._send_json(200, wf, head_only=head_only)
                 return
 
             if action == "annotations":
@@ -347,11 +363,14 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def _serve_video(self, video_path_str: str, head_only: bool = False) -> None:
         video_path = Path(video_path_str)
-        if not video_path.exists() or not video_path.is_file():
+        if video_path.is_symlink() or not video_path.exists() or not video_path.is_file():
             self._send_json(404, {"error": "Video file no longer exists on disk"}, head_only=head_only)
             return
 
         file_size = video_path.stat().st_size
+        if file_size <= 0:
+            self._send_json(404, {"error": "Video file is empty"}, head_only=head_only)
+            return
         mime_type, _ = mimetypes.guess_type(video_path.name)
         content_type = mime_type or "video/mp4"
 
@@ -445,8 +464,13 @@ class WorkbenchManager:
                 self._thread.start()
             return self._httpd.bound_port
 
-    def open_video(self, video_path: str | Path) -> dict[str, Any]:
-        session = self.registry.register(video_path)
+    def open_video(
+        self,
+        video_path: str | Path,
+        session_id: str | None = None,
+        meta: VideoMetadata | None = None,
+    ) -> dict[str, Any]:
+        session = self.registry.register(video_path, session_id=session_id, meta=meta)
         port = self.ensure_started()
         base_url = f"http://127.0.0.1:{port}"
         url = f"{base_url}/?session={session.session_id}"

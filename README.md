@@ -1,8 +1,18 @@
 # Video Annotator — Antigravity Plugin
 
-Frame-accurate, human-in-the-loop local video annotation workbench built for **Google Antigravity**.
+Frame-accurate, human-in-the-loop local video annotation workbench built for **Google Antigravity** (Desktop App & CLI).
 
-Scrub any local video frame by frame directly inside Antigravity's right-hand **Side Panel** (`Plugins > Video Annotator`), pick any local video without prompting the AI first, drag red spatial bounding boxes locked to exact integer frames, mark optional time spans, and submit review comments straight to your agent in one click (or simply type in the chat box).
+![Video Annotator Workflow Demo](./assets/hero-demo.svg)
+
+Scrub any local video frame by frame directly inside Antigravity's right-hand **Side Panel** (`Plugins > Video Annotator`), inspect the **audio waveform timeline**, drag **red bounding boxes** or **directional arrows** locked to exact integer frames, run **frame-locked A/B split-slider version comparisons**, and send structured feedback straight to your agent in one click (`中 / EN` bilingual UI).
+
+## Key Highlights (`v0.4.0`)
+
+- **Native Right-Pane Sidecar + Zero-Polling SSE Sync**: Reads sessions and annotations natively in Node (`<1 ms`) with `fs.watch` Server-Sent Events (`<50 ms` live status updates, zero background Python process spawns while idle).
+- **A/B Version Split-Slider Comparison (`对比版本 / Compare`)**: Load a previous or newly rendered cut (`B`) over your active video (`A`) locked frame-for-frame on play, pause, scrub, and `←`/`→` frame-step, with a draggable vertical wipe divider.
+- **Audio Waveform Timeline**: Asynchronous FFmpeg PCM peak bar visualization rendered directly behind timeline pins and time spans for effortless cut/beat spotting.
+- **Boxes + Directional Arrows + Reopen & Reply**: Draw spatial boxes (`▭`), directional arrows (`↗`), or both on the same frame — burned into extracted keyframe PNGs and review MP4s via pure FFmpeg filters. One-click **复开追评 / Reopen & Reply** when an AI edit needs another pass.
+- **Cross-Platform (`macOS` / `Linux` / `Windows`) + Bilingual (`中 / EN`)**: Cross-platform advisory file locking (`fcntl` on POSIX, `msvcrt` on Windows), native file dialogs (`osascript` / PowerShell `OpenFileDialog` / `zenity`/`kdialog`), and auto-detected Chinese/English UI.
 
 ## Prerequisites
 
@@ -14,7 +24,7 @@ Scrub any local video frame by frame directly inside Antigravity's right-hand **
 
 ## Installation (Antigravity Desktop App & CLI)
 
-All methods below install into the shared `~/.gemini/config/plugins/video-annotator/` directory — **installing once activates the plugin in both the Antigravity Desktop App and Antigravity CLI automatically** (no app restart required).
+All methods below install into the shared `~/.gemini/config/plugins/video-annotator/` directory — **installing once activates the plugin in both the Antigravity Desktop App and Antigravity CLI automatically**.
 
 ### Option 1: One-Sentence Prompt in Antigravity Desktop App (Zero CLI)
 
@@ -27,7 +37,7 @@ Paste the following prompt directly into any **Antigravity Desktop App** convers
 
 ### Option 2: Download Release ZIP (Pure GUI / Drag & Drop)
 
-1. Download **`video-annotator-v0.3.2.zip`** from the [**Latest GitHub Release**](https://github.com/oldsixxiaolv/video-annotator/releases/latest).
+1. Download the latest **`video-annotator-v0.4.0.zip`** from [**GitHub Releases**](https://github.com/oldsixxiaolv/video-annotator/releases/latest).
 2. Extract the `video-annotator` folder into your global plugins directory:
    - **macOS / Linux**: `~/.gemini/config/plugins/video-annotator/`
    - **Windows**: `%USERPROFILE%\.gemini\config\plugins\video-annotator\`
@@ -47,38 +57,36 @@ agy plugin validate --strict ./video-annotator
 agy plugin install ./video-annotator
 ```
 
-*(For local development with live symlinks, you can also run `./scripts/install_local.sh`.)*
+*(For local development with live symlinks across `sidecars`, `hooks.json`, `rules`, `skills`, `core`, `server`, `web`, and `mcp_server`, run `./scripts/install_local.sh`.)*
 
-## How It Works (Native Right-Pane Sidecar + Lifecycle Hook + MCP Tools)
+## How It Works
 
-1. **Open Anywhere**: In any Antigravity window, click **`+`** in the right-hand Side Panel → **`Plugins > Video Annotator`** (`sidecar://video-annotator/workbench/`), then select any local video via the built-in folder browser, recent workspace list, or macOS Finder dialog. *(Or ask the agent to open a specific video path via `open_video_annotator`.)*
-2. **Annotate**:
-   - Play/pause (`Space` / `K`), step exact integer frames (`←` / `→` or `,` / `.`), jump ±1s (`J` / `L`), or scrub the pointer-captured timeline.
-   - Drag directly on any paused frame to draw a red bounding box (strictly integer-frame-locked — disappears immediately when you move to another frame).
-   - Optionally click **+ 标成时间段** to mark a multi-frame span.
-   - Press `Cmd/Ctrl + Enter` (or **加入批注**) to record each annotation into `<video_stem>.annotations.json`.
-3. **Send to Agent**:
-   - **One-Click Wakeup**: Click **发送给 AI (N)** inside the workbench (`window.sidecar.agent.sendMessage`) to post all open annotations directly into the active conversation and wake the agent immediately; **or**
-   - **Type in Chat Box**: Simply type your follow-up message in Antigravity's left-hand chat input box — the bundled `PreInvocation` hook (`hooks.json`) automatically attaches any newly added/updated open annotations for this window's video.
-4. **Inspect & Act**: Antigravity calls `list_annotations` and `extract_annotation_frames` (rendering exact keyframe PNGs with clamped red bounding boxes), visually inspects each marked frame, applies edits or exports deliverables, and marks handled items `resolved` via `update_annotation_status` (live-synced back into the right-pane UI).
+1. **Open Anywhere**: Click **`+`** in Antigravity's right-hand Side Panel → **`Plugins > Video Annotator`** (`sidecar://video-annotator/workbench/`), then select any local video via the folder browser, recent workspace list, or native OS file dialog.
+2. **Annotate & Compare**:
+   - Play/pause (`Space` / `K`), step exact integer frames (`←` / `→` or `,` / `.`), jump ±1s (`J` / `L`), or scrub the audio waveform timeline.
+   - Drag on any paused frame using **▭ Box** or **↗ Arrow** (or both), and optionally click **+ Range** to mark a multi-frame span.
+   - Click **Compare / 对比版本** anytime to verify AI re-renders side-by-side with a frame-locked split wipe.
+3. **Send to Agent (Zero Duplicate Injection)**:
+   - **One-Click Wakeup**: Click **Send to AI / 发送给 AI** (`window.sidecar.agent.sendMessage`) to post all open annotations directly into the active chat and record the delivery fingerprint so `PreInvocation` never double-sends; **or**
+   - **Type in Chat Box**: Simply type your message in Antigravity's chat box — the `PreInvocation` hook (`hooks.json`) automatically attaches open annotations once per change.
+4. **Inspect & Act**: Antigravity calls `list_annotations` and `extract_annotation_frames` (rendering exact keyframe PNGs with red boxes and arrows), applies the edits, and marks items `resolved` via `update_annotation_status` (pushed back to the UI in `<50 ms` over SSE).
 
 ## MCP Tools
 
 | Tool | Purpose |
 |---|---|
-| `open_video_annotator(video_path)` | Probes the video via `ffprobe`, registers an unguessable 128-bit session in the local Range HTTP workbench, and returns `{ url, session_id, video, annotations_path, watcher_script }`. |
+| `open_video_annotator(video_path?)` | Probes the video via `ffprobe`, registers an unguessable 128-bit random session token, and returns `{ sidecar_url, url, video_stream_url, session_id, video, annotations_path, watcher_script }`. |
 | `list_annotations(video_path, status?)` | Reads structured annotations (`open` / `resolved` / all) from `<video_stem>.annotations.json`. |
-| `extract_annotation_frames(video_path, annotation_ids?, status?, output_dir?)` | Extracts exact PNG keyframes with clamped red bounding boxes via FFmpeg `drawbox`. |
+| `extract_annotation_frames(video_path, annotation_ids?, status?, output_dir?)` | Extracts exact PNG keyframes with clamped red bounding boxes and directional arrows via FFmpeg `drawbox`. |
 | `update_annotation_status(video_path, annotation_id, status, resolution_note?)` | Marks an annotation `resolved` or `open` with a resolution note. |
 | `export_annotations(video_path, format, output_path?)` | Exports `markdown`, `srt`, or `burned_mp4` (with matching sidecar `.srt`). |
 
 ## Security Architecture
 
-- **Loopback-only binding**: Local HTTP server binds strictly to `127.0.0.1`.
-- **DNS rebinding & CSRF defense**: Every route validates `Host` (`400`), rejects `Sec-Fetch-Site` in `{cross-site, same-site}` (`403`), and rejects non-local `Origin` headers (`403`).
-- **Opaque session whitelist**: Sessions use 128-bit `secrets.token_hex(16)` tokens; arbitrary filesystem paths are never accepted over HTTP.
-- **Confinement & header hygiene**: Export outputs are confined to the video's parent directory; download filenames use sanitized RFC 5987 `Content-Disposition`.
-- **Concurrency & corruption safety**: Sidecar JSON writes use exclusive `fcntl.flock` + in-process locking + `fsync` + atomic `os.replace`; corrupt sidecar files raise HTTP `422` and lock writes instead of overwriting with an empty list.
+- **Loopback-only binding**: Local HTTP & Sidecar servers bind strictly to `127.0.0.1`.
+- **DNS rebinding, CSRF & token defense**: Both `server/web.py` and `sidecars/workbench/main.mjs` enforce loopback `Host` (`400`), reject non-local `Origin` (`403`), and require `ANTIGRAVITY_SIDECAR_UI_TOKEN` (or same-origin `Sec-Fetch-Site` in standalone mode) across API, SSE, and export routes.
+- **Unguessable 128-bit session tokens**: Both `SharedSessionRegistry` and `SessionRegistry` mint random `secrets.token_hex(16)` tokens while deduplicating per local video path; raw filesystem paths are never accepted on streaming routes.
+- **Confinement & atomic locking**: Export outputs are confined to the video's parent directory; sidecar JSON writes use cross-platform file locks (`core/filelock.py`) + `fsync` + atomic `os.replace`, returning HTTP `422` on corrupt JSON instead of overwriting user data.
 
 ## Development & Validation
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import math
 import os
@@ -14,6 +13,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
+
+from core.filelock import atomic_replace, file_lock
 
 SCHEMA_VERSION = "1.0"
 VALID_STATUSES = {"open", "resolved"}
@@ -43,7 +44,7 @@ def annotations_path_for(video_path: str | Path) -> Path:
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _parse_finite_float(value: Any, field_name: str) -> float:
@@ -94,6 +95,21 @@ def normalize_box(box: Any) -> dict[str, float] | None:
     return {"x": x, "y": y, "w": w, "h": h}
 
 
+def normalize_arrow(arrow: Any) -> dict[str, float] | None:
+    """Validate and normalize a directional arrow (x1,y1 -> x2,y2) to [0, 1] coordinates."""
+    if arrow is None:
+        return None
+    if not isinstance(arrow, dict):
+        raise ValueError("Field 'arrow' must be an object or null.")
+    x1 = _clamp01(arrow.get("x1"), "arrow.x1")
+    y1 = _clamp01(arrow.get("y1"), "arrow.y1")
+    x2 = _clamp01(arrow.get("x2"), "arrow.x2")
+    y2 = _clamp01(arrow.get("y2"), "arrow.y2")
+    if math.hypot(x2 - x1, y2 - y1) < 0.002:
+        return None
+    return {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
+
+
 def normalize_annotation(item: dict[str, Any], fps: float = 30.0) -> dict[str, Any]:
     """Validate and normalize an annotation record into the canonical v1 schema."""
     if not isinstance(item, dict):
@@ -137,6 +153,7 @@ def normalize_annotation(item: dict[str, Any], fps: float = 30.0) -> dict[str, A
         "tag": str(item.get("tag") or "").strip(),
         "text": str(item.get("text") or "").strip(),
         "box": normalize_box(item.get("box")),
+        "arrow": normalize_arrow(item.get("arrow")),
         "status": status,
         "resolution_note": str(item.get("resolution_note") or "").strip(),
         "created_at": str(item.get("created_at") or now),
@@ -155,19 +172,12 @@ class AnnotationStore:
 
     @contextlib.contextmanager
     def _exclusive_lock(self) -> Iterator[None]:
-        """Serialize both in-process threads and separate processes (HTTP vs MCP)."""
+        """Serialize both in-process threads and separate processes across POSIX and Windows."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tlock = _thread_lock_for(self.path)
         with tlock:
-            lock_fd = os.open(str(self._lock_path), os.O_CREAT | os.O_RDWR, 0o600)
-            try:
-                fcntl.flock(lock_fd, fcntl.LOCK_EX)
-                try:
-                    yield
-                finally:
-                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
-            finally:
-                os.close(lock_fd)
+            with file_lock(self._lock_path, exclusive=True):
+                yield
 
     def _load_unlocked(self) -> dict[str, Any]:
         if not self.path.exists():
@@ -210,9 +220,28 @@ class AnnotationStore:
             "annotations": items,
         }
 
+    @contextlib.contextmanager
+    def _shared_read_lock(self) -> Iterator[None]:
+        """Acquire a shared read lock when possible; fall back cleanly on read-only directories."""
+        tlock = _thread_lock_for(self.path)
+        with tlock:
+            try:
+                with file_lock(self._lock_path, exclusive=False):
+                    yield
+                    return
+            except PermissionError:
+                pass
+            except OSError as exc:
+                import errno
+                if exc.errno not in (errno.EROFS, errno.EACCES, errno.EPERM):
+                    raise
+            yield
+
     def load_document(self) -> dict[str, Any]:
         """Load the full v1 annotation document; returns an empty document if none exists."""
-        with self._exclusive_lock():
+        if not self.path.exists():
+            return self._empty_document()
+        with self._shared_read_lock():
             return self._load_unlocked()
 
     def list(self, status: str | None = None) -> list[dict[str, Any]]:
@@ -313,7 +342,7 @@ class AnnotationStore:
                 f.write(payload)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp_name, self.path)
+            atomic_replace(tmp_name, self.path)
         except Exception:
             if os.path.exists(tmp_name):
                 os.unlink(tmp_name)

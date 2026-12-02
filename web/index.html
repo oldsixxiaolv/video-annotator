@@ -221,6 +221,10 @@
   @media (max-width: 900px) {
     body { height: auto; min-height: 100vh; overflow-y: auto; }
     main { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+    .viewport {
+      height: clamp(220px, 46vh, 520px);
+      flex: none;
+    }
     .rail {
       border-left: none;
       border-top: 1px solid var(--hairline);
@@ -247,9 +251,10 @@
   }
   .video-frame {
     position: relative;
+    width: 100%;
+    height: 100%;
     max-width: 100%;
     max-height: 100%;
-    aspect-ratio: 16 / 9;
     border-radius: 10px;
     overflow: hidden;
     background: #000;
@@ -261,6 +266,14 @@
     display: block;
     background: #000;
   }
+  #player {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    z-index: 1;
+  }
   canvas#overlay {
     position: absolute;
     inset: 0;
@@ -268,6 +281,97 @@
     height: 100%;
     cursor: crosshair;
     touch-action: none;
+    z-index: 3;
+  }
+  #comparePlayer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    z-index: 2;
+    display: none;
+  }
+  .compare-hud {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    display: none;
+  }
+  .compare-hud.active { display: block; }
+  .compare-tag {
+    position: absolute;
+    top: 10px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: var(--mono);
+    background: rgba(9, 9, 11, 0.78);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--hairline-strong);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 44%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .compare-tag.left { left: 10px; color: #93c5fd; }
+  .compare-tag.right { right: 10px; color: #fcd34d; pointer-events: auto; }
+  .compare-close {
+    padding: 1px 5px;
+    font-size: 11px;
+    border-radius: 4px;
+    color: var(--text-2);
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .compare-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 22px;
+    margin-left: -11px;
+    cursor: ew-resize;
+    pointer-events: auto;
+    touch-action: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .compare-divider::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    margin-left: -1px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
+  }
+  .compare-knob {
+    position: relative;
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    background: rgba(17, 17, 20, 0.92);
+    border: 1.5px solid rgba(255, 255, 255, 0.85);
+    color: #fff;
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
+  }
+  .btn-compare-active {
+    background: rgba(245, 158, 11, 0.16) !important;
+    border-color: rgba(245, 158, 11, 0.5) !important;
+    color: #fcd34d !important;
   }
 
   /* ── Precision Timeline & Transport ──────────────────────────────── */
@@ -280,12 +384,23 @@
   }
   .timeline {
     position: relative;
-    height: 30px;
+    height: 34px;
     display: flex;
     align-items: center;
     cursor: pointer;
     touch-action: none;
     user-select: none;
+  }
+  .waveform-canvas {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 2px;
+    bottom: 2px;
+    width: 100%;
+    height: calc(100% - 4px);
+    pointer-events: none;
+    opacity: 0.88;
   }
   .track-rail {
     position: relative;
@@ -591,6 +706,10 @@
     color: #fda4af;
     background: rgba(244, 63, 94, 0.14);
   }
+  .mini-badge.arrow-on {
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.15);
+  }
   .mini-badge.done {
     color: #86efac;
     background: rgba(34, 197, 94, 0.14);
@@ -836,7 +955,11 @@
     <span class="live-dot" id="liveDot"></span>
     <button class="btn-subtle" id="btnOpenPicker" title="选择或切换本地视频">
       <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-      视频
+      <span id="openPickerLabel">视频</span>
+    </button>
+    <button class="btn-subtle" id="btnCompare" title="加载另一版本视频同帧分屏对比">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+      <span id="compareBtnLabel">对比版本</span>
     </button>
     <select id="sessionSelect" class="session-picker" style="display:none" aria-label="切换视频"></select>
     <span class="video-title" id="videoTitle">Loading...</span>
@@ -844,6 +967,7 @@
   </div>
   <div class="header-right">
     <span class="sync-label" id="syncLabel">已保存</span>
+    <button class="btn-subtle" id="btnLangToggle" title="Switch Language / 切换中英文" style="font-family:var(--mono);padding:4px 7px;">EN</button>
     <button class="btn-subtle" id="btnExportMd" title="导出 Markdown 清单">
       <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       MD
@@ -856,14 +980,14 @@
   </div>
 </header>
 
-<div class="picker-backdrop" id="pickerBackdrop">
+<div class="picker-backdrop" id="pickerBackdrop" role="dialog" aria-modal="true" aria-labelledby="pickerTitleText">
   <div class="picker-panel">
     <div class="picker-head">
-      <span>选择要批注的本地视频</span>
+      <span id="pickerTitleText">选择要批注的本地视频</span>
       <div style="display:flex;gap:6px;align-items:center;">
-        <button class="btn-subtle" id="btnBrowseFinder" title="唤起 macOS 访达窗口选择文件">
+        <button class="btn-subtle" id="btnBrowseFinder" title="唤起系统文件选择窗口">
           <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          系统访达弹窗
+          <span id="browseNativeLabel">系统文件弹窗</span>
         </button>
         <button class="btn-subtle" id="btnClosePicker">关闭</button>
       </div>
@@ -886,15 +1010,27 @@
 
 <main>
   <section class="stage">
-    <div class="viewport">
+    <div class="viewport" id="viewport">
       <div class="video-frame" id="videoFrame">
         <video id="player" preload="auto" playsinline></video>
+        <video id="comparePlayer" preload="auto" playsinline muted></video>
         <canvas id="overlay"></canvas>
+        <div class="compare-hud" id="compareHud">
+          <span class="compare-tag left" id="compareTagA">A · 当前</span>
+          <div class="compare-tag right">
+            <span id="compareTagB">B · 对比</span>
+            <button type="button" class="compare-close" id="btnExitCompare" title="退出对比">✕</button>
+          </div>
+          <div class="compare-divider" id="compareDivider" role="slider" tabindex="0" aria-label="A/B Split" aria-valuemin="2" aria-valuemax="98" aria-valuenow="50" style="left:50%">
+            <div class="compare-knob">⇔</div>
+          </div>
+        </div>
       </div>
     </div>
 
     <div class="dock">
       <div class="timeline" id="timeline" role="slider" aria-label="视频时间轴" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" aria-valuetext="00:00.000" tabindex="0">
+        <canvas class="waveform-canvas" id="waveformCanvas"></canvas>
         <div class="hover-tip" id="hoverTip">00:00.000</div>
         <div class="track-rail">
           <div class="track-fill" id="trackFill"></div>
@@ -944,13 +1080,13 @@
   <aside class="rail">
     <div class="rail-head">
       <div class="rail-title">
-        批注
+        <span id="railTitleText">批注</span>
         <span class="count-chip" id="countChip">0</span>
       </div>
       <div class="filter-seg" id="filterSeg">
-        <button data-filter="all" class="active">全部</button>
-        <button data-filter="open">待改</button>
-        <button data-filter="resolved">已改</button>
+        <button data-filter="all" id="filterAllBtn" class="active">全部</button>
+        <button data-filter="open" id="filterOpenBtn">待改</button>
+        <button data-filter="resolved" id="filterResolvedBtn">已改</button>
       </div>
     </div>
 
@@ -961,16 +1097,19 @@
         <div class="composer-meta">
           <div class="composer-chips">
             <span class="tc-chip" id="composerTc">00:00.000</span>
+            <button class="chip-action active" id="btnToolBox" title="在画面拖拽画红框">▭ 框选</button>
+            <button class="chip-action" id="btnToolArrow" title="在画面拖拽画指向箭头">↗ 箭头</button>
             <button class="chip-action" id="btnSpanToggle" title="如果想标一整段视频，点此把当前时刻设为结束时间">+ 标成时间段</button>
-            <button class="chip-action" id="btnBoxChip" style="display:none" title="点击清除画面红框">红框已选 ×</button>
+            <button class="chip-action" id="btnBoxChip" style="display:none" title="点击清除画面红框">红框 ×</button>
+            <button class="chip-action" id="btnArrowChip" style="display:none" title="点击清除画面箭头">箭头 ×</button>
           </div>
           <button id="btnCancelEdit" style="display:none;padding:2px 6px;font-size:11px">取消</button>
         </div>
 
-        <textarea id="commentInput" placeholder="在当前这一帧写下修改意见…（也可直接在视频画面拖拽画红框）"></textarea>
+        <textarea id="commentInput" placeholder="在当前这一帧写下修改意见…（也可直接在视频画面拖拽画红框或箭头）"></textarea>
 
         <div class="composer-bar">
-          <span class="composer-hint"><span class="kbd">←</span><span class="kbd">→</span> 逐帧 · <span class="kbd">⌘↵</span> 加入列表</span>
+          <span class="composer-hint" id="composerHint"><span class="kbd">←</span><span class="kbd">→</span> 逐帧 · <span class="kbd">⌘↵</span> 加入列表</span>
           <button class="btn-subtle" id="btnSubmit" disabled>
             <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             <span id="submitLabel">加入批注</span>
@@ -985,6 +1124,18 @@
 
 <script>
 const player = document.getElementById('player');
+const comparePlayer = document.getElementById('comparePlayer');
+const compareHud = document.getElementById('compareHud');
+const compareDivider = document.getElementById('compareDivider');
+const compareTagA = document.getElementById('compareTagA');
+const compareTagB = document.getElementById('compareTagB');
+const btnCompare = document.getElementById('btnCompare');
+const compareBtnLabel = document.getElementById('compareBtnLabel');
+const btnExitCompare = document.getElementById('btnExitCompare');
+const btnLangToggle = document.getElementById('btnLangToggle');
+const waveformCanvas = document.getElementById('waveformCanvas');
+const wfCtx = waveformCanvas.getContext('2d');
+const viewport = document.getElementById('viewport');
 const videoFrame = document.getElementById('videoFrame');
 const overlay = document.getElementById('overlay');
 const ctx = overlay.getContext('2d');
@@ -1007,8 +1158,11 @@ const iconPause = document.getElementById('iconPause');
 const countChip = document.getElementById('countChip');
 const commentsList = document.getElementById('commentsList');
 const composerTc = document.getElementById('composerTc');
+const btnToolBox = document.getElementById('btnToolBox');
+const btnToolArrow = document.getElementById('btnToolArrow');
 const btnSpanToggle = document.getElementById('btnSpanToggle');
 const btnBoxChip = document.getElementById('btnBoxChip');
+const btnArrowChip = document.getElementById('btnArrowChip');
 const btnCancelEdit = document.getElementById('btnCancelEdit');
 const commentInput = document.getElementById('commentInput');
 const btnSubmit = document.getElementById('btnSubmit');
@@ -1018,6 +1172,9 @@ const sendAILabel = document.getElementById('sendAILabel');
 const toast = document.getElementById('toast');
 const toastMsg = document.getElementById('toastMsg');
 const btnOpenPicker = document.getElementById('btnOpenPicker');
+const openPickerLabel = document.getElementById('openPickerLabel');
+const pickerTitleText = document.getElementById('pickerTitleText');
+const browseNativeLabel = document.getElementById('browseNativeLabel');
 const btnClosePicker = document.getElementById('btnClosePicker');
 const btnBrowseFinder = document.getElementById('btnBrowseFinder');
 const tabRecentVideos = document.getElementById('tabRecentVideos');
@@ -1028,6 +1185,210 @@ const pickerBackdrop = document.getElementById('pickerBackdrop');
 const pickerPathInput = document.getElementById('pickerPathInput');
 const btnLoadPath = document.getElementById('btnLoadPath');
 const pickerList = document.getElementById('pickerList');
+
+// ── Lightweight zh / en i18n ────────────────────────────────────────
+const I18N = {
+  zh: {
+    video: '视频',
+    compare: '对比版本',
+    comparing: '分屏对比中',
+    saved: '已保存',
+    saving: '保存中…',
+    syncedChat: '已同步对话',
+    connectedChat: '已连接对话',
+    connectedPane: '已连接右侧栏',
+    corruptFile: '文件已损坏',
+    readFailed: '读取失败',
+    saveFailed: '保存失败',
+    disconnected: '连接中断',
+    corruptBannerTitle: '批注文件 JSON 已损坏（已保护原文件，禁止写入）',
+    corruptBannerHint: '请修复对应 .annotations.json 文件后刷新页面。',
+    saveFailedToast: '保存失败，请重试',
+    savePendingToast: '保存失败，本地改动尚未落盘',
+    sendFailedToast: '发送失败',
+    exportFailedToast: '导出失败',
+    connectFailedTitle: '无法连接本地工作台服务',
+    openFailedToast: '无法打开该视频',
+    titleOpenPicker: '选择或切换本地视频',
+    titleCompare: '加载另一版本视频同帧分屏对比',
+    titleExportMd: '导出 Markdown 清单',
+    titleExportSrt: '导出 SRT 字幕轨',
+    titleSendAI: '将所有待改批注一次性发送给 AI',
+    titleExitCompare: '退出对比',
+    titlePlay: '播放 / 暂停 (Space)',
+    titlePrevSec: '后退 1 秒 (J)',
+    titlePrevFrame: '上一帧 (←)',
+    titleNextFrame: '下一帧 (→)',
+    titleNextSec: '前进 1 秒 (L)',
+    titleToolBox: '在画面拖拽画红框',
+    titleToolArrow: '在画面拖拽画指向箭头',
+    titleSpan: '标一整段视频的起止时间',
+    titleClearBox: '点击清除画面红框',
+    titleClearArrow: '点击清除画面箭头',
+    sendAI: '发送给 AI',
+    sending: '发送中…',
+    annotations: '批注',
+    filterAll: '全部',
+    filterOpen: '待改',
+    filterResolved: '已改',
+    toolBox: '▭ 框选',
+    toolArrow: '↗ 箭头',
+    addSpan: '+ 标成时间段',
+    setEnd: '设为结束点',
+    clearSpan: '清除时间段 ×',
+    boxChip: '红框 ×',
+    arrowChip: '箭头 ×',
+    cancel: '取消',
+    placeholder: '在当前这一帧写下修改意见…（可在画面拖拽画红框或指向箭头）',
+    hintHtml: '<span class="kbd">←</span><span class="kbd">→</span> 逐帧 · <span class="kbd">⌘↵</span> 加入列表',
+    addNote: '加入批注',
+    saveEdit: '保存修改',
+    framePrefix: '帧',
+    emptyZero: '<strong>暂停在任意一帧开始批注</strong>拖时间轴或按 <span class="kbd">←</span> <span class="kbd">→</span> 逐帧微调，<br>可在画面拉红框或箭头，标完点击右上角「发送给 AI」。',
+    emptyFiltered: '当前筛选下没有批注',
+    badgeBox: '红框',
+    badgeArrow: '箭头',
+    badgeDone: '已改',
+    markDone: '标为已改',
+    reopen: '重开',
+    reopenReply: '复开追评',
+    followupPrefix: '[追评] ',
+    edit: '编辑',
+    del: '删除',
+    pickerMainTitle: '选择要批注的本地视频',
+    pickerCompareTitle: '选择用于同帧分屏对比的视频（B 版）',
+    nativePickerBtn: '系统文件弹窗',
+    nativeWaiting: '点击取消等待弹窗…',
+    close: '关闭',
+    recentTab: '最近视频',
+    foldersTab: '浏览本地文件夹',
+    pathPlaceholder: '粘贴本地视频路径或目录路径回车打开…',
+    openBtn: '打开',
+    selectPrompt: '请选择本地视频',
+    compareLeft: 'A · 当前',
+    compareRightPrefix: 'B · ',
+    draftRegion: '草稿',
+    aiResolvedToast: (n) => `AI 已将 ${n} 条批注标为已处理`,
+    sentToast: (n) => `已将 ${n} 条批注发进对话`,
+  },
+  en: {
+    video: 'Video',
+    compare: 'Compare',
+    comparing: 'Comparing A/B',
+    saved: 'Saved',
+    saving: 'Saving…',
+    syncedChat: 'Synced',
+    connectedChat: 'Connected',
+    connectedPane: 'Sidecar Ready',
+    corruptFile: 'Corrupt JSON',
+    readFailed: 'Read Failed',
+    saveFailed: 'Save Failed',
+    disconnected: 'Disconnected',
+    corruptBannerTitle: 'Annotation JSON is corrupt (writes locked to protect file)',
+    corruptBannerHint: 'Repair the .annotations.json file and reload.',
+    saveFailedToast: 'Save failed — please retry',
+    savePendingToast: 'Save failed — local edits not yet written',
+    sendFailedToast: 'Send failed',
+    exportFailedToast: 'Export failed',
+    connectFailedTitle: 'Unable to reach local workbench service',
+    openFailedToast: 'Unable to open video',
+    titleOpenPicker: 'Select or switch local video',
+    titleCompare: 'Load another version for frame-synced A/B split compare',
+    titleExportMd: 'Export Markdown checklist',
+    titleExportSrt: 'Export SRT subtitle track',
+    titleSendAI: 'Send all open annotations to AI',
+    titleExitCompare: 'Exit A/B compare',
+    titlePlay: 'Play / Pause (Space)',
+    titlePrevSec: 'Back 1 second (J)',
+    titlePrevFrame: 'Previous frame (←)',
+    titleNextFrame: 'Next frame (→)',
+    titleNextSec: 'Forward 1 second (L)',
+    titleToolBox: 'Drag on frame to draw a bounding box',
+    titleToolArrow: 'Drag on frame to draw a directional arrow',
+    titleSpan: 'Mark a start-to-end time range',
+    titleClearBox: 'Clear bounding box',
+    titleClearArrow: 'Clear arrow',
+    sendAI: 'Send to AI',
+    sending: 'Sending…',
+    annotations: 'Notes',
+    filterAll: 'All',
+    filterOpen: 'Open',
+    filterResolved: 'Done',
+    toolBox: '▭ Box',
+    toolArrow: '↗ Arrow',
+    addSpan: '+ Range',
+    setEnd: 'Set End',
+    clearSpan: 'Clear Range ×',
+    boxChip: 'Box ×',
+    arrowChip: 'Arrow ×',
+    cancel: 'Cancel',
+    placeholder: 'Write feedback on this frame… (drag on video to draw a box or arrow)',
+    hintHtml: '<span class="kbd">←</span><span class="kbd">→</span> Frame · <span class="kbd">⌘↵</span> Add',
+    addNote: 'Add Note',
+    saveEdit: 'Save Edit',
+    framePrefix: 'F',
+    emptyZero: '<strong>Pause on any frame to annotate</strong>Scrub timeline or press <span class="kbd">←</span> <span class="kbd">→</span> to step frames.<br>Draw boxes or arrows, then click "Send to AI".',
+    emptyFiltered: 'No annotations match this filter',
+    badgeBox: 'Box',
+    badgeArrow: 'Arrow',
+    badgeDone: 'Done',
+    markDone: 'Resolve',
+    reopen: 'Reopen',
+    reopenReply: 'Reopen & Reply',
+    followupPrefix: '[Follow-up] ',
+    edit: 'Edit',
+    del: 'Delete',
+    pickerMainTitle: 'Select a Local Video to Annotate',
+    pickerCompareTitle: 'Select Comparison Video (Version B)',
+    nativePickerBtn: 'System Dialog',
+    nativeWaiting: 'Cancel Dialog Wait…',
+    close: 'Close',
+    recentTab: 'Recent Videos',
+    foldersTab: 'Browse Folders',
+    pathPlaceholder: 'Paste a local video or directory path and press Enter…',
+    openBtn: 'Open',
+    selectPrompt: 'Select a local video',
+    compareLeft: 'A · Active',
+    compareRightPrefix: 'B · ',
+    draftRegion: 'Draft',
+    aiResolvedToast: (n) => `AI marked ${n} annotation(s) resolved`,
+    sentToast: (n) => `Sent ${n} annotation(s) to AI`,
+  },
+};
+
+let currentLang = (() => {
+  try {
+    const saved = localStorage.getItem('va_lang');
+    if (saved === 'zh' || saved === 'en') return saved;
+  } catch {}
+  return (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+})();
+
+function t(key) {
+  return (I18N[currentLang] && I18N[currentLang][key]) || I18N.zh[key] || key;
+}
+
+let syncStatusKey = 'saved';
+function setSyncStatus(key) {
+  syncStatusKey = key;
+  if (syncLabel) syncLabel.textContent = t(key);
+}
+
+function computeDocStamp(doc) {
+  const anns = Array.isArray(doc?.annotations) ? doc.annotations : [];
+  return `${doc?.updated_at || ''}:${JSON.stringify(anns)}`;
+}
+
+function getSidecarToken() {
+  return new URLSearchParams(window.location.search).get('token') || '';
+}
+
+function withSidecarToken(rawUrl) {
+  const tok = getSidecarToken();
+  if (!tok) return rawUrl;
+  const sep = rawUrl.includes('?') ? '&' : '?';
+  return `${rawUrl}${sep}token=${encodeURIComponent(tok)}`;
+}
 
 let sessionId = null;
 let activeVideoPath = null;
@@ -1040,8 +1401,12 @@ const currentConvId = (window.sidecar && window.sidecar.conversationId) || new U
 if (!sidecarMode && btnOpenPicker) {
   btnOpenPicker.style.display = 'none';
 }
+if (!sidecarMode && btnCompare) {
+  btnCompare.style.display = 'none';
+}
 let lastKnownConvSession = null;
 let pickerMode = 'recent';
+let pickerTarget = 'main'; // 'main' | 'compare'
 let currentBrowseDir = '';
 let finderAbortCtrl = null;
 
@@ -1074,7 +1439,7 @@ function apiFetch(url, options = {}) {
   if (!headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const fallbackToken = window.__VA_SIDECAR_TOKEN__ || new URLSearchParams(window.location.search).get('token') || '';
+  const fallbackToken = getSidecarToken();
   if (fallbackToken && !headers.has('X-Sidecar-Token')) {
     headers.set('X-Sidecar-Token', fallbackToken);
   }
@@ -1111,14 +1476,17 @@ function attachSidecarCommentChip(item) {
     ? `${fmtTime(item.time)} → ${fmtTime(item.end_time)} (F${item.frame}–F${item.end_frame})`
     : `${fmtTime(item.time)} (Frame ${item.frame})`;
   const boxStr = item.box
-    ? ` · 红框[${item.box.x.toFixed(2)}, ${item.box.y.toFixed(2)}, ${item.box.w.toFixed(2)}×${item.box.h.toFixed(2)}]`
+    ? ` · Box(${item.box.x.toFixed(2)},${item.box.y.toFixed(2)},${item.box.w.toFixed(2)}×${item.box.h.toFixed(2)})`
     : '';
-  const selectionLabel = `${tc}${boxStr}`;
+  const arrowStr = item.arrow
+    ? ` · Arrow(${item.arrow.x1.toFixed(2)},${item.arrow.y1.toFixed(2)}→${item.arrow.x2.toFixed(2)},${item.arrow.y2.toFixed(2)})`
+    : '';
+  const selectionLabel = `${tc}${boxStr}${arrowStr}`;
   const sidecarUri = 'sidecar://video-annotator/workbench/';
   try {
     window.sidecar.ui.addArtifactComment({
       uri: sidecarUri,
-      pageTitle: meta.name || 'Video Annotator',
+      pageTitle: activeVideoPath ? `${meta.name || 'Video'} (${activeVideoPath})` : (meta.name || 'Video Annotator'),
       selection: selectionLabel,
       comment: item.text,
     });
@@ -1137,11 +1505,13 @@ let meta = { fps: 30, duration: 1, total_frames: 30, width: 1920, height: 1080 }
 let annotations = [];
 let activeId = null;
 let editingId = null;
+let reopenOnSubmit = false;
 let statusFilter = 'all';
 let sidecarCorrupt = false;
 let sidecarErrorMsg = '';
 let lastSyncedUpdatedAt = null;
 let externalSyncTimer = null;
+let syncDeferred = false;
 
 // ── SEP-1865 MCP Apps JSON-RPC over postMessage Bridge ──────────────
 let mcpRpcId = 1;
@@ -1180,7 +1550,8 @@ function formatAnnotationsSummary(openList) {
     const tc = a.end_time ? `${fmtTime(a.time)}→${fmtTime(a.end_time)}` : fmtTime(a.time);
     const fr = a.end_frame != null ? `F${a.frame}–${a.end_frame}` : `F${a.frame}`;
     const box = a.box ? ` · Box(x=${a.box.x.toFixed(2)},y=${a.box.y.toFixed(2)},w=${a.box.w.toFixed(2)},h=${a.box.h.toFixed(2)})` : '';
-    return `${i + 1}. [${tc} · ${fr}${box}] ${a.text}`;
+    const arrow = a.arrow ? ` · Arrow(${a.arrow.x1.toFixed(2)},${a.arrow.y1.toFixed(2)}→${a.arrow.x2.toFixed(2)},${a.arrow.y2.toFixed(2)})` : '';
+    return `${i + 1}. [${tc} · ${fr}${box}${arrow}] ${a.text}`;
   });
   return `${header}\n${lines.join('\n')}`;
 }
@@ -1235,30 +1606,40 @@ async function applyMcpToolPayload(payload) {
   }
 
   if (!meta || !meta.name) return;
+  if (compareSid) exitCompareMode();
+  player.pause();
+  activeId = null;
+  reopenOnSubmit = false;
+  cancelEdit();
+  waveformPeaks = [];
   sidecarCorrupt = false;
   sidecarErrorMsg = '';
   videoTitle.textContent = meta.name;
   document.title = `${meta.name} — Video Annotator`;
   const fpsStr = Number(meta.fps || 30).toFixed((meta.fps || 30) % 1 === 0 ? 0 : 2);
-  metaPill.textContent = `${fpsStr} fps · ${meta.width}×${meta.height}`;
-  if (meta.width > 0 && meta.height > 0) {
-    videoFrame.style.aspectRatio = `${meta.width} / ${meta.height}`;
-  }
+  const fpsBadge = meta.fps_estimated ? `~${fpsStr} fps (est)` : `${fpsStr} fps`;
+  metaPill.textContent = `${fpsBadge} · ${meta.width}×${meta.height}`;
+  metaPill.title = meta.fps_estimated ? 'Frame rate estimated at 30 fps (variable or missing stream rate)' : '';
+  fitVideoFrame();
   if (activeVideoStreamUrl) {
-    player.src = activeVideoStreamUrl;
+    const bust = meta.size_bytes || Date.now();
+    const sep = activeVideoStreamUrl.includes('?') ? '&' : '?';
+    player.src = activeVideoStreamUrl.includes('v=') ? activeVideoStreamUrl : `${activeVideoStreamUrl}${sep}v=${bust}`;
   }
 
   if (activeVideoPath) {
     try {
       const data = await mcpCallServerTool('list_annotations', { video_path: activeVideoPath });
       annotations = Array.isArray(data.annotations) ? data.annotations : [];
-      syncLabel.textContent = '已连接对话';
+      lastSyncedUpdatedAt = computeDocStamp(data);
+      setSyncStatus('connectedChat');
       renderAll();
       await syncMcpModelContext();
+      startExternalSyncLoop();
     } catch (err) {
       sidecarCorrupt = true;
       sidecarErrorMsg = String(err && err.message ? err.message : err);
-      syncLabel.textContent = '读取失败';
+      setSyncStatus('readFailed');
       renderAll();
     }
   }
@@ -1313,10 +1694,22 @@ let loadAbort = null;
 // Optional time span: null when single-frame comment
 let spanStart = null;
 let spanEnd = null;
+let drawTool = 'box'; // 'box' | 'arrow'
 let draftBox = null;
 let draftBoxFrame = null;
+let draftArrow = null;
+let draftArrowFrame = null;
 
-// Dragging state (canvas box & timeline scrub)
+// Audio waveform & A/B comparison state
+let waveformPeaks = [];
+let compareSid = null;
+let compareName = '';
+let compareSplit = 0.5;
+let compareDragging = false;
+let sseSource = null;
+let sseConnected = false;
+
+// Dragging state (canvas box/arrow & timeline scrub)
 let boxDragging = false;
 let boxOrigin = null;
 let scrubbing = false;
@@ -1325,11 +1718,17 @@ let toastTimer = null;
 let lastDpr = window.devicePixelRatio || 1;
 
 function fmtTime(sec) {
-  sec = Math.max(0, Number(sec) || 0);
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  const ms = Math.floor((sec - Math.floor(sec)) * 1000);
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+  const totalMs = Math.round(Math.max(0, Number(sec) || 0) * 1000);
+  const ms = String(totalMs % 1000).padStart(3, '0');
+  const totalSec = Math.floor(totalMs / 1000);
+  const s = String(totalSec % 60).padStart(2, '0');
+  const totalMin = Math.floor(totalSec / 60);
+  const m = String(totalMin % 60).padStart(2, '0');
+  const h = Math.floor(totalMin / 60);
+  if (h > 0) {
+    return `${String(h).padStart(2, '0')}:${m}:${s}.${ms}`;
+  }
+  return `${m}:${s}.${ms}`;
 }
 
 function currentFrameIndex() {
@@ -1342,6 +1741,7 @@ function hasDirtyDraft() {
     editingId !== null ||
     commentInput.value.trim().length > 0 ||
     draftBox !== null ||
+    draftArrow !== null ||
     spanStart !== null ||
     spanEnd !== null
   );
@@ -1354,7 +1754,132 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toast.classList.remove('show'), 2400);
 }
 
+function drawWaveform() {
+  const rect = waveformCanvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const dpr = window.devicePixelRatio || 1;
+  const cw = Math.round(rect.width * dpr);
+  const ch = Math.round(rect.height * dpr);
+  if (waveformCanvas.width !== cw || waveformCanvas.height !== ch) {
+    waveformCanvas.width = cw;
+    waveformCanvas.height = ch;
+  }
+  wfCtx.clearRect(0, 0, cw, ch);
+  if (!waveformPeaks || waveformPeaks.length === 0) return;
+
+  const dur = player.duration || meta.duration || 1;
+  const ratio = dur > 0 ? Math.min(1, Math.max(0, (player.currentTime || 0) / dur)) : 0;
+  const n = waveformPeaks.length;
+  const step = cw / n;
+  const barW = Math.max(1.5 * dpr, step * 0.62);
+  const midY = ch / 2;
+
+  for (let i = 0; i < n; i++) {
+    const amp = Math.max(0.06, Math.min(1, Number(waveformPeaks[i]) || 0));
+    const bh = Math.max(2 * dpr, amp * (ch * 0.86));
+    const x = i * step + (step - barW) / 2;
+    const played = (i / n) <= ratio;
+    wfCtx.fillStyle = played ? 'rgba(96, 165, 250, 0.48)' : 'rgba(255, 255, 255, 0.16)';
+    wfCtx.fillRect(x, midY - bh / 2, barW, bh);
+  }
+}
+
+async function loadWaveform(sid) {
+  waveformPeaks = [];
+  drawWaveform();
+  if (!sid || mcpMode) return;
+  try {
+    const res = sidecarMode
+      ? await apiFetch(`/api/session-waveform?sid=${encodeURIComponent(sid)}`)
+      : await fetch(`/api/session/${sid}/waveform`);
+    if (!res.ok || sid !== sessionId) return;
+    const data = await res.json();
+    if (sid !== sessionId) return;
+    waveformPeaks = Array.isArray(data.peaks) ? data.peaks : [];
+    drawWaveform();
+  } catch {
+    // Non-fatal if video has no audio track
+  }
+}
+
+function updateCompareClip() {
+  const pct = Math.min(98, Math.max(2, compareSplit * 100));
+  comparePlayer.style.clipPath = `inset(0 0 0 ${pct}%)`;
+  compareDivider.style.left = `${pct}%`;
+  compareDivider.setAttribute('aria-valuenow', String(Math.round(pct)));
+}
+
+function syncCompareTime(force = false) {
+  if (!compareSid || comparePlayer.style.display === 'none') return;
+  const target = player.currentTime || 0;
+  if (Number.isFinite(comparePlayer.duration) && comparePlayer.duration > 0 && target >= comparePlayer.duration) {
+    if (!comparePlayer.paused) comparePlayer.pause();
+    return;
+  }
+  if (force || Math.abs((comparePlayer.currentTime || 0) - target) > 0.045) {
+    try {
+      comparePlayer.currentTime = target;
+    } catch {}
+  }
+  if (!player.paused && comparePlayer.paused) {
+    comparePlayer.play().catch(() => {});
+  }
+}
+
+function activateCompareVideo(sid, name, sizeBytes = 0) {
+  compareSid = sid;
+  compareName = name || 'B';
+  comparePlayer.src = withSidecarToken(`/api/session/${sid}/video?v=${sizeBytes || Date.now()}`);
+  comparePlayer.style.display = 'block';
+  compareHud.classList.add('active');
+  compareHud.style.display = 'block';
+  btnCompare.classList.add('btn-compare-active');
+  compareBtnLabel.textContent = t('comparing');
+  compareTagA.textContent = t('compareLeft');
+  compareTagB.textContent = `${t('compareRightPrefix')}${compareName}`;
+  comparePlayer.playbackRate = player.playbackRate || 1;
+  updateCompareClip();
+  comparePlayer.onloadedmetadata = () => {
+    syncCompareTime(true);
+    if (!player.paused) comparePlayer.play().catch(() => {});
+  };
+}
+
+function exitCompareMode() {
+  compareSid = null;
+  compareName = '';
+  comparePlayer.pause();
+  comparePlayer.removeAttribute('src');
+  comparePlayer.load();
+  comparePlayer.style.display = 'none';
+  compareHud.classList.remove('active');
+  compareHud.style.display = 'none';
+  btnCompare.classList.remove('btn-compare-active');
+  compareBtnLabel.textContent = t('compare');
+}
+
+function fitVideoFrame() {
+  if (!viewport || !videoFrame) return;
+  const cs = getComputedStyle(viewport);
+  const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+  const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  const availW = Math.max(64, viewport.clientWidth - padX);
+  const availH = Math.max(64, viewport.clientHeight - padY);
+  const ar = (player.videoWidth > 0 && player.videoHeight > 0)
+    ? (player.videoWidth / player.videoHeight)
+    : ((meta.width > 0 && meta.height > 0) ? (meta.width / meta.height) : (16 / 9));
+  let fitW = Math.min(availW, availH * ar);
+  let fitH = fitW / ar;
+  if (fitH > availH) {
+    fitH = availH;
+    fitW = fitH * ar;
+  }
+  videoFrame.style.width = `${Math.round(fitW)}px`;
+  videoFrame.style.height = `${Math.round(fitH)}px`;
+}
+
 function resizeCanvas() {
+  fitVideoFrame();
   const rect = overlay.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
   const dpr = window.devicePixelRatio || 1;
@@ -1366,6 +1891,7 @@ function resizeCanvas() {
     overlay.height = nextH;
   }
   drawOverlay();
+  drawWaveform();
 }
 
 function traceRoundedRect(x, y, w, h, r) {
@@ -1397,12 +1923,75 @@ function drawBox(box, stroke, fill, label) {
     const padX = 6 * dpr;
     const tw = ctx.measureText(label).width + padX * 2;
     const th = 18 * dpr;
+    const lx = Math.min(Math.max(0, w - tw), Math.max(0, x));
     const ly = Math.max(0, y - th - 3 * dpr);
     ctx.fillStyle = stroke;
-    traceRoundedRect(x, ly, tw, th, 4 * dpr);
+    traceRoundedRect(lx, ly, tw, th, 4 * dpr);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(label, x + padX, ly + 12.5 * dpr);
+    ctx.fillText(label, lx + padX, ly + 12.5 * dpr);
+  }
+  ctx.restore();
+}
+
+function drawArrow(arrow, stroke, label) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = overlay.width;
+  const h = overlay.height;
+  const x1 = arrow.x1 * w;
+  const y1 = arrow.y1 * h;
+  const x2 = arrow.x2 * w;
+  const y2 = arrow.y2 * h;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 3 * dpr) return;
+
+  const angle = Math.atan2(dy, dx);
+  const headLen = Math.min(dist * 0.55, 14 * dpr);
+  const spread = Math.PI / 6.4;
+  const shaftEndX = x2 - headLen * 0.65 * Math.cos(angle);
+  const shaftEndY = y2 - headLen * 0.65 * Math.sin(angle);
+
+  ctx.save();
+  // Dark contrast halo for visibility over bright footage
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.lineWidth = 5 * dpr;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(shaftEndX, shaftEndY);
+  ctx.stroke();
+
+  // Main shaft
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 2.8 * dpr;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(shaftEndX, shaftEndY);
+  ctx.stroke();
+
+  // Filled arrowhead
+  ctx.fillStyle = stroke;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - headLen * Math.cos(angle - spread), y2 - headLen * Math.sin(angle - spread));
+  ctx.lineTo(x2 - headLen * Math.cos(angle + spread), y2 - headLen * Math.sin(angle + spread));
+  ctx.closePath();
+  ctx.fill();
+
+  if (label) {
+    ctx.font = `500 ${11 * dpr}px ui-monospace, Menlo, monospace`;
+    const padX = 6 * dpr;
+    const tw = ctx.measureText(label).width + padX * 2;
+    const th = 18 * dpr;
+    const lx = Math.min(w - tw, Math.max(0, x1 - tw / 2));
+    const ly = Math.max(0, y1 - th - 6 * dpr);
+    ctx.fillStyle = stroke;
+    traceRoundedRect(lx, ly, tw, th, 4 * dpr);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, lx + padX, ly + 12.5 * dpr);
   }
   ctx.restore();
 }
@@ -1414,7 +2003,6 @@ function isFrameInAnn(a, frameIdx) {
     const endFrame = typeof a.end_frame === 'number' ? a.end_frame : Math.round(a.end_time * fps);
     return frameIdx >= startFrame && frameIdx <= endFrame;
   }
-  // Exact integer frame lock for single-frame annotations
   return frameIdx === startFrame;
 }
 
@@ -1427,38 +2015,43 @@ function drawOverlay() {
   const frameIdx = currentFrameIndex();
 
   for (const a of annotations) {
-    if (!a.box) continue;
+    if (a.id === editingId) continue;
+    if (!a.box && !a.arrow) continue;
     if (isFrameInAnn(a, frameIdx)) {
       const isSelected = a.id === activeId;
       const stroke = isSelected ? '#f43f5e' : (a.status === 'resolved' ? '#22c55e' : '#f59e0b');
       const fill = isSelected ? 'rgba(244,63,94,0.14)' : (a.status === 'resolved' ? 'rgba(34,197,94,0.10)' : 'rgba(245,158,11,0.12)');
-      drawBox(a.box, stroke, fill, fmtTime(a.time));
+      if (a.box) drawBox(a.box, stroke, fill, fmtTime(a.time));
+      if (a.arrow) drawArrow(a.arrow, stroke, a.box ? '' : fmtTime(a.time));
     }
   }
-  if (draftBox && (draftBoxFrame === null || frameIdx === draftBoxFrame || spanStart !== null)) {
-    drawBox(draftBox, '#3b82f6', 'rgba(59,130,246,0.14)', '选区');
+  if (draftBox && (editingId !== null || draftBoxFrame === null || frameIdx === draftBoxFrame || spanStart !== null)) {
+    drawBox(draftBox, '#3b82f6', 'rgba(59,130,246,0.14)', t('draftRegion'));
+  }
+  if (draftArrow && (editingId !== null || draftArrowFrame === null || frameIdx === draftArrowFrame || spanStart !== null)) {
+    drawArrow(draftArrow, '#3b82f6', draftBox ? '' : t('draftRegion'));
   }
 }
 
 function updateTimelineVisual() {
   const dur = player.duration || meta.duration || 1;
-  const t = Math.min(dur, Math.max(0, player.currentTime || 0));
-  const ratio = dur > 0 ? t / dur : 0;
+  const tNow = Math.min(dur, Math.max(0, player.currentTime || 0));
+  const ratio = dur > 0 ? tNow / dur : 0;
   const width = timeline.clientWidth || 1;
 
   trackFill.style.transform = `scaleX(${ratio})`;
   playhead.style.transform = `translateX(${ratio * width}px)`;
 
   const frameIdx = currentFrameIndex();
-  const tcText = fmtTime(t);
+  const tcText = fmtTime(tNow);
   timeNow.textContent = tcText;
   timeTotal.textContent = `/ ${fmtTime(dur)}`;
-  frameNow.textContent = `帧 ${frameIdx}`;
+  frameNow.textContent = `${t('framePrefix')} ${frameIdx}`;
 
   timeline.setAttribute('aria-valuemin', '0');
   timeline.setAttribute('aria-valuemax', String(Number(dur.toFixed(3))));
-  timeline.setAttribute('aria-valuenow', String(Number(t.toFixed(3))));
-  timeline.setAttribute('aria-valuetext', `${tcText} 帧 ${frameIdx}`);
+  timeline.setAttribute('aria-valuenow', String(Number(tNow.toFixed(3))));
+  timeline.setAttribute('aria-valuetext', `${tcText} ${t('framePrefix')} ${frameIdx}`);
 
   if (!editingId) {
     if (spanStart !== null && spanEnd !== null) {
@@ -1469,6 +2062,8 @@ function updateTimelineVisual() {
       composerTc.textContent = tcText;
     }
   }
+  syncCompareTime(false);
+  drawWaveform();
   drawOverlay();
 }
 
@@ -1532,7 +2127,7 @@ function updateSendAIButton() {
   const openCount = annotations.filter(a => a.status !== 'resolved').length;
   const hasTextDraft = commentInput.value.trim().length > 0;
   btnSendToAI.disabled = sidecarCorrupt || (openCount === 0 && !hasTextDraft);
-  sendAILabel.textContent = openCount > 0 ? `发送给 AI (${openCount})` : '发送给 AI';
+  sendAILabel.textContent = openCount > 0 ? `${t('sendAI')} (${openCount})` : t('sendAI');
 }
 
 function renderComments() {
@@ -1547,9 +2142,9 @@ function renderComments() {
     err.className = 'empty-state';
     const strong = document.createElement('strong');
     strong.style.color = '#fda4af';
-    strong.textContent = '批注文件 JSON 已损坏（已保护原文件，禁止写入）';
+    strong.textContent = t('corruptBannerTitle');
     const detail = document.createElement('div');
-    detail.textContent = sidecarErrorMsg || '请修复对应 .annotations.json 文件后刷新页面。';
+    detail.textContent = sidecarErrorMsg || t('corruptBannerHint');
     err.append(strong, detail);
     commentsList.appendChild(err);
     renderPinsAndRanges();
@@ -1560,9 +2155,7 @@ function renderComments() {
   if (filtered.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-    empty.innerHTML = annotations.length === 0
-      ? '<strong>暂停在任意一帧开始批注</strong>拖时间轴或按 <span class="kbd">←</span> <span class="kbd">→</span> 逐帧微调，<br>标完多条后点击右上角「发送给 AI」。'
-      : '当前筛选下没有批注';
+    empty.innerHTML = annotations.length === 0 ? t('emptyZero') : t('emptyFiltered');
     commentsList.appendChild(empty);
     renderPinsAndRanges();
     drawOverlay();
@@ -1589,13 +2182,19 @@ function renderComments() {
     if (a.box) {
       const b = document.createElement('span');
       b.className = 'mini-badge box-on';
-      b.textContent = '红框';
+      b.textContent = t('badgeBox');
       badges.appendChild(b);
+    }
+    if (a.arrow) {
+      const ar = document.createElement('span');
+      ar.className = 'mini-badge arrow-on';
+      ar.textContent = t('badgeArrow');
+      badges.appendChild(ar);
     }
     if (a.status === 'resolved') {
       const d = document.createElement('span');
       d.className = 'mini-badge done';
-      d.textContent = '已改';
+      d.textContent = t('badgeDone');
       badges.appendChild(d);
     }
     top.append(tc, badges);
@@ -1616,34 +2215,54 @@ function renderComments() {
     foot.className = 'card-foot';
 
     const toggleBtn = document.createElement('button');
-    toggleBtn.textContent = a.status === 'resolved' ? '重开' : '标为已改';
+    toggleBtn.textContent = a.status === 'resolved' ? t('reopen') : t('markDone');
     toggleBtn.onclick = (e) => {
       e.stopPropagation();
       a.status = a.status === 'resolved' ? 'open' : 'resolved';
-      persist(a.status === 'resolved' ? '已标为完成' : '已重新打开');
+      persist(a.status === 'resolved' ? t('badgeDone') : t('reopen'));
       renderAll();
     };
+    foot.appendChild(toggleBtn);
+
+    if (a.status === 'resolved') {
+      const reopenReplyBtn = document.createElement('button');
+      reopenReplyBtn.textContent = t('reopenReply');
+      reopenReplyBtn.onclick = (e) => {
+        e.stopPropagation();
+        reopenOnSubmit = true;
+        startEdit(a);
+        const prefix = t('followupPrefix');
+        if (!commentInput.value.endsWith(prefix)) {
+          commentInput.value = `${commentInput.value.trim()}\n${prefix}`;
+        }
+        commentInput.focus();
+        commentInput.selectionStart = commentInput.selectionEnd = commentInput.value.length;
+        updateComposerControls();
+      };
+      foot.appendChild(reopenReplyBtn);
+    }
 
     const editBtn = document.createElement('button');
-    editBtn.textContent = '编辑';
+    editBtn.textContent = t('edit');
     editBtn.onclick = (e) => {
       e.stopPropagation();
+      reopenOnSubmit = false;
       startEdit(a);
     };
 
     const delBtn = document.createElement('button');
     delBtn.className = 'btn-danger-ghost';
-    delBtn.textContent = '删除';
+    delBtn.textContent = t('del');
     delBtn.onclick = (e) => {
       e.stopPropagation();
       annotations = annotations.filter(x => x.id !== a.id);
       if (activeId === a.id) activeId = null;
       if (editingId === a.id) cancelEdit();
-      persist('已删除批注');
+      persist(t('del'));
       renderAll();
     };
 
-    foot.append(toggleBtn, editBtn, delBtn);
+    foot.append(editBtn, delBtn);
     card.appendChild(foot);
     commentsList.appendChild(card);
   }
@@ -1662,6 +2281,7 @@ function jumpTo(a) {
   const fps = meta.fps || 30;
   const targetFrame = typeof a.frame === 'number' ? a.frame : Math.round((a.time || 0) * fps);
   player.currentTime = targetFrame / fps;
+  syncCompareTime(true);
   clearStaleDraftBoxOnNavigate();
   renderAll();
 }
@@ -1669,23 +2289,41 @@ function jumpTo(a) {
 function updateComposerControls() {
   btnSubmit.disabled = sidecarCorrupt || commentInput.value.trim().length === 0;
   updateSendAIButton();
+  btnToolBox.classList.toggle('active', drawTool === 'box');
+  btnToolArrow.classList.toggle('active', drawTool === 'arrow');
+  btnToolBox.setAttribute('aria-pressed', String(drawTool === 'box'));
+  btnToolArrow.setAttribute('aria-pressed', String(drawTool === 'arrow'));
+
   if (draftBox) {
     btnBoxChip.style.display = 'inline-flex';
     btnBoxChip.classList.add('active');
+    btnBoxChip.textContent = t('boxChip');
   } else {
     btnBoxChip.style.display = 'none';
     btnBoxChip.classList.remove('active');
   }
 
-  if (spanStart !== null && spanEnd !== null) {
-    btnSpanToggle.textContent = '清除时间段 ×';
-    btnSpanToggle.classList.add('span-on');
-  } else if (spanStart !== null) {
-    btnSpanToggle.textContent = '设为结束点';
-    btnSpanToggle.classList.add('span-on');
+  if (draftArrow) {
+    btnArrowChip.style.display = 'inline-flex';
+    btnArrowChip.classList.add('active');
+    btnArrowChip.textContent = t('arrowChip');
   } else {
-    btnSpanToggle.textContent = '+ 标成时间段';
+    btnArrowChip.style.display = 'none';
+    btnArrowChip.classList.remove('active');
+  }
+
+  if (spanStart !== null && spanEnd !== null) {
+    btnSpanToggle.textContent = t('clearSpan');
+    btnSpanToggle.classList.add('span-on');
+    btnSpanToggle.setAttribute('aria-pressed', 'true');
+  } else if (spanStart !== null) {
+    btnSpanToggle.textContent = t('setEnd');
+    btnSpanToggle.classList.add('span-on');
+    btnSpanToggle.setAttribute('aria-pressed', 'true');
+  } else {
+    btnSpanToggle.textContent = t('addSpan');
     btnSpanToggle.classList.remove('span-on');
+    btnSpanToggle.setAttribute('aria-pressed', 'false');
   }
   renderPinsAndRanges();
   updateTimelineVisual();
@@ -1698,13 +2336,16 @@ function startEdit(a) {
   const fps = meta.fps || 30;
   const targetFrame = typeof a.frame === 'number' ? a.frame : Math.round((a.time || 0) * fps);
   player.currentTime = targetFrame / fps;
+  syncCompareTime(true);
   commentInput.value = a.text;
   draftBox = a.box ? { ...a.box } : null;
   draftBoxFrame = a.box ? targetFrame : null;
+  draftArrow = a.arrow ? { ...a.arrow } : null;
+  draftArrowFrame = a.arrow ? targetFrame : null;
   spanStart = a.end_time ? a.time : null;
   spanEnd = a.end_time || null;
   composerTc.textContent = a.end_time ? `${fmtTime(a.time)} → ${fmtTime(a.end_time)}` : fmtTime(a.time);
-  submitLabel.textContent = '保存修改';
+  submitLabel.textContent = t('saveEdit');
   btnCancelEdit.style.display = 'inline-flex';
   updateComposerControls();
   commentInput.focus();
@@ -1712,14 +2353,21 @@ function startEdit(a) {
 
 function cancelEdit() {
   editingId = null;
+  reopenOnSubmit = false;
   draftBox = null;
   draftBoxFrame = null;
+  draftArrow = null;
+  draftArrowFrame = null;
   spanStart = null;
   spanEnd = null;
   commentInput.value = '';
-  submitLabel.textContent = '加入批注';
+  submitLabel.textContent = t('addNote');
   btnCancelEdit.style.display = 'none';
   updateComposerControls();
+  if (syncDeferred && !document.hidden) {
+    syncDeferred = false;
+    performExternalSyncCheck();
+  }
 }
 
 function persist(toastMessage) {
@@ -1750,7 +2398,7 @@ async function drainPersistQueue() {
       persistToastQueue = null;
 
       liveDot.classList.add('saving');
-      syncLabel.textContent = '保存中…';
+      setSyncStatus('saving');
       try {
         if (mcpMode) {
           if (!targetPath) {
@@ -1768,10 +2416,10 @@ async function drainPersistQueue() {
           }
           if (gen === persistGen && !persistPending && data.document && Array.isArray(data.document.annotations)) {
             annotations = data.document.annotations;
-            lastSyncedUpdatedAt = data.document.updated_at || lastSyncedUpdatedAt;
+            lastSyncedUpdatedAt = computeDocStamp(data.document);
           }
           liveDot.classList.remove('saving');
-          syncLabel.textContent = '已同步对话';
+          setSyncStatus('syncedChat');
           lastOk = true;
           await syncMcpModelContext();
           if (toastToShow) showToast(toastToShow);
@@ -1795,9 +2443,9 @@ async function drainPersistQueue() {
         if (res.status === 422) {
           const errData = await res.json().catch(() => ({}));
           sidecarCorrupt = true;
-          sidecarErrorMsg = errData.error || '批注文件 JSON 已损坏';
+          sidecarErrorMsg = errData.error || t('corruptBannerTitle');
           liveDot.classList.remove('saving');
-          syncLabel.textContent = '文件已损坏';
+          setSyncStatus('corruptFile');
           lastOk = false;
           renderAll();
           break;
@@ -1812,16 +2460,16 @@ async function drainPersistQueue() {
           }
           if (gen === persistGen && !persistPending && data.document && Array.isArray(data.document.annotations)) {
             annotations = data.document.annotations;
-            lastSyncedUpdatedAt = data.document.updated_at || lastSyncedUpdatedAt;
+            lastSyncedUpdatedAt = computeDocStamp(data.document);
           }
           liveDot.classList.remove('saving');
-          syncLabel.textContent = '已保存';
+          setSyncStatus('saved');
           lastOk = true;
           if (toastToShow) showToast(toastToShow);
         } else {
           liveDot.classList.remove('saving');
-          syncLabel.textContent = '保存失败';
-          showToast('保存失败，请重试');
+          setSyncStatus('saveFailed');
+          showToast(t('saveFailedToast'));
           lastOk = false;
         }
       } catch (err) {
@@ -1830,11 +2478,11 @@ async function drainPersistQueue() {
         if (msg.includes('Corrupt annotation sidecar')) {
           sidecarCorrupt = true;
           sidecarErrorMsg = msg;
-          syncLabel.textContent = '文件已损坏';
+          setSyncStatus('corruptFile');
           renderAll();
         } else {
-          syncLabel.textContent = '保存失败';
-          showToast('保存失败，本地改动尚未落盘');
+          setSyncStatus('saveFailed');
+          showToast(t('savePendingToast'));
         }
         lastOk = false;
       }
@@ -1844,6 +2492,10 @@ async function drainPersistQueue() {
     const waiting = persistResolvers;
     persistResolvers = [];
     for (const r of waiting) r(lastOk);
+    if (syncDeferred && !persistPending && !document.hidden) {
+      syncDeferred = false;
+      performExternalSyncCheck();
+    }
   }
 }
 
@@ -1876,6 +2528,7 @@ function submitComment() {
 
   if (editingId) {
     const idx = annotations.findIndex(x => x.id === editingId);
+    const shouldReopen = reopenOnSubmit;
     if (idx >= 0) {
       annotations[idx].time = startTime;
       annotations[idx].frame = startFrame;
@@ -1883,9 +2536,14 @@ function submitComment() {
       annotations[idx].end_frame = endFrame;
       annotations[idx].text = text;
       annotations[idx].box = draftBox ? { ...draftBox } : null;
+      annotations[idx].arrow = draftArrow ? { ...draftArrow } : null;
+      if (shouldReopen) {
+        annotations[idx].status = 'open';
+      }
     }
     cancelEdit();
-    persist('批注已更新').then(renderAll);
+    renderAll();
+    persist(shouldReopen ? t('reopen') : t('saved')).then(renderAll);
   } else {
     const item = {
       id: 'ann-' + Date.now() + '-' + Math.random().toString(16).slice(2, 6),
@@ -1896,6 +2554,7 @@ function submitComment() {
       tag: '',
       text,
       box: draftBox ? { ...draftBox } : null,
+      arrow: draftArrow ? { ...draftArrow } : null,
       status: 'open',
       resolution_note: '',
     };
@@ -1904,10 +2563,13 @@ function submitComment() {
     commentInput.value = '';
     draftBox = null;
     draftBoxFrame = null;
+    draftArrow = null;
+    draftArrowFrame = null;
     spanStart = null;
     spanEnd = null;
     updateComposerControls();
-    persist(sidecarMode ? '已加入批注并同步到对话框' : '已加入批注列表').then((savedOk) => {
+    renderAll();
+    persist(t('saved')).then((savedOk) => {
       if (savedOk) {
         attachSidecarCommentChip(item);
       }
@@ -1920,18 +2582,17 @@ function submitComment() {
 async function sendBatchToAI() {
   if ((!sessionId && !mcpMode) || sidecarCorrupt) return;
 
-  // Commit unsaved draft text, or warn if a box/span exists without comment text
   if (commentInput.value.trim().length > 0) {
     submitComment();
-  } else if (draftBox !== null || spanStart !== null) {
-    showToast('请先为当前红框/时间段输入批注内容，或清除后再发送');
+  } else if (draftBox !== null || draftArrow !== null || spanStart !== null) {
+    showToast(currentLang === 'en' ? 'Add comment text for the drawn region first' : '请先为当前标注区域输入批注内容，或清除后再发送');
     commentInput.focus();
     return;
   }
 
   const savedOk = await flushPersistQueue();
   if (!savedOk) {
-    showToast('批注尚未保存成功，已取消发送');
+    showToast(currentLang === 'en' ? 'Annotations not saved yet' : '批注尚未保存成功，已取消发送');
     return;
   }
 
@@ -1940,26 +2601,28 @@ async function sendBatchToAI() {
   if (openCount === 0) return;
 
   btnSendToAI.disabled = true;
-  sendAILabel.textContent = '发送中…';
+  sendAILabel.textContent = t('sending');
   try {
-    const promptText = `请处理我在视频中提交的 ${openCount} 条批注（可调用 list_annotations 与 extract_annotation_frames 查看对应帧与红框，处理完调用 update_annotation_status 标为 resolved）：\n\n${formatAnnotationsSummary(openItems)}`;
+    const promptText = currentLang === 'en'
+      ? `Please address the video annotations (${openCount} open item(s) — call list_annotations and extract_annotation_frames to inspect exact frames, boxes, and arrows, then mark resolved via update_annotation_status):\n\n${formatAnnotationsSummary(openItems)}`
+      : `请处理我在视频中提交的 ${openCount} 条批注（可调用 list_annotations 与 extract_annotation_frames 查看对应帧、红框与箭头，处理完调用 update_annotation_status 标为 resolved）：\n\n${formatAnnotationsSummary(openItems)}`;
 
     if (sidecarMode && window.sidecar?.agent) {
+      const convId = window.sidecar.conversationId || new URLSearchParams(window.location.search).get('conversationId') || '';
       await apiFetch('/api/session-submit', {
         method: 'POST',
-        body: JSON.stringify({ sid: sessionId }),
+        body: JSON.stringify({ sid: sessionId, conversationId: convId }),
       });
-      const convId = window.sidecar.conversationId || new URLSearchParams(window.location.search).get('conversationId') || '';
       if (convId) {
         await window.sidecar.agent.sendMessage(promptText, convId);
       } else {
-        const created = await window.sidecar.agent.startConversation(promptText, `视频批注 · ${meta.name || 'Video'}`);
+        const created = await window.sidecar.agent.startConversation(promptText, `Video Review · ${meta.name || 'Video'}`);
         const newConvId = created?.conversationId || created?.response?.conversationId;
         if (newConvId && window.sidecar.ui?.toggleConversation) {
           window.sidecar.ui.toggleConversation(newConvId);
         }
       }
-      showToast(`已将 ${openCount} 条批注直接发进对话`);
+      showToast(I18N[currentLang].sentToast(openCount));
       return;
     }
 
@@ -1974,7 +2637,7 @@ async function sendBatchToAI() {
           },
         ],
       });
-      showToast(`已将 ${openCount} 条批注发进对话`);
+      showToast(I18N[currentLang].sentToast(openCount));
       return;
     }
 
@@ -1984,12 +2647,12 @@ async function sendBatchToAI() {
       body: JSON.stringify({}),
     });
     if (res.ok) {
-      showToast(`已将 ${openCount} 条批注发送给 AI`);
+      showToast(I18N[currentLang].sentToast(openCount));
     } else {
-      showToast('发送失败，请重试');
+      showToast(t('sendFailedToast'));
     }
   } catch {
-    showToast('发送失败，请重试');
+    showToast(t('sendFailedToast'));
   } finally {
     updateSendAIButton();
   }
@@ -1997,11 +2660,19 @@ async function sendBatchToAI() {
 
 function clearStaleDraftBoxOnNavigate() {
   if (editingId || spanStart !== null) return;
-  if (draftBox && draftBoxFrame !== null && currentFrameIndex() !== draftBoxFrame) {
+  const cur = currentFrameIndex();
+  let changed = false;
+  if (draftBox && draftBoxFrame !== null && cur !== draftBoxFrame) {
     draftBox = null;
     draftBoxFrame = null;
-    updateComposerControls();
+    changed = true;
   }
+  if (draftArrow && draftArrowFrame !== null && cur !== draftArrowFrame) {
+    draftArrow = null;
+    draftArrowFrame = null;
+    changed = true;
+  }
+  if (changed) updateComposerControls();
 }
 
 function seekToFrame(targetFrame) {
@@ -2098,14 +2769,69 @@ timeline.addEventListener('keydown', (e) => {
   }
 });
 
-// ── Canvas Drag-to-Box (with Pointer Capture & pointercancel) ───────
+// ── Canvas Drag-to-Box / Drag-to-Arrow + Compare Split Slider ──────
+compareDivider.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  compareDragging = true;
+  compareDivider.setPointerCapture(e.pointerId);
+});
+compareDivider.addEventListener('pointermove', (e) => {
+  if (!compareDragging) return;
+  const r = videoFrame.getBoundingClientRect();
+  compareSplit = Math.min(0.98, Math.max(0.02, (e.clientX - r.left) / Math.max(1, r.width)));
+  updateCompareClip();
+});
+function endCompareDrag(e) {
+  if (!compareDragging) return;
+  compareDragging = false;
+  try { compareDivider.releasePointerCapture(e.pointerId); } catch {}
+}
+compareDivider.addEventListener('pointerup', endCompareDrag);
+compareDivider.addEventListener('pointercancel', endCompareDrag);
+compareDivider.addEventListener('keydown', (e) => {
+  const step = e.shiftKey ? 0.1 : 0.02;
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    e.stopPropagation();
+    compareSplit = Math.max(0.02, compareSplit - step);
+    updateCompareClip();
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    e.stopPropagation();
+    compareSplit = Math.min(0.98, compareSplit + step);
+    updateCompareClip();
+  }
+});
+
+btnExitCompare.onclick = (e) => {
+  e.stopPropagation();
+  exitCompareMode();
+};
+
+if (btnCompare) {
+  btnCompare.onclick = () => {
+    if (compareSid) {
+      exitCompareMode();
+      return;
+    }
+    pickerTarget = 'compare';
+    openVideoPicker();
+  };
+}
+
 overlay.addEventListener('pointerdown', (e) => {
   if (sidecarCorrupt) return;
   player.pause();
   overlay.setPointerCapture(e.pointerId);
   const r = overlay.getBoundingClientRect();
   boxDragging = true;
-  draftBoxFrame = currentFrameIndex();
+  const curF = currentFrameIndex();
+  if (drawTool === 'arrow') {
+    draftArrowFrame = curF;
+  } else {
+    draftBoxFrame = curF;
+  }
   boxOrigin = {
     x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
     y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
@@ -2117,12 +2843,16 @@ overlay.addEventListener('pointermove', (e) => {
   const r = overlay.getBoundingClientRect();
   const cx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
   const cy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-  draftBox = {
-    x: Math.min(boxOrigin.x, cx),
-    y: Math.min(boxOrigin.y, cy),
-    w: Math.abs(cx - boxOrigin.x),
-    h: Math.abs(cy - boxOrigin.y),
-  };
+  if (drawTool === 'arrow') {
+    draftArrow = { x1: boxOrigin.x, y1: boxOrigin.y, x2: cx, y2: cy };
+  } else {
+    draftBox = {
+      x: Math.min(boxOrigin.x, cx),
+      y: Math.min(boxOrigin.y, cy),
+      w: Math.abs(cx - boxOrigin.x),
+      h: Math.abs(cy - boxOrigin.y),
+    };
+  }
   drawOverlay();
 });
 
@@ -2130,10 +2860,21 @@ overlay.addEventListener('pointerup', (e) => {
   if (!boxDragging) return;
   boxDragging = false;
   try { overlay.releasePointerCapture(e.pointerId); } catch {}
-  if (!draftBox || (draftBox.w < 0.015 && draftBox.h < 0.015)) {
+  if (drawTool === 'arrow') {
+    if (!draftArrow || Math.hypot(draftArrow.x2 - draftArrow.x1, draftArrow.y2 - draftArrow.y1) < 0.015) {
+      const dx = boxOrigin.x < 0.09 ? 0.08 : -0.08;
+      const dy = boxOrigin.y < 0.07 ? 0.06 : -0.06;
+      draftArrow = {
+        x1: Math.min(1, Math.max(0, boxOrigin.x + dx)),
+        y1: Math.min(1, Math.max(0, boxOrigin.y + dy)),
+        x2: boxOrigin.x,
+        y2: boxOrigin.y,
+      };
+    }
+  } else if (!draftBox || (draftBox.w < 0.015 && draftBox.h < 0.015)) {
     draftBox = {
-      x: Math.max(0, boxOrigin.x - 0.03),
-      y: Math.max(0, boxOrigin.y - 0.05),
+      x: Math.min(0.94, Math.max(0, boxOrigin.x - 0.03)),
+      y: Math.min(0.90, Math.max(0, boxOrigin.y - 0.05)),
       w: 0.06,
       h: 0.10,
     };
@@ -2145,8 +2886,13 @@ overlay.addEventListener('pointerup', (e) => {
 overlay.addEventListener('pointercancel', (e) => {
   if (!boxDragging) return;
   boxDragging = false;
-  draftBox = null;
-  draftBoxFrame = null;
+  if (drawTool === 'arrow') {
+    draftArrow = null;
+    draftArrowFrame = null;
+  } else {
+    draftBox = null;
+    draftBoxFrame = null;
+  }
   try { overlay.releasePointerCapture(e.pointerId); } catch {}
   updateComposerControls();
 });
@@ -2160,19 +2906,28 @@ player.addEventListener('play', () => {
   iconPlay.style.display = 'none';
   iconPause.style.display = 'block';
   activeId = null;
-  if (!editingId && spanStart === null && draftBox) {
+  if (!editingId && spanStart === null && (draftBox || draftArrow)) {
     draftBox = null;
     draftBoxFrame = null;
+    draftArrow = null;
+    draftArrowFrame = null;
     updateComposerControls();
+  }
+  if (compareSid && comparePlayer.style.display !== 'none') {
+    syncCompareTime(true);
+    comparePlayer.playbackRate = player.playbackRate || 1;
+    comparePlayer.play().catch(() => {});
   }
   startRafLoop();
 });
 player.addEventListener('pause', () => {
   iconPlay.style.display = 'block';
   iconPause.style.display = 'none';
+  if (compareSid) comparePlayer.pause();
   updateTimelineVisual();
 });
 player.addEventListener('seeked', () => {
+  syncCompareTime(true);
   clearStaleDraftBoxOnNavigate();
   updateTimelineVisual();
 });
@@ -2187,37 +2942,61 @@ document.getElementById('btnPrevSec').onclick = () => stepSeconds(-1);
 document.getElementById('btnNextSec').onclick = () => stepSeconds(1);
 
 document.querySelectorAll('#speedGroup .speed-btn').forEach(btn => {
+  btn.setAttribute('aria-pressed', String(btn.classList.contains('active')));
   btn.onclick = () => {
-    player.playbackRate = parseFloat(btn.dataset.rate);
-    document.querySelectorAll('#speedGroup .speed-btn').forEach(b => b.classList.remove('active'));
+    const rate = parseFloat(btn.dataset.rate);
+    player.playbackRate = rate;
+    if (compareSid) comparePlayer.playbackRate = rate;
+    document.querySelectorAll('#speedGroup .speed-btn').forEach(b => {
+      b.classList.remove('active');
+      b.setAttribute('aria-pressed', 'false');
+    });
     btn.classList.add('active');
+    btn.setAttribute('aria-pressed', 'true');
   };
 });
 
 document.querySelectorAll('#filterSeg button').forEach(btn => {
+  btn.setAttribute('aria-pressed', String(btn.classList.contains('active')));
   btn.onclick = () => {
     statusFilter = btn.dataset.filter;
-    document.querySelectorAll('#filterSeg button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('#filterSeg button').forEach(b => {
+      b.classList.remove('active');
+      b.setAttribute('aria-pressed', 'false');
+    });
     btn.classList.add('active');
+    btn.setAttribute('aria-pressed', 'true');
     renderComments();
   };
 });
 
+btnToolBox.onclick = () => {
+  drawTool = 'box';
+  updateComposerControls();
+};
+btnToolArrow.onclick = () => {
+  drawTool = 'arrow';
+  updateComposerControls();
+};
+
 btnSpanToggle.onclick = () => {
-  const t = Number((player.currentTime || 0).toFixed(3));
+  const fps = meta.fps || 30;
+  const tNow = Number((player.currentTime || 0).toFixed(3));
   if (spanStart === null) {
-    spanStart = t;
+    spanStart = tNow;
     spanEnd = null;
   } else if (spanEnd === null) {
-    if (Math.abs(t - spanStart) < 0.05) {
+    if (Math.round(tNow * fps) === Math.round(spanStart * fps)) {
       spanStart = null;
       spanEnd = null;
+      clearStaleDraftBoxOnNavigate();
     } else {
-      spanEnd = t;
+      spanEnd = tNow;
     }
   } else {
     spanStart = null;
     spanEnd = null;
+    clearStaleDraftBoxOnNavigate();
   }
   updateComposerControls();
 };
@@ -2227,6 +3006,82 @@ btnBoxChip.onclick = () => {
   draftBoxFrame = null;
   updateComposerControls();
 };
+
+btnArrowChip.onclick = () => {
+  draftArrow = null;
+  draftArrowFrame = null;
+  updateComposerControls();
+};
+
+function applyLanguage() {
+  document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+  if (btnLangToggle) btnLangToggle.textContent = currentLang === 'zh' ? 'EN' : '中';
+  if (syncLabel) syncLabel.textContent = t(syncStatusKey);
+  if (openPickerLabel) openPickerLabel.textContent = t('video');
+  if (btnOpenPicker) btnOpenPicker.title = t('titleOpenPicker');
+  if (compareBtnLabel) compareBtnLabel.textContent = compareSid ? t('comparing') : t('compare');
+  if (btnCompare) btnCompare.title = t('titleCompare');
+  if (btnExitCompare) btnExitCompare.title = t('titleExitCompare');
+  const btnMd = document.getElementById('btnExportMd');
+  const btnSrt = document.getElementById('btnExportSrt');
+  if (btnMd) btnMd.title = t('titleExportMd');
+  if (btnSrt) btnSrt.title = t('titleExportSrt');
+  if (btnSendToAI) btnSendToAI.title = t('titleSendAI');
+  const bPlay = document.getElementById('btnPlay');
+  const bPrevS = document.getElementById('btnPrevSec');
+  const bPrevF = document.getElementById('btnPrevFrame');
+  const bNextF = document.getElementById('btnNextFrame');
+  const bNextS = document.getElementById('btnNextSec');
+  if (bPlay) bPlay.title = t('titlePlay');
+  if (bPrevS) bPrevS.title = t('titlePrevSec');
+  if (bPrevF) bPrevF.title = t('titlePrevFrame');
+  if (bNextF) bNextF.title = t('titleNextFrame');
+  if (bNextS) bNextS.title = t('titleNextSec');
+  btnToolBox.title = t('titleToolBox');
+  btnToolArrow.title = t('titleToolArrow');
+  btnSpanToggle.title = t('titleSpan');
+  btnBoxChip.title = t('titleClearBox');
+  btnArrowChip.title = t('titleClearArrow');
+  if (compareSid) {
+    compareTagA.textContent = t('compareLeft');
+    compareTagB.textContent = `${t('compareRightPrefix')}${compareName}`;
+  }
+  const railTitleEl = document.getElementById('railTitleText');
+  if (railTitleEl) railTitleEl.textContent = t('annotations');
+  const fAll = document.getElementById('filterAllBtn');
+  const fOpen = document.getElementById('filterOpenBtn');
+  const fRes = document.getElementById('filterResolvedBtn');
+  if (fAll) fAll.textContent = t('filterAll');
+  if (fOpen) fOpen.textContent = t('filterOpen');
+  if (fRes) fRes.textContent = t('filterResolved');
+  btnToolBox.textContent = t('toolBox');
+  btnToolArrow.textContent = t('toolArrow');
+  btnCancelEdit.textContent = t('cancel');
+  commentInput.placeholder = t('placeholder');
+  const hintEl = document.getElementById('composerHint');
+  if (hintEl) hintEl.innerHTML = t('hintHtml');
+  submitLabel.textContent = editingId ? t('saveEdit') : t('addNote');
+  if (pickerTitleText) pickerTitleText.textContent = pickerTarget === 'compare' ? t('pickerCompareTitle') : t('pickerMainTitle');
+  if (browseNativeLabel && !finderAbortCtrl) browseNativeLabel.textContent = t('nativePickerBtn');
+  if (btnClosePicker) btnClosePicker.textContent = t('close');
+  if (tabRecentVideos) tabRecentVideos.textContent = t('recentTab');
+  if (tabBrowseFolders) tabBrowseFolders.textContent = t('foldersTab');
+  if (pickerPathInput) pickerPathInput.placeholder = t('pathPlaceholder');
+  if (btnLoadPath) btnLoadPath.textContent = t('openBtn');
+  if (!sessionId && !mcpMode) {
+    videoTitle.textContent = t('selectPrompt');
+  }
+  updateComposerControls();
+  renderComments();
+}
+
+if (btnLangToggle) {
+  btnLangToggle.onclick = () => {
+    currentLang = currentLang === 'zh' ? 'en' : 'zh';
+    try { localStorage.setItem('va_lang', currentLang); } catch {}
+    applyLanguage();
+  };
+}
 
 btnCancelEdit.onclick = cancelEdit;
 btnSubmit.onclick = submitComment;
@@ -2241,8 +3096,22 @@ commentInput.addEventListener('keydown', (e) => {
 
 // Zero-animation instant keyboard actions (per Emil Design Eng)
 window.addEventListener('keydown', (e) => {
-  if (['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
-  if (e.code === 'Space' || e.key.toLowerCase() === 'k') {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (pickerBackdrop && pickerBackdrop.classList.contains('open')) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      pickerTarget = 'main';
+      pickerBackdrop.classList.remove('open');
+    }
+    return;
+  }
+  const activeTag = document.activeElement?.tagName || '';
+  if (['TEXTAREA', 'INPUT', 'SELECT'].includes(activeTag)) return;
+  if (e.code === 'Space') {
+    if (activeTag === 'BUTTON') return;
+    e.preventDefault();
+    player.paused ? player.play() : player.pause();
+  } else if (e.key.toLowerCase() === 'k') {
     e.preventDefault();
     player.paused ? player.play() : player.pause();
   } else if (e.key === 'ArrowLeft' || e.key === ',') {
@@ -2260,19 +3129,58 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+function downloadBlobFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename || 'annotations_export';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 async function triggerExport(fmt) {
   if (sidecarCorrupt) return;
   if (mcpMode && activeVideoPath) {
     try {
       const res = await mcpCallServerTool('export_annotations', { video_path: activeVideoPath, format: fmt });
-      showToast(`已导出：${res.output_path || fmt}`);
+      showToast(`Exported: ${res.output_path || fmt}`);
     } catch {
-      showToast('导出失败');
+      showToast(t('exportFailedToast'));
     }
     return;
   }
-  if (sessionId) {
-    window.location.href = `/api/session/${sessionId}/export/${fmt}`;
+  if (!sessionId) return;
+  try {
+    if (sidecarMode) {
+      const res = await apiFetch('/api/session-export', {
+        method: 'POST',
+        body: JSON.stringify({ sid: sessionId, format: fmt }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error || typeof data.content !== 'string') {
+        showToast(data.error || t('exportFailedToast'));
+        return;
+      }
+      const blob = new Blob([data.content], { type: data.mime || 'text/plain;charset=utf-8' });
+      downloadBlobFile(blob, data.filename || `annotations.${fmt === 'srt' ? 'srt' : 'md'}`);
+      showToast(`Exported: ${data.filename || fmt}`);
+      return;
+    }
+    const res = await fetch(withSidecarToken(`/api/session/${sessionId}/export/${fmt}`));
+    if (!res.ok) {
+      showToast(t('exportFailedToast'));
+      return;
+    }
+    const disp = res.headers.get('Content-Disposition') || '';
+    const match = disp.match(/filename="?([^";]+)"?/i);
+    const fallbackName = `${(meta.name || 'video').replace(/\.[^.]+$/, '')}_annotations.${fmt === 'srt' ? 'srt' : 'md'}`;
+    const blob = await res.blob();
+    downloadBlobFile(blob, match ? match[1] : fallbackName);
+    showToast(`Exported: ${match ? match[1] : fallbackName}`);
+  } catch {
+    showToast(t('exportFailedToast'));
   }
 }
 
@@ -2283,10 +3191,12 @@ window.addEventListener('resize', () => {
   resizeCanvas();
   updateTimelineVisual();
 });
-new ResizeObserver(() => {
+const stageResizeObserver = new ResizeObserver(() => {
   resizeCanvas();
   updateTimelineVisual();
-}).observe(overlay);
+});
+if (viewport) stageResizeObserver.observe(viewport);
+stageResizeObserver.observe(overlay);
 
 async function loadSession(sid) {
   if (loadAbort) loadAbort.abort();
@@ -2297,11 +3207,18 @@ async function loadSession(sid) {
   await flushPersistQueue();
   if (myGen !== loadGen) return;
 
+  if (compareSid) exitCompareMode();
+  player.pause();
   sessionId = sid;
   sidecarCorrupt = false;
   sidecarErrorMsg = '';
   activeId = null;
+  reopenOnSubmit = false;
+  annotations = [];
+  lastSyncedUpdatedAt = null;
+  waveformPeaks = [];
   cancelEdit();
+  renderAll();
 
   let metaRes;
   try {
@@ -2310,12 +3227,12 @@ async function loadSession(sid) {
       : await fetch(`/api/session/${sid}/meta`, { signal: ctrl.signal });
   } catch (err) {
     if (err && err.name === 'AbortError') return;
-    videoTitle.textContent = '无法连接本地工作台服务';
+    videoTitle.textContent = t('connectFailedTitle');
     return;
   }
   if (myGen !== loadGen || sid !== sessionId) return;
   if (!metaRes.ok) {
-    videoTitle.textContent = '请选择本地视频';
+    videoTitle.textContent = t('selectPrompt');
     return;
   }
   meta = await metaRes.json();
@@ -2325,12 +3242,13 @@ async function loadSession(sid) {
   videoTitle.textContent = meta.name;
   document.title = `${meta.name} — Video Annotator`;
   const fpsStr = Number(meta.fps).toFixed(meta.fps % 1 === 0 ? 0 : 2);
-  metaPill.textContent = `${fpsStr} fps · ${meta.width}×${meta.height}`;
-  if (meta.width > 0 && meta.height > 0) {
-    videoFrame.style.aspectRatio = `${meta.width} / ${meta.height}`;
-  }
+  const fpsBadge = meta.fps_estimated ? `~${fpsStr} fps (est)` : `${fpsStr} fps`;
+  metaPill.textContent = `${fpsBadge} · ${meta.width}×${meta.height}`;
+  metaPill.title = meta.fps_estimated ? 'Frame rate estimated at 30 fps (variable or missing stream rate)' : '';
+  fitVideoFrame();
 
-  player.src = `/api/session/${sid}/video?v=${meta.size_bytes || 0}`;
+  player.src = withSidecarToken(`/api/session/${sid}/video?v=${meta.size_bytes || 0}`);
+  loadWaveform(sid);
   try {
     const convParam = currentConvId ? `&conversationId=${encodeURIComponent(currentConvId)}` : '';
     const annRes = sidecarMode
@@ -2340,16 +3258,16 @@ async function loadSession(sid) {
     if (annRes.status === 422) {
       const errBody = await annRes.json().catch(() => ({}));
       sidecarCorrupt = true;
-      sidecarErrorMsg = errBody.error || '批注 JSON 文件格式损坏';
-      syncLabel.textContent = '文件已损坏';
+      sidecarErrorMsg = errBody.error || t('corruptBannerTitle');
+      setSyncStatus('corruptFile');
       annotations = [];
       renderAll();
       return;
     }
     if (!annRes.ok) {
       sidecarCorrupt = true;
-      sidecarErrorMsg = `读取批注失败 (HTTP ${annRes.status})，为防止覆盖已暂停写入。`;
-      syncLabel.textContent = '读取失败';
+      sidecarErrorMsg = `HTTP ${annRes.status}`;
+      setSyncStatus('readFailed');
       annotations = [];
       renderAll();
       return;
@@ -2363,15 +3281,16 @@ async function loadSession(sid) {
       activeCommentAnchors = annDoc.comment_anchors;
     }
     annotations = Array.isArray(annDoc.annotations) ? annDoc.annotations : [];
-    lastSyncedUpdatedAt = annDoc.updated_at || null;
-    syncLabel.textContent = '已保存';
+    lastSyncedUpdatedAt = computeDocStamp(annDoc);
+    setSyncStatus('saved');
     renderAll();
+    connectEventStream(sid);
     startExternalSyncLoop();
   } catch (err) {
     if (err && err.name === 'AbortError') return;
     sidecarCorrupt = true;
-    sidecarErrorMsg = '读取批注时连接中断，已暂停写入以防覆盖原数据。';
-    syncLabel.textContent = '连接中断';
+    sidecarErrorMsg = String(err?.message || err);
+    setSyncStatus('disconnected');
     renderAll();
   }
 }
@@ -2379,24 +3298,35 @@ async function loadSession(sid) {
 async function openVideoByPath(videoPath) {
   const clean = (videoPath || '').trim();
   if (!clean) return;
+  const isCompare = pickerTarget === 'compare';
   try {
     const res = await apiFetch('/api/open', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ video_path: clean, conversationId: currentConvId }),
+      body: JSON.stringify({
+        video_path: clean,
+        conversationId: isCompare ? '' : currentConvId,
+        forCompare: isCompare,
+      }),
     });
     const data = await res.json();
     if (!res.ok || data.error) {
-      showToast(data.error || '无法打开该视频');
+      showToast(data.error || t('openFailedToast'));
       return;
     }
     pickerBackdrop.classList.remove('open');
+    pickerTarget = 'main';
+    if (isCompare) {
+      activateCompareVideo(data.session_id, data.meta?.name || clean, data.meta?.size_bytes || 0);
+      showToast(`B: ${data.meta?.name || clean}`);
+      return;
+    }
     lastKnownConvSession = data.session_id;
     await refreshSessionsDropdown(data.session_id);
     await loadSession(data.session_id);
-    showToast(`已加载：${data.meta?.name || clean}`);
+    showToast(`${data.meta?.name || clean}`);
   } catch {
-    showToast('打开视频失败，请检查路径');
+    showToast(t('openFailedToast'));
   }
 }
 
@@ -2405,37 +3335,72 @@ async function browseNativeFinder() {
   if (finderAbortCtrl) {
     finderAbortCtrl.abort();
     finderAbortCtrl = null;
-    btnBrowseFinder.textContent = '系统访达弹窗';
+    if (browseNativeLabel) browseNativeLabel.textContent = t('nativePickerBtn');
     return;
   }
+  const isCompare = pickerTarget === 'compare';
   const ctrl = new AbortController();
   finderAbortCtrl = ctrl;
-  const origHtml = btnBrowseFinder.innerHTML;
-  btnBrowseFinder.textContent = '点击取消等待访达…';
+  if (browseNativeLabel) browseNativeLabel.textContent = t('nativeWaiting');
   try {
     const res = await apiFetch('/api/pick-file', {
       method: 'POST',
-      body: JSON.stringify({ conversationId: currentConvId }),
+      body: JSON.stringify({
+        conversationId: isCompare ? '' : currentConvId,
+        forCompare: isCompare,
+      }),
       signal: ctrl.signal,
     });
     const data = await res.json();
     if (data.cancelled) return;
     if (!res.ok || data.error) {
-      showToast(data.error || '无法加载所选视频');
+      showToast(data.error || t('openFailedToast'));
       return;
     }
     pickerBackdrop.classList.remove('open');
+    pickerTarget = 'main';
+    if (isCompare) {
+      activateCompareVideo(data.session_id, data.meta?.name || 'B', data.meta?.size_bytes || 0);
+      showToast(`B: ${data.meta?.name || 'B'}`);
+      return;
+    }
     lastKnownConvSession = data.session_id;
     await refreshSessionsDropdown(data.session_id);
     await loadSession(data.session_id);
-    showToast(`已加载：${data.meta?.name || '视频'}`);
+    showToast(`${data.meta?.name || 'Video'}`);
   } catch (err) {
     if (err && err.name === 'AbortError') return;
-    showToast('可直接用下方「浏览本地文件夹」点选视频');
+    showToast(t('openFailedToast'));
   } finally {
     finderAbortCtrl = null;
-    btnBrowseFinder.innerHTML = origHtml;
+    if (browseNativeLabel) browseNativeLabel.textContent = t('nativePickerBtn');
   }
+}
+
+function setPickerMessage(text, isError = false) {
+  pickerList.replaceChildren();
+  const div = document.createElement('div');
+  div.style.cssText = `padding:14px;color:${isError ? '#fda4af' : 'var(--text-3)'};font-size:12px;`;
+  div.textContent = text;
+  pickerList.appendChild(div);
+}
+
+function appendPickerRow(titleText, subText, onClick, titleColor = '') {
+  const btn = document.createElement('button');
+  btn.className = 'picker-item';
+  const nameSpan = document.createElement('span');
+  nameSpan.className = 'picker-item-name';
+  if (titleColor) nameSpan.style.color = titleColor;
+  nameSpan.textContent = titleText;
+  btn.appendChild(nameSpan);
+  if (subText) {
+    const subSpan = document.createElement('span');
+    subSpan.className = 'picker-item-sub';
+    subSpan.textContent = subText;
+    btn.appendChild(subSpan);
+  }
+  btn.onclick = onClick;
+  pickerList.appendChild(btn);
 }
 
 async function loadRecentVideosList() {
@@ -2443,8 +3408,10 @@ async function loadRecentVideosList() {
   tabRecentVideos.className = 'btn-primary';
   tabBrowseFolders.className = 'btn-subtle';
   folderShortcuts.style.display = 'none';
-  pickerSubhead.textContent = '工作区与桌面 / 下载 / 开发目录最近视频（点击直接加载）';
-  pickerList.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:12px;">正在扫描最近视频…</div>';
+  pickerSubhead.textContent = currentLang === 'en'
+    ? 'Recent videos in active workspace & opened sessions'
+    : '当前工作区与已打开目录中的最近视频（点击直接加载）';
+  setPickerMessage('Scanning…');
   try {
     const workspaceUris = await getWorkspaceUrisFast();
     const res = await apiFetch('/api/discover', {
@@ -2454,20 +3421,24 @@ async function loadRecentVideosList() {
     const data = await res.json();
     const videos = Array.isArray(data.videos) ? data.videos : [];
     if (videos.length === 0) {
-      pickerList.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:12px;">未找到最近视频，请切到上方「浏览本地文件夹」选择目录。</div>';
+      setPickerMessage(
+        currentLang === 'en'
+          ? 'No recent videos in workspace. Switch to "Browse Folders" or click "System Dialog".'
+          : '当前工作区未找到视频，请切到「浏览本地文件夹」或点击右上角「系统文件弹窗」。'
+      );
       return;
     }
-    pickerList.innerHTML = '';
+    pickerList.replaceChildren();
     for (const v of videos) {
-      const btn = document.createElement('button');
-      btn.className = 'picker-item';
       const mb = (Number(v.size_bytes || 0) / (1024 * 1024)).toFixed(1);
-      btn.innerHTML = `<span class="picker-item-name">🎬 ${v.name}</span><span class="picker-item-sub">${mb} MB · ${v.parent}</span>`;
-      btn.onclick = () => openVideoByPath(v.path);
-      pickerList.appendChild(btn);
+      appendPickerRow(`🎬 ${v.name}`, `${mb} MB · ${v.parent}`, () => openVideoByPath(v.path));
     }
   } catch {
-    pickerList.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:12px;">扫描失败，请切到「浏览本地文件夹」或粘贴路径。</div>';
+    setPickerMessage(
+      currentLang === 'en'
+        ? 'Scan failed. Use "Browse Folders" or paste a file path.'
+        : '扫描失败，请切到「浏览本地文件夹」或粘贴路径。'
+    );
   }
 }
 
@@ -2476,21 +3447,22 @@ async function loadFolderBrowser(targetDir = '') {
   tabRecentVideos.className = 'btn-subtle';
   tabBrowseFolders.className = 'btn-primary';
   folderShortcuts.style.display = 'flex';
-  pickerList.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:12px;">正在读取目录…</div>';
+  setPickerMessage('Loading…');
   try {
+    const workspaceUris = await getWorkspaceUrisFast();
     const res = await apiFetch('/api/browse-dir', {
       method: 'POST',
-      body: JSON.stringify({ dir: targetDir || currentBrowseDir }),
+      body: JSON.stringify({ dir: targetDir || currentBrowseDir, workspaceUris }),
     });
     const data = await res.json();
     if (!res.ok || data.error) {
-      pickerList.innerHTML = `<div style="padding:14px;color:#fda4af;font-size:12px;">${data.error || '读取目录失败'}</div>`;
+      setPickerMessage(data.error || '读取目录失败', true);
       return;
     }
     currentBrowseDir = data.current_dir || '';
-    pickerSubhead.textContent = `当前目录：${currentBrowseDir}`;
+    pickerSubhead.textContent = currentBrowseDir;
 
-    folderShortcuts.innerHTML = '';
+    folderShortcuts.replaceChildren();
     for (const sc of (data.shortcuts || [])) {
       const b = document.createElement('button');
       b.className = 'btn-subtle';
@@ -2500,46 +3472,38 @@ async function loadFolderBrowser(targetDir = '') {
       folderShortcuts.appendChild(b);
     }
 
-    pickerList.innerHTML = '';
+    pickerList.replaceChildren();
     if (data.parent_dir) {
-      const upBtn = document.createElement('button');
-      upBtn.className = 'picker-item';
-      upBtn.innerHTML = `<span class="picker-item-name">⬆️ .. （返回上级目录）</span><span class="picker-item-sub">${data.parent_dir}</span>`;
-      upBtn.onclick = () => loadFolderBrowser(data.parent_dir);
-      pickerList.appendChild(upBtn);
+      appendPickerRow('⬆️ ..', data.parent_dir, () => loadFolderBrowser(data.parent_dir));
     }
     for (const v of (data.videos || [])) {
-      const btn = document.createElement('button');
-      btn.className = 'picker-item';
       const mb = (Number(v.size_bytes || 0) / (1024 * 1024)).toFixed(1);
-      btn.innerHTML = `<span class="picker-item-name" style="color:#60a5fa;">🎬 ${v.name}</span><span class="picker-item-sub">${mb} MB · 点击直接打开批注</span>`;
-      btn.onclick = () => openVideoByPath(v.path);
-      pickerList.appendChild(btn);
+      appendPickerRow(`🎬 ${v.name}`, `${mb} MB`, () => openVideoByPath(v.path), '#60a5fa');
     }
     for (const d of (data.dirs || [])) {
-      const btn = document.createElement('button');
-      btn.className = 'picker-item';
-      btn.innerHTML = `<span class="picker-item-name">📁 ${d.name}</span>`;
-      btn.onclick = () => loadFolderBrowser(d.path);
-      pickerList.appendChild(btn);
+      appendPickerRow(`📁 ${d.name}`, '', () => loadFolderBrowser(d.path));
     }
     if ((data.videos || []).length === 0 && (data.dirs || []).length === 0) {
-      const empty = document.createElement('div');
-      empty.style.cssText = 'padding:14px;color:var(--text-3);font-size:12px;';
-      empty.textContent = '该目录下没有视频文件或子文件夹';
-      pickerList.appendChild(empty);
+      setPickerMessage(currentLang === 'en' ? 'No videos or subfolders here' : '该目录下没有视频文件或子文件夹');
     }
   } catch {
-    pickerList.innerHTML = '<div style="padding:14px;color:#fda4af;font-size:12px;">读取目录失败，请重试</div>';
+    setPickerMessage(currentLang === 'en' ? 'Failed to read directory' : '读取目录失败，请重试', true);
   }
 }
 
 async function openVideoPicker() {
+  if (pickerTitleText) {
+    pickerTitleText.textContent = pickerTarget === 'compare' ? t('pickerCompareTitle') : t('pickerMainTitle');
+  }
   pickerBackdrop.classList.add('open');
   if (!sidecarMode) {
     if (btnBrowseFinder) btnBrowseFinder.style.display = 'none';
     pickerPathInput.focus();
-    pickerList.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:12px;">在上方粘贴本地视频绝对路径即可打开。</div>';
+    setPickerMessage(
+      currentLang === 'en'
+        ? 'Paste an absolute local video path above to open.'
+        : '在上方粘贴本地视频绝对路径即可打开。'
+    );
     return;
   }
   if (pickerMode === 'folders') {
@@ -2549,13 +3513,22 @@ async function openVideoPicker() {
   }
 }
 
-btnOpenPicker.onclick = openVideoPicker;
+btnOpenPicker.onclick = () => {
+  pickerTarget = 'main';
+  openVideoPicker();
+};
 if (btnBrowseFinder) btnBrowseFinder.onclick = browseNativeFinder;
 if (tabRecentVideos) tabRecentVideos.onclick = () => loadRecentVideosList();
 if (tabBrowseFolders) tabBrowseFolders.onclick = () => loadFolderBrowser(currentBrowseDir);
-btnClosePicker.onclick = () => pickerBackdrop.classList.remove('open');
+btnClosePicker.onclick = () => {
+  pickerTarget = 'main';
+  pickerBackdrop.classList.remove('open');
+};
 pickerBackdrop.addEventListener('click', (e) => {
-  if (e.target === pickerBackdrop) pickerBackdrop.classList.remove('open');
+  if (e.target === pickerBackdrop) {
+    pickerTarget = 'main';
+    pickerBackdrop.classList.remove('open');
+  }
 });
 btnLoadPath.onclick = () => {
   const val = (pickerPathInput.value || '').trim();
@@ -2571,6 +3544,7 @@ pickerPathInput.addEventListener('keydown', (e) => {
     e.preventDefault();
     btnLoadPath.click();
   } else if (e.key === 'Escape') {
+    pickerTarget = 'main';
     pickerBackdrop.classList.remove('open');
   }
 });
@@ -2594,11 +3568,17 @@ async function refreshSessionsDropdown(selectedSid) {
     }
     sessionSelect.onchange = () => {
       const next = sessionSelect.value;
-      if (hasDirtyDraft() && !window.confirm('当前输入框还有未保存的批注草稿，切换视频会丢失草稿，确认切换？')) {
+      if (hasDirtyDraft() && !window.confirm('Discard unsaved draft and switch video? / 当前有未保存草稿，确认切换？')) {
         sessionSelect.value = sessionId;
         return;
       }
-      if (!sidecarMode) {
+      if (sidecarMode && currentConvId) {
+        lastKnownConvSession = next;
+        apiFetch('/api/bind-session', {
+          method: 'POST',
+          body: JSON.stringify({ sid: next, conversationId: currentConvId }),
+        }).catch(() => {});
+      } else if (!sidecarMode) {
         history.replaceState(null, '', `/?session=${encodeURIComponent(next)}`);
       }
       loadSession(next);
@@ -2616,7 +3596,7 @@ async function tryInitMcpApp() {
     await mcpRequest(
       'ui/initialize',
       {
-        appInfo: { name: 'video-annotator', version: '0.3.0' },
+        appInfo: { name: 'video-annotator', version: '0.4.0' },
         appCapabilities: {},
         protocolVersion: '2026-01-26',
       },
@@ -2624,8 +3604,8 @@ async function tryInitMcpApp() {
     );
     mcpNotify('ui/notifications/initialized', {});
     mcpMode = true;
-    syncLabel.textContent = '已连接对话';
-    videoTitle.textContent = '等待加载视频…';
+    setSyncStatus('connectedChat');
+    videoTitle.textContent = t('selectPrompt');
     if (pendingToolPayload) {
       const p = pendingToolPayload;
       pendingToolPayload = null;
@@ -2637,26 +3617,144 @@ async function tryInitMcpApp() {
   }
 }
 
+async function performExternalSyncCheck() {
+  if (sidecarCorrupt) return;
+  if (document.hidden || persistInFlight || persistPending || editingId !== null) {
+    syncDeferred = true;
+    return;
+  }
+  syncDeferred = false;
+  if (sidecarMode && currentConvId && !hasDirtyDraft()) {
+    try {
+      const sres = await apiFetch(`/api/sessions?conversationId=${encodeURIComponent(currentConvId)}`);
+      if (sres.ok) {
+        const sdata = await sres.json();
+        if (
+          sdata.conversation_session_id &&
+          sdata.conversation_session_id !== lastKnownConvSession &&
+          !hasDirtyDraft() &&
+          editingId === null
+        ) {
+          lastKnownConvSession = sdata.conversation_session_id;
+          pickerBackdrop.classList.remove('open');
+          await refreshSessionsDropdown(sdata.conversation_session_id);
+          await loadSession(sdata.conversation_session_id);
+          return;
+        }
+      }
+    } catch {
+      // Ignore transient hiccups
+    }
+  }
+  if (!sessionId && !mcpMode) return;
+  const targetSid = sessionId;
+  try {
+    let doc = null;
+    if (mcpMode && activeVideoPath) {
+      const res = await mcpCallServerTool('list_annotations', { video_path: activeVideoPath });
+      doc = { annotations: res.annotations || [], updated_at: '' };
+    } else if (sidecarMode && targetSid) {
+      const convParam = currentConvId ? `&conversationId=${encodeURIComponent(currentConvId)}` : '';
+      const res = await apiFetch(`/api/session-annotations?sid=${encodeURIComponent(targetSid)}${convParam}`);
+      if (!res.ok || targetSid !== sessionId) return;
+      doc = await res.json();
+      if (doc.comment_sheet_uri) activeCommentSheetUri = doc.comment_sheet_uri;
+      if (doc.comment_anchors && typeof doc.comment_anchors === 'object') activeCommentAnchors = doc.comment_anchors;
+    } else if (targetSid) {
+      const res = await fetch(`/api/session/${targetSid}/annotations`);
+      if (!res.ok || targetSid !== sessionId) return;
+      doc = await res.json();
+    }
+    if (!doc || !Array.isArray(doc.annotations)) return;
+    if (persistInFlight || persistPending || editingId !== null) {
+      syncDeferred = true;
+      return;
+    }
+    const nextStamp = computeDocStamp(doc);
+    if (lastSyncedUpdatedAt !== null && nextStamp !== lastSyncedUpdatedAt) {
+      const prevResolved = annotations.filter(a => a.status === 'resolved').length;
+      annotations = doc.annotations;
+      lastSyncedUpdatedAt = nextStamp;
+      const nowResolved = annotations.filter(a => a.status === 'resolved').length;
+      renderAll();
+      if (mcpMode) {
+        await syncMcpModelContext();
+      }
+      if (nowResolved > prevResolved) {
+        showToast(I18N[currentLang].aiResolvedToast(nowResolved - prevResolved));
+      }
+    } else if (lastSyncedUpdatedAt === null) {
+      lastSyncedUpdatedAt = nextStamp;
+    }
+  } catch {
+    // Ignore transient hiccups
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && syncDeferred) {
+    syncDeferred = false;
+    performExternalSyncCheck();
+  }
+});
+
+function connectEventStream(sid) {
+  if (!sidecarMode || typeof EventSource === 'undefined') return;
+  if (sseSource) {
+    try { sseSource.close(); } catch {}
+    sseSource = null;
+    sseConnected = false;
+  }
+  const sseUrl = withSidecarToken(`/api/events?sid=${encodeURIComponent(sid || '')}`);
+  try {
+    const es = new EventSource(sseUrl);
+    sseSource = es;
+    es.onopen = () => {
+      sseConnected = true;
+      performExternalSyncCheck();
+    };
+    es.addEventListener('sync', () => {
+      performExternalSyncCheck();
+    });
+    es.onerror = () => {
+      sseConnected = false;
+    };
+  } catch {
+    sseConnected = false;
+  }
+}
+
+function startExternalSyncLoop() {
+  if (externalSyncTimer !== null) return;
+  const intervalMs = sidecarMode ? 12000 : 2500;
+  externalSyncTimer = setInterval(() => {
+    // When Sidecar SSE is live, skip timer polling completely (zero idle network/CPU)
+    if (sidecarMode && sseConnected) return;
+    performExternalSyncCheck();
+  }, intervalMs);
+}
+
 async function boot() {
+  applyLanguage();
+  fitVideoFrame();
   if (await tryInitMcpApp()) {
     return;
   }
   if (sidecarMode) {
-    syncLabel.textContent = '已连接右侧栏';
+    setSyncStatus('connectedPane');
   }
   const params = new URLSearchParams(window.location.search);
   const requested = params.get('session');
   const data = await refreshSessionsDropdown(requested);
   const sessions = data.sessions || [];
 
-  // In Sidecar mode: each window/conversation starts fresh with the Video Picker
-  // unless this conversation (or explicit ?session=) already bound a video!
   if (sidecarMode) {
     const convSid = (requested && sessions.some(s => s.session_id === requested))
       ? requested
       : data.conversation_session_id;
     if (!convSid) {
-      videoTitle.textContent = '请选择本地视频';
+      videoTitle.textContent = t('selectPrompt');
+      connectEventStream('');
       startExternalSyncLoop();
       openVideoPicker();
       return;
@@ -2667,7 +3765,7 @@ async function boot() {
   }
 
   if (sessions.length === 0) {
-    videoTitle.textContent = '尚未注册视频会话';
+    videoTitle.textContent = t('selectPrompt');
     return;
   }
   const initial = (requested && sessions.some(s => s.session_id === requested))
@@ -2675,69 +3773,6 @@ async function boot() {
     : (data.latest_session_id || sessions[sessions.length - 1].session_id);
   sessionSelect.value = initial;
   await loadSession(initial);
-}
-
-function startExternalSyncLoop() {
-  if (externalSyncTimer !== null) return;
-  externalSyncTimer = setInterval(async () => {
-    if (document.hidden || persistInFlight || persistPending || sidecarCorrupt || editingId !== null) return;
-    if (sidecarMode && currentConvId && !hasDirtyDraft()) {
-      try {
-        const sres = await apiFetch(`/api/sessions?conversationId=${encodeURIComponent(currentConvId)}`);
-        if (sres.ok) {
-          const sdata = await sres.json();
-          if (sdata.conversation_session_id && sdata.conversation_session_id !== lastKnownConvSession) {
-            lastKnownConvSession = sdata.conversation_session_id;
-            pickerBackdrop.classList.remove('open');
-            await refreshSessionsDropdown(sdata.conversation_session_id);
-            await loadSession(sdata.conversation_session_id);
-            return;
-          }
-        }
-      } catch {
-        // Ignore transient poll hiccups
-      }
-    }
-    if (!sessionId && !mcpMode) return;
-    const targetSid = sessionId;
-    try {
-      let doc = null;
-      if (mcpMode && activeVideoPath) {
-        const res = await mcpCallServerTool('list_annotations', { video_path: activeVideoPath });
-        doc = { annotations: res.annotations || [], updated_at: JSON.stringify(res.annotations || []) };
-      } else if (sidecarMode && targetSid) {
-        const convParam = currentConvId ? `&conversationId=${encodeURIComponent(currentConvId)}` : '';
-        const res = await apiFetch(`/api/session-annotations?sid=${encodeURIComponent(targetSid)}${convParam}`);
-        if (!res.ok || targetSid !== sessionId) return;
-        doc = await res.json();
-        if (doc.comment_sheet_uri) activeCommentSheetUri = doc.comment_sheet_uri;
-        if (doc.comment_anchors && typeof doc.comment_anchors === 'object') activeCommentAnchors = doc.comment_anchors;
-      } else if (targetSid) {
-        const res = await fetch(`/api/session/${targetSid}/annotations`);
-        if (!res.ok || targetSid !== sessionId) return;
-        doc = await res.json();
-      }
-      if (!doc || !Array.isArray(doc.annotations)) return;
-      const nextStamp = doc.updated_at || JSON.stringify(doc.annotations);
-      if (lastSyncedUpdatedAt !== null && nextStamp !== lastSyncedUpdatedAt && !persistInFlight && !persistPending) {
-        const prevResolved = annotations.filter(a => a.status === 'resolved').length;
-        annotations = doc.annotations;
-        lastSyncedUpdatedAt = nextStamp;
-        const nowResolved = annotations.filter(a => a.status === 'resolved').length;
-        renderAll();
-        if (mcpMode) {
-          await syncMcpModelContext();
-        }
-        if (nowResolved > prevResolved) {
-          showToast(`AI 已将 ${nowResolved - prevResolved} 条批注标为已处理`);
-        }
-      } else if (lastSyncedUpdatedAt === null) {
-        lastSyncedUpdatedAt = nextStamp;
-      }
-    } catch {
-      // Ignore transient poll hiccups
-    }
-  }, 1500);
 }
 
 boot();

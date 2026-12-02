@@ -3,12 +3,9 @@
   "args": [
     "main.mjs"
   ],
-  "env": {
-    "PATH": "/opt/homebrew/bin:/usr/local/bin:/opt/miniconda3/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-  },
   "restart_policy": "always",
   "display_name": "Video Annotator",
-  "description": "Frame-accurate local video annotation workbench with live chat comment chips and one-click Send to AI.",
+  "description": "Frame-accurate local video annotation workbench with A/B version split compare, audio waveform, arrow/box drawing, and one-click Send to AI.",
   "has_web_ui": true,
   "ui_config": {
     "display_name": "Video Annotator",

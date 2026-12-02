@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -57,10 +58,10 @@ def watch_next_submit(
     poll_interval: float = 0.25,
     timeout: float = 3600.0,
 ) -> dict[str, Any]:
-    if poll_interval <= 0:
-        raise ValueError("poll_interval must be > 0")
-    if timeout < 0:
-        raise ValueError("timeout must be >= 0")
+    if not math.isfinite(poll_interval) or poll_interval <= 0:
+        raise ValueError("poll_interval must be finite and > 0")
+    if not math.isfinite(timeout) or timeout < 0:
+        raise ValueError("timeout must be finite and >= 0")
 
     ann_path = annotations_path_for(video_path)
     deadline = time.monotonic() + timeout
@@ -80,7 +81,7 @@ def watch_next_submit(
         time.sleep(min(poll_interval, remaining))
         doc = _read_doc(ann_path)
         if doc is None:
-            continue  # transient/corrupt read — keep waiting safely
+            continue
         current_id = _submit_id(doc)
         if current_id and current_id != baseline_id:
             items = _safe_annotations_list(doc)
@@ -107,19 +108,21 @@ def watch_next_submit(
 
 def _positive_float(raw: str) -> float:
     val = float(raw)
-    if val <= 0:
-        raise argparse.ArgumentTypeError("must be > 0")
+    if not math.isfinite(val) or val <= 0:
+        raise argparse.ArgumentTypeError("must be finite and > 0")
     return val
 
 
 def _nonneg_float(raw: str) -> float:
     val = float(raw)
-    if val < 0:
-        raise argparse.ArgumentTypeError("must be >= 0")
+    if not math.isfinite(val) or val < 0:
+        raise argparse.ArgumentTypeError("must be finite and >= 0")
     return val
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Wait for an explicit batch Submit from Video Annotator.")
     parser.add_argument("video_path", help="Path to the video file being annotated.")
     parser.add_argument(

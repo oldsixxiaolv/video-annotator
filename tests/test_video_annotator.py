@@ -71,16 +71,22 @@ class VideoAnnotatorTests(unittest.TestCase):
             ann_file.unlink()
 
     def test_parse_fps(self) -> None:
+        from core.probe import parse_fps_with_flag
+
         self.assertEqual(parse_fps("60/1"), 60.0)
         self.assertAlmostEqual(parse_fps("30000/1001"), 29.97003, places=4)
         self.assertEqual(parse_fps("0/0"), 30.0)
         self.assertEqual(parse_fps(None), 30.0)
+        self.assertEqual(parse_fps_with_flag("0/0"), (30.0, True))
+        self.assertEqual(parse_fps_with_flag("1000/1"), (30.0, True))
+        self.assertEqual(parse_fps_with_flag("60/1"), (60.0, False))
 
     def test_probe_video(self) -> None:
         meta = probe_video(self.sample_video)
         self.assertEqual(meta.width, 320)
         self.assertEqual(meta.height, 180)
         self.assertAlmostEqual(meta.fps, 30.0, places=1)
+        self.assertFalse(meta.fps_estimated)
         self.assertGreaterEqual(meta.duration, 1.9)
         self.assertEqual(meta.name, "sample_clip.mp4")
 
@@ -182,10 +188,14 @@ class VideoAnnotatorTests(unittest.TestCase):
         srt = render_srt(meta, items)
         self.assertIn("00:00:00,500 --> 00:00:01,200\n第一行 第二行测试\n", srt)
 
-        # External path overwrite is rejected by default
+        # External path overwrite AND in-place source video overwrite are rejected
         outside_path = self.tmp_dir.parent / "escape.md"
         with self.assertRaises(ValueError):
             export_annotations(meta, items, "markdown", outside_path)
+        with self.assertRaises(ValueError):
+            export_annotations(meta, items, "burned_mp4", self.sample_video)
+        with self.assertRaises(ValueError):
+            export_annotations(meta, items, "markdown", self.sample_video)
         with self.assertRaises(ValueError):
             extract_annotation_frames(meta, items, output_dir=self.tmp_dir.parent / "escape_dir")
 
@@ -357,9 +367,16 @@ class VideoAnnotatorTests(unittest.TestCase):
             self.assertEqual(init["result"]["protocolVersion"], "2025-11-25")
             self.assertEqual(init["result"]["serverInfo"]["name"], "video-annotator")
 
-            # 5. Content-Length framed request works in the same process
+            # 5. Content-Length framed request with Content-Type first + chunked pipe writes works cleanly
             cl_req = json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}}).encode("utf-8")
-            proc.stdin.write(f"Content-Length: {len(cl_req)}\r\n\r\n".encode("utf-8") + cl_req)
+            framed_hdr = (
+                f"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\nContent-Length: {len(cl_req)}\r\n\r\n"
+            ).encode("utf-8")
+            half = max(1, len(cl_req) // 2)
+            proc.stdin.write(framed_hdr + cl_req[:half])
+            proc.stdin.flush()
+            time.sleep(0.025)
+            proc.stdin.write(cl_req[half:])
             proc.stdin.flush()
             hdr = proc.stdout.readline().decode("utf-8")
             self.assertTrue(hdr.lower().startswith("content-length:"))
@@ -465,6 +482,7 @@ class VideoAnnotatorTests(unittest.TestCase):
                 proc.stderr.close()
             proc.wait(timeout=5)
 
+    @unittest.skipIf(os.name == "nt", "POSIX symlink installer script")
     def test_installer_does_not_touch_global_mcp_or_clobber_real_dir(self) -> None:
         with tempfile.TemporaryDirectory() as fake_home:
             env = dict(os.environ, HOME=fake_home)
@@ -487,8 +505,28 @@ class VideoAnnotatorTests(unittest.TestCase):
             cfg = json.loads(plugin_mcp.read_text(encoding="utf-8"))
             self.assertTrue(Path(cfg["mcpServers"]["video-annotator"]["args"][0]).is_absolute())
 
-            # Replace marker with a real user directory -> installer refuses to clobber it
+            # Verify all v0.4.0 required directories/files are symlinked (including sidecars & hooks.json)
             plugin_dir = plugin_mcp.parent
+            for required_item in (
+                "plugin.json",
+                "logo.svg",
+                "README.md",
+                "hooks.json",
+                "skills",
+                "rules",
+                "sidecars",
+                "scripts",
+                "core",
+                "server",
+                "web",
+                "mcp_server",
+                "assets",
+            ):
+                target = plugin_dir / required_item
+                self.assertTrue(target.is_symlink(), f"Expected symlink for {required_item}")
+                self.assertTrue(target.exists(), f"Broken symlink for {required_item}")
+
+            # Replace marker with a real user directory -> installer refuses to clobber it
             (plugin_dir / ".installed-by-video-annotator").unlink()
             proc2 = subprocess.run(
                 ["bash", str(REPO_ROOT / "scripts" / "install_local.sh")],
@@ -552,14 +590,15 @@ class VideoAnnotatorTests(unittest.TestCase):
         )
         self.assertEqual(proc2.returncode, 2)
 
-        # Negative interval rejected by CLI parser
-        proc3 = subprocess.run(
-            [sys.executable, watcher_py, str(self.sample_video), "--interval", "-1"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertNotEqual(proc3.returncode, 0)
+        # Negative or NaN interval rejected by CLI parser
+        for bad_interval in ("-1", "nan", "inf"):
+            proc3 = subprocess.run(
+                [sys.executable, watcher_py, str(self.sample_video), "--interval", bad_interval],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc3.returncode, 0)
 
     def test_mcp_app_ui_silent_when_zero_open_comments(self) -> None:
         html = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
@@ -695,6 +734,393 @@ class VideoAnnotatorTests(unittest.TestCase):
         h2 = run_hook({"conversationId": "conv-1", "lastUserInput": "这两处一起改"})
         self.assertIn("2 Comments", h2["injectSteps"][0]["systemMessage"]["systemMessage"])
         self.assertIn("第二处修改", h2["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+        # Clicking "发送给 AI" (/api/session-submit with conv_id) must pre-record fingerprint
+        # so the next user message in conv-1 does NOT double-inject via PreInvocation hook!
+        run_b(
+            ["put-annotations"],
+            {
+                "sid": sid,
+                "conversation_id": "conv-1",
+                "annotations": [
+                    {
+                        "id": "ann-test-3",
+                        "time": 0.8,
+                        "frame": 24,
+                        "arrow": {"x1": 0.15, "y1": 0.25, "x2": 0.65, "y2": 0.75},
+                        "text": "箭头指向这里",
+                        "status": "open",
+                    }
+                ],
+            },
+        )
+        sub_with_conv = run_b(["submit", sid, "conv-1"])
+        self.assertTrue(sub_with_conv["ok"])
+        self.assertEqual(
+            run_hook({"conversationId": "conv-1", "lastUserInput": "收到没"}),
+            {},
+            "Expected zero duplicate injection after submit recorded fingerprint for conv-1",
+        )
+
+        # Verify resolve-all -> Reopen lifecycle re-injects reopened annotation cleanly!
+        run_b(
+            ["put-annotations"],
+            {
+                "sid": sid,
+                "conversation_id": "conv-1",
+                "annotations": [
+                    {
+                        "id": "ann-test-3",
+                        "time": 0.8,
+                        "frame": 24,
+                        "arrow": {"x1": 0.15, "y1": 0.25, "x2": 0.65, "y2": 0.75},
+                        "text": "箭头指向这里",
+                        "status": "resolved",
+                    }
+                ],
+            },
+        )
+        # Zero open annotations -> hook returns {} and clears stale fingerprint
+        self.assertEqual(run_hook({"conversationId": "conv-1", "lastUserInput": "检查一下"}), {})
+        # User clicks Reopen (status -> open, identical text/frame/arrow) -> hook MUST re-inject!
+        run_b(
+            ["put-annotations"],
+            {
+                "sid": sid,
+                "conversation_id": "conv-1",
+                "annotations": [
+                    {
+                        "id": "ann-test-3",
+                        "time": 0.8,
+                        "frame": 24,
+                        "arrow": {"x1": 0.15, "y1": 0.25, "x2": 0.65, "y2": 0.75},
+                        "text": "箭头指向这里",
+                        "status": "open",
+                    }
+                ],
+            },
+        )
+        h_reopen = run_hook({"conversationId": "conv-1", "lastUserInput": "还没改对，重看一下"})
+        self.assertIn("injectSteps", h_reopen)
+        self.assertIn("箭头指向这里", h_reopen["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+        # Symlink inside workspace pointing outside must be skipped in browse-dir/discover and rejected in open
+        if os.name != "nt":
+            sym_video = self.tmp_dir / "sneaky_link.mp4"
+            if sym_video.exists() or sym_video.is_symlink():
+                sym_video.unlink()
+            sym_video.symlink_to("/etc/hosts")
+            try:
+                b_sym = run_b(["browse-dir"], {"dir": str(self.tmp_dir), "workspaceUris": [str(self.tmp_dir)]})
+                self.assertFalse(any(v["name"] == "sneaky_link.mp4" for v in b_sym["videos"]))
+                d_sym = run_b(["discover"], {"workspaceUris": [str(self.tmp_dir)]})
+                self.assertFalse(any(v["name"] == "sneaky_link.mp4" for v in d_sym["videos"]))
+                o_sym = run_b(["open"], {"video_path": str(sym_video), "conversation_id": "conv-1"})
+                self.assertIn("error", o_sym)
+            finally:
+                sym_video.unlink()
+        exp_srt = run_b(["render-export", sid, "srt"])
+        self.assertTrue(exp_srt["ok"])
+        self.assertIn("箭头指向这里", exp_srt["content"])
+
+        exp_burned = run_b(["render-export", sid, "burned_mp4"])
+        self.assertTrue(exp_burned["ok"])
+        self.assertTrue(Path(exp_burned["output_path"]).is_file())
+        self.assertTrue(Path(exp_burned["sidecar_srt"]).is_file())
+
+        wf_silent = run_b(["waveform", sid])
+        self.assertFalse(wf_silent["has_audio"])
+
+        # browse-dir must block bare HOME, filesystem root, and hidden dot-directories
+        for forbidden_dir in [str(Path.home()), "/", str(Path.home() / ".ssh")]:
+            denied = run_b(["browse-dir"], {"dir": forbidden_dir, "workspaceUris": [str(self.tmp_dir)]})
+            self.assertIn("error", denied)
+            self.assertIn(denied["status"], (403, 404))
+
+        # browse-dir inside explicit workspaceUri succeeds and stops parent_dir at root boundary
+        allowed_res = run_b(["browse-dir"], {"dir": str(self.tmp_dir), "workspaceUris": [str(self.tmp_dir)]})
+        self.assertNotIn("error", allowed_res)
+        self.assertIsNone(allowed_res["parent_dir"])
+        self.assertTrue(any(v["name"] == self.sample_video.name for v in allowed_res["videos"]))
+
+    def test_random_session_tokens_arrows_waveform_and_v040_ui(self) -> None:
+        import hashlib
+        from core.registry import SharedSessionRegistry
+        from core.store import normalize_arrow
+        from core.waveform import extract_waveform_peaks
+
+        # 1. Session tokens are random 128-bit hex (not predictable sha256) and deduplicate per path
+        reg_a = SharedSessionRegistry(Path(self.tmp_dir) / "reg_a" / "sessions.json")
+        reg_b = SharedSessionRegistry(Path(self.tmp_dir) / "reg_b" / "sessions.json")
+        e1 = reg_a.register_video(self.sample_video)
+        e2 = reg_a.register_video(self.sample_video)
+        e3 = reg_b.register_video(self.sample_video)
+        predictable = hashlib.sha256(f"video-annotator:v1:{self.sample_video.resolve()}".encode("utf-8")).hexdigest()[:32]
+        self.assertEqual(len(e1["session_id"]), 32)
+        self.assertEqual(e1["session_id"], e2["session_id"])
+        self.assertNotEqual(e1["session_id"], e3["session_id"])
+        self.assertNotEqual(e1["session_id"], predictable)
+
+        # 2. Arrow validation + FFmpeg arrow frame extraction + burned MP4
+        self.assertIsNone(normalize_arrow({"x1": 0.5, "y1": 0.5, "x2": 0.5005, "y2": 0.5005}))
+        norm_ar = normalize_arrow({"x1": -0.2, "y1": 0.1, "x2": 1.3, "y2": 0.9})
+        self.assertEqual(norm_ar, {"x1": 0.0, "y1": 0.1, "x2": 1.0, "y2": 0.9})
+
+        meta = probe_video(self.sample_video)
+        store = AnnotationStore(self.sample_video, fps=meta.fps)
+        doc = store.replace_all(
+            [
+                {
+                    "id": "ann-arrow-1",
+                    "time": 0.6,
+                    "text": "把这个图标移到箭头终点",
+                    "box": {"x": 0.1, "y": 0.1, "w": 0.25, "h": 0.25},
+                    "arrow": {"x1": 0.22, "y1": 0.22, "x2": 0.78, "y2": 0.68},
+                }
+            ]
+        )
+        items = doc["annotations"]
+        md = render_markdown(meta, items)
+        self.assertIn("Arrow(0.22,0.22 → 0.78,0.68)", md)
+
+        frames_out = self.tmp_dir / "arrow_frames"
+        extracted = extract_annotation_frames(meta, items, output_dir=frames_out)
+        self.assertEqual(len(extracted), 1)
+        self.assertEqual(extracted[0]["arrow"], {"x1": 0.22, "y1": 0.22, "x2": 0.78, "y2": 0.68})
+        self.assertTrue(Path(extracted[0]["image_path"]).stat().st_size > 100)
+
+        burned = export_annotations(meta, items, "burned_mp4", self.tmp_dir / "arrow_burned.mp4")
+        self.assertTrue(Path(burned["output_path"]).is_file())
+
+        # 3. Audio waveform peak extraction + disk cache on MP4 with synthesized 440Hz tone
+        voiced_mp4 = self.tmp_dir / "voiced_clip.mp4"
+        proc = subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90:rate=24:duration=1.5",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1.5",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+                str(voiced_mp4),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        wf_cache = self.tmp_dir / "wf_cache"
+        wf1 = extract_waveform_peaks(voiced_mp4, num_bars=80, cache_dir=wf_cache)
+        self.assertTrue(wf1["has_audio"])
+        self.assertEqual(len(wf1["peaks"]), 80)
+        self.assertGreater(max(wf1["peaks"]), 0.5)
+        self.assertEqual(len(list(wf_cache.glob("wf_*.json"))), 1)
+        wf2 = extract_waveform_peaks(voiced_mp4, num_bars=80, cache_dir=wf_cache)
+        self.assertEqual(wf1, wf2)
+
+        # 4. UI & Sidecar v0.4.0 static invariants (no hardcoded Unix PATH in sidecar.json, SSE, A/B compare, i18n)
+        sidecar_cfg = json.loads((REPO_ROOT / "sidecars" / "workbench" / "sidecar.json").read_text(encoding="utf-8"))
+        self.assertNotIn("env", sidecar_cfg)
+        main_mjs = (REPO_ROOT / "sidecars" / "workbench" / "main.mjs").read_text(encoding="utf-8")
+        self.assertIn("validateLocalRequest", main_mjs)
+        self.assertIn("readAnnotationsFast", main_mjs)
+        self.assertIn("text/event-stream", main_mjs)
+        self.assertNotIn("__VA_SIDECAR_TOKEN__", main_mjs)
+        html = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("comparePlayer", html)
+        self.assertIn("waveformCanvas", html)
+        self.assertIn("btnToolArrow", html)
+        self.assertIn("reopenReply", html)
+        self.assertIn("EventSource", html)
+        self.assertIn("btnLangToggle", html)
+        # Ensure picker never uses innerHTML to interpolate untrusted file/directory names
+        self.assertNotIn("pickerList.innerHTML", html)
+        self.assertIn("appendPickerRow", html)
+
+        # 5. Timecode & SRT rollover precision (including 3599.9996s -> 01:00:00,000 and >1h formatting)
+        from core.exporter import format_srt_time, format_timecode
+
+        self.assertEqual(format_srt_time(3599.9996), "01:00:00,000")
+        self.assertEqual(format_timecode(3599.9996), "01:00:00.000")
+        self.assertEqual(format_timecode(59.9996), "01:00.000")
+        self.assertEqual(format_timecode(3723.45), "01:02:03.450")
+
+    def test_round2_rotation_eof_frame_odd_dims_filter_file_and_node_launcher(self) -> None:
+        import shutil
+        from core.probe import VideoMetadata
+
+        # 1. Forward/backward tolerant VideoMetadata.from_dict
+        compat = VideoMetadata.from_dict({"path": "/tmp/v.mp4", "name": "v.mp4", "future_unknown_field": True})
+        self.assertEqual(compat.name, "v.mp4")
+        self.assertFalse(compat.fps_estimated)
+
+        # 2. Portrait rotated video (coded 320x180 + display_rotation 90 -> display 180x320) + exact EOF frame extract
+        rot_mov = self.tmp_dir / "portrait_rotated.mov"
+        p_rot = subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-display_rotation",
+                "90",
+                "-i",
+                str(self.sample_video),
+                "-c",
+                "copy",
+                str(rot_mov),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if p_rot.returncode == 0 and rot_mov.is_file():
+            rmeta = probe_video(rot_mov)
+            self.assertEqual((rmeta.width, rmeta.height), (180, 320))
+            eof_frames = extract_annotation_frames(
+                rmeta,
+                [
+                    {
+                        "id": "eof-1",
+                        "time": rmeta.duration + 0.2,
+                        "frame": rmeta.total_frames,
+                        "text": "最后一帧暂停批注",
+                        "box": {"x": 0.6, "y": 0.7, "w": 0.35, "h": 0.25},
+                    }
+                ],
+                output_dir=self.tmp_dir / "eof_frames",
+            )
+            self.assertEqual(len(eof_frames), 1)
+            eof_png = Path(eof_frames[0]["image_path"])
+            self.assertTrue(eof_png.is_file() and eof_png.stat().st_size > 100)
+            png_meta = probe_video(eof_png)
+            self.assertEqual((png_meta.width, png_meta.height), (180, 320))
+
+        # 3. Odd-dimension video (161x91) + large multi-arrow filter script (no ARG_MAX / libx264 odd-dim error)
+        odd_mkv = self.tmp_dir / "odd_dims.mkv"
+        p_odd = subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=navy:size=161x91:rate=24:duration=1,format=rgb24",
+                "-c:v",
+                "ffv1",
+                str(odd_mkv),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(p_odd.returncode, 0, p_odd.stderr)
+        odd_meta = probe_video(odd_mkv)
+        self.assertEqual((odd_meta.width, odd_meta.height), (161, 91))
+        many_arrows = [
+            {
+                "id": f"arr-{i}",
+                "time": 0.1,
+                "frame": 2,
+                "text": f"arrow {i}",
+                "box": {"x": 0.05, "y": 0.05, "w": 0.3, "h": 0.3},
+                "arrow": {"x1": 0.1, "y1": 0.1, "x2": 0.85, "y2": 0.8},
+            }
+            for i in range(12)
+        ]
+        odd_out = export_annotations(odd_meta, many_arrows, "burned_mp4", self.tmp_dir / "odd_burned.mp4")
+        burned_meta = probe_video(odd_out["output_path"])
+        self.assertEqual((burned_meta.width, burned_meta.height), (162, 92))
+
+        # 4. Cross-platform Node launcher (scripts/run_python.mjs) executes hook cleanly with UTF-8
+        if shutil.which("node"):
+            launcher = str(REPO_ROOT / "scripts" / "run_python.mjs")
+            hook_res = subprocess.run(
+                ["node", launcher, "./scripts/pre_invocation_hook.py"],
+                input=json.dumps({"conversationId": ""}),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
+            self.assertEqual(json.loads(hook_res.stdout), {})
+
+    def test_round3_compare_isolation_microsecond_stamp_and_ui_invariants(self) -> None:
+        import shutil
+        from core.registry import SharedSessionRegistry
+
+        # 1. Opening Video B with for_compare=True must NOT clobber Video A's conversation binding or latest_session_id
+        video_b = self.tmp_dir / "sample_v2_compare.mp4"
+        shutil.copyfile(self.sample_video, video_b)
+        data_dir = self.tmp_dir / "r3_plugin_data"
+        bridge = str(REPO_ROOT / "scripts" / "sidecar_bridge.py")
+        env = {**os.environ, "PLUGIN_DATA": str(data_dir)}
+
+        def run_bridge(args: list[str], payload: dict | None = None) -> dict:
+            res = subprocess.run(
+                [sys.executable, bridge, *args],
+                input=json.dumps(payload or {}),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+                check=True,
+            )
+            return json.loads(res.stdout)
+
+        opened_a = run_bridge(
+            ["open"],
+            {"video_path": str(self.sample_video), "conversation_id": "conv-r3", "for_compare": False},
+        )
+        sid_a = opened_a["session_id"]
+        opened_b = run_bridge(
+            ["open"],
+            {"video_path": str(video_b), "conversation_id": "conv-r3", "for_compare": True},
+        )
+        sid_b = opened_b["session_id"]
+        self.assertNotEqual(sid_a, sid_b)
+
+        reg = SharedSessionRegistry(data_dir / "sessions.json")
+        self.assertEqual(reg.get_conversation_session("conv-r3")["session_id"], sid_a)
+        listed = reg.list_sessions(conversation_id="conv-r3")
+        self.assertEqual(listed["conversation_session_id"], sid_a)
+        self.assertEqual(listed["latest_session_id"], sid_a)
+        self.assertIsNotNone(reg.get_session(sid_b))
+
+        # 2. Sub-second updates produce distinct microsecond updated_at timestamps
+        meta = probe_video(self.sample_video)
+        store = AnnotationStore(self.sample_video, fps=meta.fps)
+        doc0 = store.replace_all(
+            [{"id": "r3-fast-1", "time": 0.4, "frame": 12, "text": "rapid resolve check", "status": "open"}]
+        )
+        updated_item = store.update_status("r3-fast-1", status="resolved", resolution_note="fixed in 10ms")
+        self.assertEqual(updated_item["status"], "resolved")
+        doc1 = store.load_document()
+        self.assertIn(".", doc0["updated_at"])
+        self.assertNotEqual(doc0["updated_at"], doc1["updated_at"])
+
+        # 3. Frontend Round 3 state & layout invariants + inline JS syntax check
+        html = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        for token in (
+            "fitVideoFrame",
+            "forCompare",
+            "reopenOnSubmit",
+            "computeDocStamp",
+            "visibilitychange",
+            "downloadBlobFile",
+            "syncDeferred",
+        ):
+            self.assertIn(token, html)
+        self.assertNotIn("window.location.href =", html)
 
 
 if __name__ == "__main__":

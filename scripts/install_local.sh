@@ -1,11 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PLUGIN_DIR="$HOME/.gemini/config/plugins/video-annotator"
-PYTHON_BIN="$(command -v python3)"
+
+PYTHON_BIN=""
+for cand in python3 python; do
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys; assert sys.version_info >= (3, 10)" >/dev/null 2>&1; then
+    PYTHON_BIN="$(command -v "$cand")"
+    break
+  fi
+done
+if [ -z "$PYTHON_BIN" ]; then
+  echo "[error] Python 3.10+ not found in PATH." >&2
+  exit 1
+fi
 
 mkdir -p "$(dirname "$PLUGIN_DIR")"
+
+if [ -d "$PLUGIN_DIR" ] && [ ! -L "$PLUGIN_DIR" ]; then
+  REAL_PLUGIN="$(cd "$PLUGIN_DIR" && pwd -P)"
+  if [ "$REAL_PLUGIN" = "$REPO_DIR" ]; then
+    echo "[ok] Repository is already located directly at $PLUGIN_DIR; nothing to symlink."
+    exit 0
+  fi
+fi
 
 # Refuse to destroy an existing real directory that was not installed by this script.
 if [ -L "$PLUGIN_DIR" ]; then
@@ -23,30 +42,45 @@ fi
 mkdir -p "$PLUGIN_DIR"
 touch "$PLUGIN_DIR/.installed-by-video-annotator"
 
-# Symlink plugin assets from repo; generate a single absolute-path mcp_config.json
-# so Antigravity plugin auto-discovery loads exactly ONE server with zero cwd fragility.
-for item in plugin.json logo.svg README.md skills; do
-  ln -s "$REPO_DIR/$item" "$PLUGIN_DIR/$item"
+# Symlink full plugin runtime (manifest, sidecars, hooks, rules, skills, Python/Node modules, UI).
+for item in \
+  plugin.json \
+  logo.svg \
+  README.md \
+  hooks.json \
+  skills \
+  rules \
+  sidecars \
+  scripts \
+  core \
+  server \
+  web \
+  mcp_server \
+  assets
+do
+  if [ -e "$REPO_DIR/$item" ]; then
+    ln -s "$REPO_DIR/$item" "$PLUGIN_DIR/$item"
+  fi
 done
 
-"$PYTHON_BIN" - "$PLUGIN_DIR/mcp_config.json" "$PYTHON_BIN" "$REPO_DIR/mcp_server/server.py" <<'PY'
+"$PYTHON_BIN" - "$PLUGIN_DIR/mcp_config.json" "$REPO_DIR/scripts/run_python.mjs" "$REPO_DIR/mcp_server/server.py" <<'PY'
 import json, sys
 from pathlib import Path
 
 cfg_path = Path(sys.argv[1])
-python_bin = sys.argv[2]
+launcher_mjs = sys.argv[2]
 server_py = sys.argv[3]
 
 cfg = {
     "mcpServers": {
         "video-annotator": {
-            "command": python_bin,
-            "args": [server_py],
+            "command": "node",
+            "args": [launcher_mjs, server_py],
         }
     }
 }
 cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 
-echo "[ok] Installed Antigravity plugin at $PLUGIN_DIR (single plugin MCP entry, global mcp_config.json untouched)."
-echo "Reload Antigravity to pick up the plugin MCP server."
+echo "[ok] Installed Antigravity plugin at $PLUGIN_DIR (Sidecar + Hook + Rules + Skills + MCP configured)."
+echo "Open Antigravity right-hand Side Panel -> '+' -> Plugins > Video Annotator."

@@ -2,57 +2,306 @@
  * Antigravity Sidecar server for Video Annotator (`sidecar://video-annotator/workbench/`).
  *
  * - Renders directly inside the right-hand Auxiliary Pane (`Plugins > Video Annotator`).
- * - Injects `/preload.js` (`window.sidecar`) so every added annotation attaches a native
- *   comment chip in the chat input box (`window.sidecar.ui.addArtifactComment`) and clicking
- *   "发送给 AI" immediately messages the active conversation (`window.sidecar.agent.sendMessage`).
- * - Streams local videos with zero-copy HTTP 206 Partial Content Range support.
+ * - Zero-subprocess Node native reads for `/api/sessions` & `/api/session-annotations` +
+ *   `fs.watch` Server-Sent Events (`/api/events`) for <50ms live updates with zero idle CPU.
+ * - Full-surface loopback Host/Origin/Fetch-Site + Sidecar UI token + body size enforcement.
+ * - Symlink-safe HTTP 206 Partial Content Range video streaming via `node:stream` `pipeline`.
  */
 import { execFile } from 'node:child_process';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, watch } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, delimiter, dirname, extname, join, resolve } from 'node:path';
+import { pipeline } from 'node:stream';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
 const WEB_INDEX = join(REPO_ROOT, 'web', 'index.html');
 const BRIDGE_SCRIPT = join(REPO_ROOT, 'scripts', 'sidecar_bridge.py');
+const IS_WIN = process.platform === 'win32';
+const MAX_BODY_BYTES = 10 * 1024 * 1024; // 10 MiB cap on incoming JSON payloads
+const MAX_SSE_CLIENTS = 16;
 
-const AUGMENTED_ENV = {
-  ...process.env,
-  PATH: `/opt/homebrew/bin:/usr/local/bin:/opt/miniconda3/bin:${process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin'}`,
-};
+function buildAugmentedEnv() {
+  if (IS_WIN) {
+    return { ...process.env };
+  }
+  const extra = ['/opt/homebrew/bin', '/usr/local/bin', '/opt/miniconda3/bin'];
+  const current = process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin';
+  return {
+    ...process.env,
+    PATH: [...extra, current].join(delimiter),
+  };
+}
+
+const AUGMENTED_ENV = buildAugmentedEnv();
 
 function resolvePythonBin() {
-  for (const cand of ['/opt/miniconda3/bin/python3', '/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3']) {
+  const custom = (process.env.VIDEO_ANNOTATOR_PYTHON || '').trim();
+  if (custom && existsSync(custom)) return custom;
+  if (IS_WIN) {
+    return 'python';
+  }
+  for (const cand of [
+    '/opt/miniconda3/bin/python3',
+    '/opt/homebrew/bin/python3',
+    '/usr/local/bin/python3',
+    '/usr/bin/python3',
+  ]) {
     if (existsSync(cand)) return cand;
   }
   return 'python3';
 }
 
 const PYTHON_BIN = resolvePythonBin();
+const SAFE_CONV_RE = /^[A-Za-z0-9_-]{8,80}$/;
+const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+const activeSseCleanups = new Set();
 
-function resolveSessionsPath() {
-  const envDir = (process.env.VIDEO_ANNOTATOR_DATA_DIR || '').trim();
-  if (envDir) return join(envDir, 'sessions.json');
-  const appData = (process.env.ANTIGRAVITY_APP_DATA_DIR || '').trim() || join(homedir(), '.gemini', 'antigravity');
-  return join(appData, 'plugin_data', 'video-annotator', 'sessions.json');
+function safeRegularFileStat(filePath) {
+  if (!filePath || typeof filePath !== 'string') return null;
+  try {
+    const st = lstatSync(filePath);
+    if (st.isSymbolicLink() || !st.isFile()) return null;
+    return st;
+  } catch {
+    return null;
+  }
 }
 
-function lookupSessionVideoPath(sid) {
+function resolveDataDir() {
+  for (const key of ['VIDEO_ANNOTATOR_DATA_DIR', 'PLUGIN_DATA']) {
+    const val = (process.env[key] || '').trim();
+    if (val) return resolve(val);
+  }
+  const appData =
+    (process.env.ANTIGRAVITY_APP_DATA_DIR || '').trim() || join(homedir(), '.gemini', 'antigravity');
+  return join(resolve(appData), 'plugin_data', 'video-annotator');
+}
+
+function resolveSessionsPath() {
+  return join(resolveDataDir(), 'sessions.json');
+}
+
+function annotationsPathFor(videoPath) {
+  const ext = extname(videoPath);
+  const stem = basename(videoPath, ext);
+  return join(dirname(videoPath), `${stem}.annotations.json`);
+}
+
+function fmtTc(seconds) {
+  const totalMs = Math.round(Math.max(0, Number(seconds) || 0) * 1000);
+  const ms = String(totalMs % 1000).padStart(3, '0');
+  const totalSec = Math.floor(totalMs / 1000);
+  const s = String(totalSec % 60).padStart(2, '0');
+  const totalMin = Math.floor(totalSec / 60);
+  const m = String(totalMin % 60).padStart(2, '0');
+  const h = Math.floor(totalMin / 60);
+  if (h > 0) {
+    return `${String(h).padStart(2, '0')}:${m}:${s}.${ms}`;
+  }
+  return `${m}:${s}.${ms}`;
+}
+
+function buildCommentAnchor(ann) {
+  const annId = String(ann?.id || 'ann');
+  const tStart = fmtTc(ann?.time || 0);
+  const frame = Math.trunc(Number(ann?.frame) || 0);
+  const tc =
+    ann?.end_time != null && ann?.end_frame != null
+      ? `${tStart} -> ${fmtTc(ann.end_time)} (F${frame}-F${Math.trunc(Number(ann.end_frame))})`
+      : `${tStart} (Frame ${frame})`;
+  let suffix = '';
+  if (ann?.box && typeof ann.box === 'object') {
+    const bx = (Number(ann.box.x) || 0).toFixed(2);
+    const by = (Number(ann.box.y) || 0).toFixed(2);
+    const bw = (Number(ann.box.w) || 0).toFixed(2);
+    const bh = (Number(ann.box.h) || 0).toFixed(2);
+    suffix += ` · Box(${bx}, ${by}, ${bw}x${bh})`;
+  }
+  if (ann?.arrow && typeof ann.arrow === 'object') {
+    const x1 = (Number(ann.arrow.x1) || 0).toFixed(2);
+    const y1 = (Number(ann.arrow.y1) || 0).toFixed(2);
+    const x2 = (Number(ann.arrow.x2) || 0).toFixed(2);
+    const y2 = (Number(ann.arrow.y2) || 0).toFixed(2);
+    suffix += ` · Arrow(${x1},${y1}->${x2},${y2})`;
+  }
+  return `[${annId}] ${tc}${suffix}`;
+}
+
+function resolveSheetPath(sid, convId) {
+  const customDir = (process.env.VIDEO_ANNOTATOR_DATA_DIR || process.env.PLUGIN_DATA || '').trim();
+  const appData =
+    (process.env.ANTIGRAVITY_APP_DATA_DIR || '').trim() || join(homedir(), '.gemini', 'antigravity');
+  const conv = String(convId || '').trim();
+  if (customDir) {
+    return join(resolveDataDir(), 'sheets', `${sid}.md`);
+  }
+  if (conv && SAFE_CONV_RE.test(conv) && existsSync(join(appData, 'brain', conv))) {
+    return join(resolve(appData), 'brain', conv, 'video_annotations.md');
+  }
+  return join(resolveDataDir(), 'sheets', `${sid}.md`);
+}
+
+function readRegistryDoc() {
   const regPath = resolveSessionsPath();
-  if (!existsSync(regPath)) return null;
+  if (!safeRegularFileStat(regPath)) {
+    return { latest_session_id: null, conversations: {}, sessions: {} };
+  }
   try {
-    const doc = JSON.parse(readFileSync(regPath, 'utf-8'));
-    const entry = doc?.sessions?.[sid];
-    if (entry && typeof entry.video_path === 'string' && existsSync(entry.video_path)) {
-      return entry.video_path;
+    const raw = JSON.parse(readFileSync(regPath, 'utf-8'));
+    if (raw && typeof raw === 'object' && raw.sessions && typeof raw.sessions === 'object') {
+      return {
+        latest_session_id: raw.latest_session_id || null,
+        conversations: raw.conversations && typeof raw.conversations === 'object' ? raw.conversations : {},
+        updated_at: raw.updated_at || null,
+        sessions: raw.sessions,
+      };
     }
   } catch {
-    // Ignore transient read errors
+    // Ignore transient partial read
   }
-  return null;
+  return { latest_session_id: null, conversations: {}, sessions: {} };
+}
+
+/** Zero-subprocess native Node reader for `/api/sessions`. */
+function readSessionsFast(convId) {
+  const doc = readRegistryDoc();
+  const valid = [];
+  const validIds = new Set();
+  for (const [sid, entry] of Object.entries(doc.sessions)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const vpath = String(entry.video_path || '');
+    if (!safeRegularFileStat(vpath)) continue;
+    validIds.add(sid);
+    const m = entry.meta || {};
+    valid.push({
+      session_id: sid,
+      video_path: vpath,
+      name: m.name || basename(vpath),
+      duration: m.duration ?? 0,
+      fps: m.fps ?? 30,
+      width: m.width ?? 1920,
+      height: m.height ?? 1080,
+      opened_at: entry.opened_at || '',
+    });
+  }
+  valid.sort((a, b) => String(a.opened_at).localeCompare(String(b.opened_at)));
+  let latest = doc.latest_session_id;
+  if (latest && !validIds.has(latest)) {
+    latest = valid.length ? valid[valid.length - 1].session_id : null;
+  }
+  const convKey = String(convId || '').trim();
+  let convSid = convKey ? doc.conversations[convKey] || null : null;
+  if (convSid && !validIds.has(convSid)) {
+    convSid = null;
+  }
+  return {
+    latest_session_id: latest,
+    conversation_session_id: convSid,
+    updated_at: doc.updated_at || null,
+    sessions: valid,
+  };
+}
+
+function lookupSessionEntry(sid) {
+  const doc = readRegistryDoc();
+  const targetSid = sid || doc.latest_session_id;
+  if (!targetSid) return null;
+  const entry = doc.sessions[targetSid];
+  if (!entry || typeof entry.video_path !== 'string' || !safeRegularFileStat(entry.video_path)) {
+    return null;
+  }
+  return { ...entry, session_id: targetSid };
+}
+
+/** Zero-subprocess native Node reader for `/api/session-annotations` with transient-write retry. */
+async function readAnnotationsFast(sid, convId) {
+  const entry = lookupSessionEntry(sid);
+  if (!entry) {
+    return { error: 'Session not found', status: 404 };
+  }
+  const vpath = entry.video_path;
+  const fps = Number(entry.meta?.fps) || 30;
+  const annPath = annotationsPathFor(vpath);
+  const sheetPath = resolveSheetPath(entry.session_id, convId);
+  const sheetUri = pathToFileURL(sheetPath).href;
+
+  const emptyDoc = () => ({
+    schema_version: '1.0',
+    video: { name: basename(vpath), path: vpath, fps },
+    updated_at: null,
+    last_submit: null,
+    annotations: [],
+    comment_sheet_path: sheetPath,
+    comment_sheet_uri: sheetUri,
+    comment_anchors: {},
+  });
+
+  if (!existsSync(annPath)) {
+    return emptyDoc();
+  }
+
+  let raw = null;
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const st = safeRegularFileStat(annPath);
+      if (!st) {
+        if (!existsSync(annPath)) return emptyDoc();
+        return { error: `Refusing non-regular annotation file at ${annPath}`, status: 422 };
+      }
+      raw = JSON.parse(readFileSync(annPath, 'utf-8'));
+      lastErr = null;
+      break;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return emptyDoc();
+      lastErr = err;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 15 * (attempt + 1)));
+      }
+    }
+  }
+
+  if (lastErr) {
+    return { error: `Corrupt annotation sidecar JSON at ${annPath}: ${lastErr.message}`, status: 422 };
+  }
+
+  let items;
+  let updatedAt = null;
+  let lastSubmit = null;
+  if (Array.isArray(raw)) {
+    items = raw;
+  } else if (raw && typeof raw === 'object' && Array.isArray(raw.annotations)) {
+    items = raw.annotations;
+    updatedAt = raw.updated_at || null;
+    lastSubmit = raw.last_submit || null;
+  } else {
+    return { error: `Corrupt annotation sidecar structure at ${annPath}`, status: 422 };
+  }
+
+  const sorted = [...items].filter((x) => x && typeof x === 'object').sort((a, b) => {
+    const dt = (Number(a.time) || 0) - (Number(b.time) || 0);
+    if (dt !== 0) return dt;
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  });
+
+  const anchors = {};
+  for (const ann of sorted) {
+    if (ann.id) anchors[String(ann.id)] = buildCommentAnchor(ann);
+  }
+
+  return {
+    schema_version: '1.0',
+    video: { name: basename(vpath), path: vpath, fps },
+    updated_at: updatedAt,
+    last_submit: lastSubmit,
+    annotations: sorted,
+    comment_sheet_path: sheetPath,
+    comment_sheet_uri: sheetUri,
+    comment_anchors: anchors,
+  };
 }
 
 function mimeForVideo(filePath) {
@@ -74,12 +323,80 @@ function buildContentDisposition(filename) {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
-function runBridge(args, stdinObj = null) {
+function parseHostName(hostHeader) {
+  const raw = String(hostHeader || '').trim().toLowerCase();
+  if (!raw) return '';
+  if (raw.startsWith('[')) {
+    const endIdx = raw.indexOf(']');
+    return endIdx !== -1 ? raw.slice(0, endIdx + 1) : raw;
+  }
+  return raw.split(':')[0];
+}
+
+function isLocalOrigin(originHeader, allowNullOrigin = false) {
+  const orig = String(originHeader || '').trim().toLowerCase();
+  if (!orig) return true;
+  if (orig === 'null') return Boolean(allowNullOrigin);
+  if (orig.startsWith('vscode-webview://') || orig.startsWith('file://') || orig.startsWith('app://')) {
+    return true;
+  }
+  try {
+    const parsed = new URL(orig);
+    return ALLOWED_LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validate loopback Host header (DNS rebinding defense), Origin, Sec-Fetch-Site,
+ * and Sidecar UI capability token across ALL routes.
+ */
+function validateLocalRequest(req, res, url, { allowCapabilityMedia = false } = {}) {
+  const hostName = parseHostName(req.headers.host);
+  if (!ALLOWED_LOOPBACK_HOSTS.has(hostName)) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Invalid Host header' }));
+    return false;
+  }
+
+  if (!isLocalOrigin(req.headers.origin, allowCapabilityMedia)) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Origin not allowed' }));
+    return false;
+  }
+
+  if (allowCapabilityMedia) {
+    return true;
+  }
+
+  const expectedToken = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || '';
+  const providedToken = req.headers['x-sidecar-token'] || url.searchParams.get('token') || '';
+  const hasValidToken = Boolean(expectedToken && providedToken === expectedToken);
+
+  if (!hasValidToken) {
+    const fetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+    if (fetchSite === 'cross-site' || fetchSite === 'same-site') {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Cross-site requests are forbidden' }));
+      return false;
+    }
+    if (expectedToken) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized: missing sidecar token' }));
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function runBridge(args, stdinObj = null, timeoutMs = 30000) {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = execFile(
       PYTHON_BIN,
       [BRIDGE_SCRIPT, ...args],
-      { env: AUGMENTED_ENV, maxBuffer: 16 * 1024 * 1024, timeout: 30000 },
+      { env: AUGMENTED_ENV, maxBuffer: 16 * 1024 * 1024, timeout: timeoutMs },
       (err, stdout, stderr) => {
         if (err && !stdout) {
           rejectPromise(new Error(stderr || err.message));
@@ -93,6 +410,7 @@ function runBridge(args, stdinObj = null) {
       }
     );
     if (stdinObj !== null && child.stdin) {
+      child.stdin.on('error', () => {});
       child.stdin.write(JSON.stringify(stdinObj));
       child.stdin.end();
     }
@@ -101,9 +419,8 @@ function runBridge(args, stdinObj = null) {
 
 function renderSidecarHtml() {
   const raw = readFileSync(WEB_INDEX, 'utf-8');
-  const uiToken = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || '';
-  const bootTokenScript = `<script>window.__VA_SIDECAR_TOKEN__ = ${JSON.stringify(uiToken)};</script>\n<script src="/preload.js"></script>\n<script>`;
-  return raw.replace('<script>', bootTokenScript);
+  // Do NOT bake ANTIGRAVITY_SIDECAR_UI_TOKEN into HTML; preload.js & web/index.html read ?token= from URL
+  return raw.replace('<script>', () => '<script src="/preload.js"></script>\n<script>');
 }
 
 const app = new SidecarApp();
@@ -113,8 +430,17 @@ app.page('/ui.html', () => new Response(renderSidecarHtml(), { contentType: 'tex
 
 app.api('/api/sessions', async (data) => {
   const convId = String(data.conversationId || app.config?.conversationId || '');
-  return await runBridge(['sessions', convId]);
+  return readSessionsFast(convId);
 }, 'GET');
+
+app.api('/api/bind-session', async (data) => {
+  const convId = String(data.conversationId || app.config?.conversationId || '');
+  const res = await runBridge(['bind', String(data.sid || ''), convId]);
+  if (res.error) {
+    return new Response(JSON.stringify(res), { contentType: 'application/json', status: res.status || 400 });
+  }
+  return res;
+}, 'POST');
 
 app.api('/api/discover', async (data) => {
   const workspaceUris = Array.isArray(data.workspaceUris) ? data.workspaceUris : [];
@@ -122,7 +448,8 @@ app.api('/api/discover', async (data) => {
 }, 'POST');
 
 app.api('/api/browse-dir', async (data) => {
-  const res = await runBridge(['browse-dir'], { dir: data.dir || '' });
+  const workspaceUris = Array.isArray(data.workspaceUris) ? data.workspaceUris : [];
+  const res = await runBridge(['browse-dir'], { dir: data.dir || '', workspaceUris });
   if (res.error) {
     return new Response(JSON.stringify(res), { contentType: 'application/json', status: res.status || 400 });
   }
@@ -130,33 +457,18 @@ app.api('/api/browse-dir', async (data) => {
 }, 'POST');
 
 app.api('/api/pick-file', async (data) => {
-  const convId = String(data.conversationId || app.config?.conversationId || '');
-  // Finder dialog can stay open while user browses folders — allow 5 min timeout
-  return await new Promise((resolvePromise, rejectPromise) => {
-    execFile(
-      PYTHON_BIN,
-      [BRIDGE_SCRIPT, 'pick-file', convId],
-      { env: AUGMENTED_ENV, maxBuffer: 8 * 1024 * 1024, timeout: 300000 },
-      (err, stdout, stderr) => {
-        if (err && !stdout) {
-          rejectPromise(new Error(stderr || err.message));
-          return;
-        }
-        try {
-          resolvePromise(JSON.parse(stdout || '{}'));
-        } catch (parseErr) {
-          rejectPromise(new Error(`Bridge parse error: ${parseErr.message}`));
-        }
-      }
-    );
-  });
+  const forCompare = Boolean(data.forCompare);
+  const convId = forCompare ? '' : String(data.conversationId || app.config?.conversationId || '');
+  return await runBridge(['pick-file', convId, forCompare ? 'compare' : 'main'], null, 300000);
 }, 'POST');
 
 app.api('/api/open', async (data) => {
-  const convId = String(data.conversationId || app.config?.conversationId || '');
+  const forCompare = Boolean(data.forCompare);
+  const convId = forCompare ? '' : String(data.conversationId || app.config?.conversationId || '');
   const res = await runBridge(['open'], {
     video_path: data.video_path || '',
     conversation_id: convId,
+    for_compare: forCompare,
   });
   if (res.error) {
     return new Response(JSON.stringify(res), { contentType: 'application/json', status: res.status || 400 });
@@ -172,9 +484,17 @@ app.api('/api/session-meta', async (data) => {
   return res;
 }, 'GET');
 
+app.api('/api/session-waveform', async (data) => {
+  const res = await runBridge(['waveform', String(data.sid || '')], null, 120000);
+  if (res.error) {
+    return new Response(JSON.stringify(res), { contentType: 'application/json', status: res.status || 404 });
+  }
+  return res;
+}, 'GET');
+
 app.api('/api/session-annotations', async (data) => {
   const convId = String(data.conversationId || app.config?.conversationId || '');
-  const res = await runBridge(['get-annotations', String(data.sid || ''), convId]);
+  const res = await readAnnotationsFast(String(data.sid || ''), convId);
   if (res.error) {
     return new Response(JSON.stringify(res), { contentType: 'application/json', status: res.status || 400 });
   }
@@ -200,7 +520,8 @@ app.api('/api/client-log', async (data) => {
 }, 'POST');
 
 app.api('/api/session-submit', async (data) => {
-  const res = await runBridge(['submit', String(data.sid || '')]);
+  const convId = String(data.conversationId || app.config?.conversationId || '');
+  const res = await runBridge(['submit', String(data.sid || ''), convId]);
   if (res.error) {
     return new Response(JSON.stringify(res), { contentType: 'application/json', status: res.status || 400 });
   }
@@ -208,7 +529,9 @@ app.api('/api/session-submit', async (data) => {
 }, 'POST');
 
 app.api('/api/session-export', async (data) => {
-  const res = await runBridge(['render-export', String(data.sid || ''), String(data.format || 'markdown')]);
+  const fmt = String(data.format || 'markdown');
+  const exportTimeout = fmt === 'burned_mp4' || fmt === 'mp4' ? 600000 : 120000;
+  const res = await runBridge(['render-export', String(data.sid || ''), fmt], null, exportTimeout);
   if (res.error) {
     return new Response(JSON.stringify(res), { contentType: 'application/json', status: res.status || 400 });
   }
@@ -217,23 +540,128 @@ app.api('/api/session-export', async (data) => {
 
 const server = await app.run();
 
-// Intercept streaming routes (/api/session/:sid/video & /api/session/:sid/export/:fmt)
-// for true zero-copy HTTP 206 Range playback before delegating to SidecarApp.
 const sdkListeners = server.listeners('request');
 server.removeAllListeners('request');
 
 server.on('request', async (req, res) => {
   try {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
+
+    // Enforce loopback Host header on ALL incoming requests (DNS rebinding defense)
+    const hostName = parseHostName(req.headers.host);
+    if (!ALLOWED_LOOPBACK_HOSTS.has(hostName)) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid Host header' }));
+      return;
+    }
+
+    // 1. Server-Sent Events (/api/events) backed by fs.watch with watcher error handlers & cap
+    if (url.pathname === '/api/events' && req.method === 'GET') {
+      if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) return;
+
+      while (activeSseCleanups.size >= MAX_SSE_CLIENTS) {
+        const oldest = activeSseCleanups.values().next().value;
+        if (oldest) oldest();
+        else break;
+      }
+
+      const sid = String(url.searchParams.get('sid') || '');
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+      res.write(': connected\n\n');
+
+      const watchers = [];
+      let debounceTimer = null;
+      let cleanedUp = false;
+
+      const notify = (reason) => {
+        if (cleanedUp || res.writableEnded) return;
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          debounceTimer = null;
+          if (!cleanedUp && !res.writableEnded) {
+            res.write(`event: sync\ndata: ${JSON.stringify({ reason, ts: Date.now() })}\n\n`);
+          }
+        }, 35);
+      };
+
+      const attachWatcher = (dirPath, filterFn) => {
+        if (!existsSync(dirPath)) return;
+        try {
+          const w = watch(dirPath, (_evt, fname) => {
+            if (!fname || filterFn(String(fname))) notify('fs');
+          });
+          w.on('error', () => {});
+          watchers.push(w);
+        } catch {
+          // Ignore fs.watch platform edge cases
+        }
+      };
+
+      const regDir = dirname(resolveSessionsPath());
+      try {
+        mkdirSync(regDir, { recursive: true });
+      } catch {}
+      attachWatcher(regDir, (fname) => fname === 'sessions.json');
+
+      const entry = sid ? lookupSessionEntry(sid) : null;
+      if (entry && entry.video_path) {
+        const annFile = basename(annotationsPathFor(entry.video_path));
+        attachWatcher(dirname(entry.video_path), (fname) => fname === annFile);
+      }
+
+      const keepAlive = setInterval(() => {
+        if (!cleanedUp && !res.writableEnded) res.write(': ping\n\n');
+      }, 20000);
+
+      const cleanup = () => {
+        if (cleanedUp) return;
+        cleanedUp = true;
+        activeSseCleanups.delete(cleanup);
+        if (debounceTimer) clearTimeout(debounceTimer);
+        clearInterval(keepAlive);
+        for (const w of watchers) {
+          try {
+            w.close();
+          } catch {
+            // Ignore close errors
+          }
+        }
+        if (!res.writableEnded) {
+          try {
+            res.end();
+          } catch {}
+        }
+      };
+
+      activeSseCleanups.add(cleanup);
+      req.on('close', cleanup);
+      res.on('close', cleanup);
+      if (req.destroyed || res.writableEnded) cleanup();
+      return;
+    }
+
+    // 2. Symlink-safe HTTP 206 Range video streaming (/api/session/:sid/video)
     const videoMatch = /^\/api\/session\/([a-f0-9]{16,64})\/video$/.exec(url.pathname);
     if (videoMatch && (req.method === 'GET' || req.method === 'HEAD')) {
-      const videoPath = lookupSessionVideoPath(videoMatch[1]);
-      if (!videoPath) {
+      if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: true })) return;
+
+      const entry = lookupSessionEntry(videoMatch[1]);
+      if (!entry) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Video session not found' }));
         return;
       }
-      const st = statSync(videoPath);
+      const videoPath = entry.video_path;
+      const st = safeRegularFileStat(videoPath);
+      if (!st || st.size <= 0) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Video file unavailable or empty' }));
+        return;
+      }
       const total = st.size;
       const contentType = mimeForVideo(videoPath);
       const rangeHdr = req.headers.range;
@@ -249,7 +677,7 @@ server.on('request', async (req, res) => {
         let end;
         if (m[1] === '') {
           const suffix = parseInt(m[2], 10);
-          if (suffix <= 0) {
+          if (!Number.isFinite(suffix) || suffix <= 0) {
             res.writeHead(416, { 'Content-Range': `bytes */${total}` });
             res.end();
             return;
@@ -260,7 +688,7 @@ server.on('request', async (req, res) => {
           start = parseInt(m[1], 10);
           end = m[2] ? Math.min(total - 1, parseInt(m[2], 10)) : total - 1;
         }
-        if (start >= total || start > end) {
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start >= total || start > end) {
           res.writeHead(416, { 'Content-Range': `bytes */${total}` });
           res.end();
           return;
@@ -278,8 +706,8 @@ server.on('request', async (req, res) => {
           return;
         }
         const stream = createReadStream(videoPath, { start, end });
-        req.on('close', () => stream.destroy());
-        stream.pipe(res);
+        res.on('close', () => stream.destroy());
+        pipeline(stream, res, () => {});
         return;
       }
 
@@ -294,14 +722,17 @@ server.on('request', async (req, res) => {
         return;
       }
       const stream = createReadStream(videoPath);
-      req.on('close', () => stream.destroy());
-      stream.pipe(res);
+      res.on('close', () => stream.destroy());
+      pipeline(stream, res, () => {});
       return;
     }
 
+    // 3. Export download (/api/session/:sid/export/:fmt)
     const exportMatch = /^\/api\/session\/([a-f0-9]{16,64})\/export\/(markdown|srt)$/.exec(url.pathname);
     if (exportMatch && req.method === 'GET') {
-      const out = await runBridge(['render-export', exportMatch[1], exportMatch[2]]);
+      if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) return;
+
+      const out = await runBridge(['render-export', exportMatch[1], exportMatch[2]], null, 120000);
       if (out.error) {
         res.writeHead(out.status || 400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(out));
@@ -315,6 +746,38 @@ server.on('request', async (req, res) => {
       });
       res.end(buf);
       return;
+    }
+
+    // 4. Validate Origin/Fetch-Site/Token & payload size BEFORE delegating to sidecar_sdk!
+    if (url.pathname === '/preload.js' && req.method === 'GET') {
+      if (!isLocalOrigin(req.headers.origin, false)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Origin not allowed' }));
+        return;
+      }
+    } else if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) {
+      return;
+    }
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const contentLen = parseInt(String(req.headers['content-length'] || '0'), 10);
+      if (Number.isFinite(contentLen) && contentLen > MAX_BODY_BYTES) {
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Payload too large' }));
+        req.destroy();
+        return;
+      }
+      let received = 0;
+      req.on('data', (chunk) => {
+        received += chunk.length;
+        if (received > MAX_BODY_BYTES) {
+          if (!res.headersSent) {
+            res.writeHead(413, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Payload too large' }));
+          }
+          req.destroy();
+        }
+      });
     }
   } catch (err) {
     if (!res.headersSent) {
