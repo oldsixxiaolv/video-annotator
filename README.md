@@ -6,13 +6,15 @@ Frame-accurate, human-in-the-loop local video annotation workbench built for **G
 
 Scrub any local video frame by frame directly inside Antigravity's right-hand **Side Panel** (`Plugins > Video Annotator`), inspect the **audio waveform timeline**, drag **red bounding boxes** or **directional arrows** locked to exact integer frames, run **frame-locked A/B split-slider version comparisons**, and send structured feedback straight to your agent in one click (`中 / EN` bilingual UI).
 
-## Key Highlights (`v0.4.0`)
+## Key Highlights (`v0.4.1`)
 
-- **Native Right-Pane Sidecar + Zero-Polling SSE Sync**: Reads sessions and annotations natively in Node (`<1 ms`) with `fs.watch` Server-Sent Events (`<50 ms` live status updates, zero background Python process spawns while idle).
-- **A/B Version Split-Slider Comparison (`对比版本 / Compare`)**: Load a previous or newly rendered cut (`B`) over your active video (`A`) locked frame-for-frame on play, pause, scrub, and `←`/`→` frame-step, with a draggable vertical wipe divider.
-- **Audio Waveform Timeline**: Asynchronous FFmpeg PCM peak bar visualization rendered directly behind timeline pins and time spans for effortless cut/beat spotting.
-- **Boxes + Directional Arrows + Reopen & Reply**: Draw spatial boxes (`▭`), directional arrows (`↗`), or both on the same frame — burned into extracted keyframe PNGs and review MP4s via pure FFmpeg filters. One-click **复开追评 / Reopen & Reply** when an AI edit needs another pass.
-- **Cross-Platform (`macOS` / `Linux` / `Windows`) + Bilingual (`中 / EN`)**: Cross-platform advisory file locking (`fcntl` on POSIX, `msvcrt` on Windows), native file dialogs (`osascript` / PowerShell `OpenFileDialog` / `zenity`/`kdialog`), and auto-detected Chinese/English UI.
+- **Native Right-Pane Sidecar + Zero-Pin Multi-Window Sync**: Reads sessions, metadata, directory discovery, and annotations natively in Node (`<1 ms`) with bounded `4 MiB` HTTP `206` Range chunks and zero-pin `/api/sync-state` checks — never starving Chromium's 6-connection HTTP/1.1 pool even on multi-GB 4K videos across multiple open windows.
+- **Premiere Pro / DaVinci Resolve / Frame.io Shortcuts + `?` Panel**: Full zero-conflict NLE shortcut suite (`Space`/`K`, `J`/`L` `1×→4×` shuttle, `←`/`→` & `,`/`.` frame-step, `Shift+←/→` 5-frame step, `I`/`O`/`X` In/Out range, `B`/`A` box/arrow tools, `M` marker focus, `[`/`]` prev/next note, `C` compare peek, `Esc` cancel, `Shift+R` refresh) with IME protection and a 1-click toggle inside `?`.
+- **Self-Healing Refresh (`↻`)**: Recover from transient disconnects or reload re-rendered videos in place without restarting Antigravity — automatically preserving your current timestamp and unsaved draft.
+- **A/B Version Split-Slider Comparison (`对比 / Compare`)**: Load a previous or newly rendered cut (`B`) over your active video (`A`) locked frame-for-frame on play, pause, scrub, and frame-step, with a draggable vertical wipe divider and `C` quick-peek toggle.
+- **Audio Waveform Timeline**: Streaming low-memory (`<256 KB` RAM) FFmpeg PCM peak bar visualization rendered directly behind timeline pins and time spans for effortless cut/beat spotting.
+- **Boxes + Directional Arrows + Reopen & Reply**: Draw spatial boxes (`▭`), directional arrows (`↗`), or both on the same frame — burned into extracted keyframe PNGs and review MP4s via pure FFmpeg filter scripts. One-click **复开追评 / Reopen & Reply** when an AI edit needs another pass.
+- **Cross-Platform (`macOS` / `Linux` / `Windows`) + Bilingual (`中 / EN`)**: Cross-platform advisory file locking (`fcntl` on POSIX, `msvcrt` on Windows), Node Python 3.10+ UTF-8 launcher (`scripts/run_python.mjs`), native file dialogs (`osascript` / PowerShell `OpenFileDialog` / `zenity`/`kdialog` / Tkinter), and auto-detected Chinese/English UI.
 
 ## Prerequisites
 
@@ -37,7 +39,7 @@ Paste the following prompt directly into any **Antigravity Desktop App** convers
 
 ### Option 2: Download Release ZIP (Pure GUI / Drag & Drop)
 
-1. Download the latest **`video-annotator-v0.4.0.zip`** from [**GitHub Releases**](https://github.com/oldsixxiaolv/video-annotator/releases/latest).
+1. Download the latest **`video-annotator-v0.4.1.zip`** from [**GitHub Releases**](https://github.com/oldsixxiaolv/video-annotator/releases/latest).
 2. Extract the `video-annotator` folder into your global plugins directory:
    - **macOS / Linux**: `~/.gemini/config/plugins/video-annotator/`
    - **Windows**: `%USERPROFILE%\.gemini\config\plugins\video-annotator\`
@@ -63,13 +65,13 @@ agy plugin install ./video-annotator
 
 1. **Open Anywhere**: Click **`+`** in Antigravity's right-hand Side Panel → **`Plugins > Video Annotator`** (`sidecar://video-annotator/workbench/`), then select any local video via the folder browser, recent workspace list, or native OS file dialog.
 2. **Annotate & Compare**:
-   - Play/pause (`Space` / `K`), step exact integer frames (`←` / `→` or `,` / `.`), jump ±1s (`J` / `L`), or scrub the audio waveform timeline.
-   - Drag on any paused frame using **▭ Box** or **↗ Arrow** (or both), and optionally click **+ Range** to mark a multi-frame span.
-   - Click **Compare / 对比版本** anytime to verify AI re-renders side-by-side with a frame-locked split wipe.
+   - Play/pause (`Space` / `K`), shuttle `1×→4×` (`L`) or jump `-1s` (`J`), step 1 frame (`←`/`→` or `,`/`.`) or 5 frames (`Shift+←/→`), set In/Out range (`I`/`O`/`X`), jump between notes (`[`/`]`), or press `?` for the full shortcut cheat sheet.
+   - Drag on any paused frame using **▭ Box (`B`)** or **↗ Arrow (`A`)** (press `Esc` anytime to cancel selection), and press `M` to pause & focus the note composer.
+   - Click **Compare / 对比** (or press `C` to peek-toggle) anytime to verify AI re-renders side-by-side with a frame-locked split wipe, or click **`↻`** (`Shift+R`) to refresh & recover in place.
 3. **Send to Agent (Zero Duplicate Injection)**:
    - **One-Click Wakeup**: Click **Send to AI / 发送给 AI** (`window.sidecar.agent.sendMessage`) to post all open annotations directly into the active chat and record the delivery fingerprint so `PreInvocation` never double-sends; **or**
    - **Type in Chat Box**: Simply type your message in Antigravity's chat box — the `PreInvocation` hook (`hooks.json`) automatically attaches open annotations once per change.
-4. **Inspect & Act**: Antigravity calls `list_annotations` and `extract_annotation_frames` (rendering exact keyframe PNGs with red boxes and arrows), applies the edits, and marks items `resolved` via `update_annotation_status` (pushed back to the UI in `<50 ms` over SSE).
+4. **Inspect & Act**: Antigravity calls `list_annotations` and `extract_annotation_frames` (rendering exact keyframe PNGs with red boxes and arrows), applies the edits, and marks items `resolved` via `update_annotation_status` (automatically synced back to the UI).
 
 ## MCP Tools
 

@@ -21,7 +21,7 @@ from core.store import AnnotationStore
 from server.web import WEB_DIR, WorkbenchManager
 
 SERVER_NAME = "video-annotator"
-SERVER_VERSION = "0.4.0"
+SERVER_VERSION = "0.4.1"
 PROTOCOL_VERSION = "2025-11-25"
 SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
 MAX_MESSAGE_BYTES = 1024 * 1024  # 1 MiB cap on incoming JSON-RPC frames

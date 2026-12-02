@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
@@ -369,8 +370,17 @@ def discover_videos(
                     candidates.append(fallback.resolve())
 
     found: dict[str, tuple[float, int, Path]] = {}
+    deadline = time.monotonic() + 1.5
+    scanned_entries = 0
+    max_entries = 4000
+    stop_scan = False
     for root in candidates:
+        if stop_scan:
+            break
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            if time.monotonic() > deadline or scanned_entries > max_entries:
+                stop_scan = True
+                break
             dirnames[:] = [
                 d for d in dirnames
                 if not d.startswith(".")
@@ -386,6 +396,10 @@ def discover_videos(
                 dirnames[:] = []
                 continue
             for fname in filenames:
+                scanned_entries += 1
+                if scanned_entries > max_entries:
+                    stop_scan = True
+                    break
                 if fname.startswith("."):
                     continue
                 fpath = Path(dirpath) / fname

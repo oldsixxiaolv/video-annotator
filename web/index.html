@@ -40,26 +40,30 @@
     overflow: hidden;
   }
 
-  /* ── Top Bar ─────────────────────────────────────────────────────── */
+  /* ── Top Bar (Responsive, Never Overlaps on Long Filenames) ──────── */
   header {
-    height: 44px;
-    padding: 0 14px;
-    background: rgba(17, 17, 20, 0.85);
+    min-height: 44px;
+    height: auto;
+    padding: 6px 12px;
+    background: rgba(17, 17, 20, 0.92);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--hairline);
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 6px 10px;
     flex-shrink: 0;
     z-index: 10;
   }
   .brand {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 7px;
+    flex: 1 1 200px;
     min-width: 0;
+    overflow: hidden;
   }
   .live-dot {
     width: 7px;
@@ -73,45 +77,75 @@
     background: var(--pin);
     box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
   }
+  .live-dot.offline {
+    background: var(--box);
+    box-shadow: 0 0 8px rgba(244, 63, 94, 0.55);
+  }
   .video-title {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
     letter-spacing: -0.01em;
     color: var(--text);
+    flex: 0 1 220px;
+    min-width: 64px;
+    max-width: clamp(110px, 28vw, 240px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .meta-pill {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--text-3);
-    padding: 2px 7px;
+    padding: 2px 6px;
     border-radius: 5px;
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid var(--hairline);
     white-space: nowrap;
+    flex-shrink: 0;
+  }
+  @media (max-width: 520px) {
+    .meta-pill { display: none; }
   }
   .session-picker {
     background: var(--surface-2);
     color: var(--text);
-    border: 1px solid var(--hairline);
+    border: 1px solid var(--hairline-strong);
     border-radius: 6px;
-    padding: 3px 8px;
+    padding: 4px 8px;
     font-size: 12px;
     cursor: pointer;
+    flex: 0 1 220px;
+    min-width: 84px;
+    max-width: clamp(120px, 32vw, 240px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .header-right {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
+  .header-right button,
+  .brand button {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .sync-label {
-    font-size: 11.5px;
+    font-size: 11px;
     color: var(--text-3);
-    margin-right: 4px;
+    margin-right: 2px;
     white-space: nowrap;
+  }
+  @keyframes va-spin {
+    to { transform: rotate(360deg); }
+  }
+  #btnRefresh.spinning svg {
+    animation: va-spin 650ms linear infinite;
   }
 
   /* ── Buttons (Emil Kowalski press feedback & clean focus) ────────── */
@@ -867,15 +901,15 @@
   /* ── Built-in Video Picker Drawer (for Sidecar aux_pane launch) ──── */
   .picker-backdrop {
     position: fixed;
-    inset: 44px 0 0 0;
-    background: rgba(9, 9, 11, 0.78);
+    inset: 0;
+    background: rgba(9, 9, 11, 0.82);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     z-index: 40;
     display: none;
     align-items: flex-start;
     justify-content: center;
-    padding: 24px 16px;
+    padding: 54px 16px 20px;
   }
   .picker-backdrop.open { display: flex; }
   .picker-panel {
@@ -947,6 +981,33 @@
     color: var(--text-3);
     word-break: break-all;
   }
+  .shortcuts-grid {
+    padding: 12px 14px 16px;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px 14px;
+  }
+  .shortcut-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--hairline);
+    font-size: 12px;
+  }
+  .shortcut-desc {
+    color: var(--text-2);
+  }
+  .shortcut-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
 </style>
 </head>
 <body>
@@ -955,30 +1016,44 @@
     <span class="live-dot" id="liveDot"></span>
     <button class="btn-subtle" id="btnOpenPicker" title="选择或切换本地视频">
       <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-      <span id="openPickerLabel">视频</span>
+      <span id="openPickerLabel">打开</span>
     </button>
-    <button class="btn-subtle" id="btnCompare" title="加载另一版本视频同帧分屏对比">
-      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
-      <span id="compareBtnLabel">对比版本</span>
-    </button>
-    <select id="sessionSelect" class="session-picker" style="display:none" aria-label="切换视频"></select>
+    <select id="sessionSelect" class="session-picker" style="display:none" aria-label="切换已打开视频"></select>
     <span class="video-title" id="videoTitle">Loading...</span>
     <span class="meta-pill" id="metaPill">-- fps</span>
   </div>
   <div class="header-right">
     <span class="sync-label" id="syncLabel">已保存</span>
-    <button class="btn-subtle" id="btnLangToggle" title="Switch Language / 切换中英文" style="font-family:var(--mono);padding:4px 7px;">EN</button>
-    <button class="btn-subtle" id="btnExportMd" title="导出 Markdown 清单">
-      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      MD
+    <button class="btn-subtle" id="btnCompare" title="加载另一版本视频同帧分屏对比">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+      <span id="compareBtnLabel">对比</span>
     </button>
-    <button class="btn-subtle" id="btnExportSrt" title="导出 SRT 字幕轨">SRT</button>
+    <button class="btn-subtle btn-icon" id="btnRefresh" title="刷新恢复工作台（无需重启应用）" aria-label="刷新恢复工作台">
+      <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+    </button>
+    <button class="btn-subtle" id="btnShortcuts" title="快捷键一览 (?)" aria-label="快捷键一览" style="font-family:var(--mono);padding:4px 7px;">?</button>
+    <button class="btn-subtle" id="btnExportMd" title="导出 Markdown 清单" style="padding:4px 7px;">MD</button>
+    <button class="btn-subtle" id="btnExportSrt" title="导出 SRT 字幕轨" style="padding:4px 7px;">SRT</button>
+    <button class="btn-subtle" id="btnLangToggle" title="Switch Language / 切换中英文" style="font-family:var(--mono);padding:4px 7px;">EN</button>
     <button class="btn-primary" id="btnSendToAI" disabled title="将所有待改批注一次性发送给 AI">
       <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
       <span id="sendAILabel">发送给 AI</span>
     </button>
   </div>
 </header>
+
+<div class="picker-backdrop" id="shortcutsBackdrop" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitleText">
+  <div class="picker-panel" style="max-width:540px;">
+    <div class="picker-head">
+      <span id="shortcutsTitleText">快捷键一览（PR / 达芬奇审片键位）</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button class="btn-subtle" id="btnToggleSingleKeys" style="font-size:11.5px;padding:4px 8px;">单键快捷键：开启</button>
+        <button class="btn-subtle" id="btnCloseShortcuts">关闭</button>
+      </div>
+    </div>
+    <div class="shortcuts-grid" id="shortcutsGrid"></div>
+  </div>
+</div>
 
 <div class="picker-backdrop" id="pickerBackdrop" role="dialog" aria-modal="true" aria-labelledby="pickerTitleText">
   <div class="picker-panel">
@@ -1012,8 +1087,8 @@
   <section class="stage">
     <div class="viewport" id="viewport">
       <div class="video-frame" id="videoFrame">
-        <video id="player" preload="auto" playsinline></video>
-        <video id="comparePlayer" preload="auto" playsinline muted></video>
+        <video id="player" preload="metadata" playsinline></video>
+        <video id="comparePlayer" preload="metadata" playsinline muted></video>
         <canvas id="overlay"></canvas>
         <div class="compare-hud" id="compareHud">
           <span class="compare-tag left" id="compareTagA">A · 当前</span>
@@ -1132,6 +1207,13 @@ const compareTagB = document.getElementById('compareTagB');
 const btnCompare = document.getElementById('btnCompare');
 const compareBtnLabel = document.getElementById('compareBtnLabel');
 const btnExitCompare = document.getElementById('btnExitCompare');
+const btnRefresh = document.getElementById('btnRefresh');
+const btnShortcuts = document.getElementById('btnShortcuts');
+const shortcutsBackdrop = document.getElementById('shortcutsBackdrop');
+const shortcutsTitleText = document.getElementById('shortcutsTitleText');
+const btnToggleSingleKeys = document.getElementById('btnToggleSingleKeys');
+const btnCloseShortcuts = document.getElementById('btnCloseShortcuts');
+const shortcutsGrid = document.getElementById('shortcutsGrid');
 const btnLangToggle = document.getElementById('btnLangToggle');
 const waveformCanvas = document.getElementById('waveformCanvas');
 const wfCtx = waveformCanvas.getContext('2d');
@@ -1189,42 +1271,70 @@ const pickerList = document.getElementById('pickerList');
 // ── Lightweight zh / en i18n ────────────────────────────────────────
 const I18N = {
   zh: {
-    video: '视频',
-    compare: '对比版本',
-    comparing: '分屏对比中',
+    video: '打开',
+    compare: '对比',
+    comparing: '对比中',
     saved: '已保存',
     saving: '保存中…',
     syncedChat: '已同步对话',
     connectedChat: '已连接对话',
-    connectedPane: '已连接右侧栏',
+    connectedPane: '已就绪',
     corruptFile: '文件已损坏',
     readFailed: '读取失败',
     saveFailed: '保存失败',
-    disconnected: '连接中断',
+    disconnected: '已离线(点↻恢复)',
     corruptBannerTitle: '批注文件 JSON 已损坏（已保护原文件，禁止写入）',
-    corruptBannerHint: '请修复对应 .annotations.json 文件后刷新页面。',
-    saveFailedToast: '保存失败，请重试',
+    corruptBannerHint: '请修复对应 .annotations.json 文件后点击右上角 ↻ 刷新。',
+    saveFailedToast: '保存失败，请点击右上角 ↻ 重试',
     savePendingToast: '保存失败，本地改动尚未落盘',
     sendFailedToast: '发送失败',
     exportFailedToast: '导出失败',
-    connectFailedTitle: '无法连接本地工作台服务',
+    connectFailedTitle: '连接中断，请点右上角 ↻ 刷新恢复',
     openFailedToast: '无法打开该视频',
-    titleOpenPicker: '选择或切换本地视频',
+    refreshedToast: '工作台已刷新恢复',
+    clearedSelectionToast: '已取消当前标注选区 (Esc)',
+    rangeClearedToast: '已清除时间段 (X)',
+    comparePeekAToast: '已隐藏 B 版（仅看 A 原片，再按 C 恢复分屏）',
+    compareRestoredToast: '已恢复 A/B 分屏对比',
+    noNotesToast: '当前筛选下暂无批注可跳转',
+    shortcutsTitle: '快捷键一览（PR / 达芬奇审片键位）',
+    singleKeysOn: '单键快捷键：已开启',
+    singleKeysOff: '单键快捷键：已关闭',
+    titleShortcuts: '查看或开关快捷键 (?)',
+    inPointToast: (tc) => `已设入点 In: ${tc}`,
+    outPointToast: (tc) => `已设出点 Out: ${tc}`,
+    speedToast: (r) => `播放倍速 ${r}×`,
+    shortcutItems: [
+      ['Space / K', '播放 / 暂停'],
+      ['J / L', '后退 1s / 连按加速 (1×→4×)'],
+      ['← / →  或  , / .', '逐帧后退 / 前进 1 帧'],
+      ['Shift + ← / →', '快退 / 快进 5 帧'],
+      ['I / O / X', '打入点 / 打出点 / 清除时间段'],
+      ['B / A', '切红框工具 / 切箭头工具'],
+      ['M', '暂停并聚焦批注输入框'],
+      ['[ / ]', '上一条 / 下一条批注'],
+      ['C', '开关或闪切 A/B 分屏对比'],
+      ['Esc', '取消框选 / 关闭弹窗 / 退出对比'],
+      ['⌘/Ctrl + ↵', '提交当前批注'],
+      ['Shift + R / ?', '刷新恢复工作台 / 快捷键面板'],
+    ],
+    titleOpenPicker: '打开或切换本地视频',
     titleCompare: '加载另一版本视频同帧分屏对比',
+    titleRefresh: '刷新恢复工作台（无需重启应用，Shift+R）',
     titleExportMd: '导出 Markdown 清单',
     titleExportSrt: '导出 SRT 字幕轨',
     titleSendAI: '将所有待改批注一次性发送给 AI',
-    titleExitCompare: '退出对比',
-    titlePlay: '播放 / 暂停 (Space)',
+    titleExitCompare: '退出对比 (Esc)',
+    titlePlay: '播放 / 暂停 (Space / K)',
     titlePrevSec: '后退 1 秒 (J)',
-    titlePrevFrame: '上一帧 (←)',
-    titleNextFrame: '下一帧 (→)',
+    titlePrevFrame: '上一帧 (← / ,)',
+    titleNextFrame: '下一帧 (→ / .)',
     titleNextSec: '前进 1 秒 (L)',
     titleToolBox: '在画面拖拽画红框',
     titleToolArrow: '在画面拖拽画指向箭头',
     titleSpan: '标一整段视频的起止时间',
-    titleClearBox: '点击清除画面红框',
-    titleClearArrow: '点击清除画面箭头',
+    titleClearBox: '点击清除画面红框 (Esc)',
+    titleClearArrow: '点击清除画面箭头 (Esc)',
     sendAI: '发送给 AI',
     sending: '发送中…',
     annotations: '批注',
@@ -1239,8 +1349,8 @@ const I18N = {
     boxChip: '红框 ×',
     arrowChip: '箭头 ×',
     cancel: '取消',
-    placeholder: '在当前这一帧写下修改意见…（可在画面拖拽画红框或指向箭头）',
-    hintHtml: '<span class="kbd">←</span><span class="kbd">→</span> 逐帧 · <span class="kbd">⌘↵</span> 加入列表',
+    placeholder: '在当前这一帧写下修改意见…（可在画面拖拽画红框或指向箭头，按 Esc 取消框选）',
+    hintHtml: '<span class="kbd">←</span><span class="kbd">→</span> 逐帧 · <span class="kbd">Esc</span> 取消选区 · <span class="kbd">⌘↵</span> 加入',
     addNote: '加入批注',
     saveEdit: '保存修改',
     framePrefix: '帧',
@@ -1272,42 +1382,70 @@ const I18N = {
     sentToast: (n) => `已将 ${n} 条批注发进对话`,
   },
   en: {
-    video: 'Video',
+    video: 'Open',
     compare: 'Compare',
-    comparing: 'Comparing A/B',
+    comparing: 'A/B On',
     saved: 'Saved',
     saving: 'Saving…',
     syncedChat: 'Synced',
     connectedChat: 'Connected',
-    connectedPane: 'Sidecar Ready',
+    connectedPane: 'Ready',
     corruptFile: 'Corrupt JSON',
     readFailed: 'Read Failed',
     saveFailed: 'Save Failed',
-    disconnected: 'Disconnected',
+    disconnected: 'Offline (Click ↻)',
     corruptBannerTitle: 'Annotation JSON is corrupt (writes locked to protect file)',
-    corruptBannerHint: 'Repair the .annotations.json file and reload.',
-    saveFailedToast: 'Save failed — please retry',
+    corruptBannerHint: 'Repair the .annotations.json file and click ↻ Refresh.',
+    saveFailedToast: 'Save failed — click ↻ Refresh to retry',
     savePendingToast: 'Save failed — local edits not yet written',
     sendFailedToast: 'Send failed',
     exportFailedToast: 'Export failed',
-    connectFailedTitle: 'Unable to reach local workbench service',
+    connectFailedTitle: 'Connection lost — click ↻ Refresh to recover',
     openFailedToast: 'Unable to open video',
-    titleOpenPicker: 'Select or switch local video',
+    refreshedToast: 'Workbench refreshed & reconnected',
+    clearedSelectionToast: 'Selection cleared (Esc)',
+    rangeClearedToast: 'Range cleared (X)',
+    comparePeekAToast: 'Peeking Version A (press C again to restore split)',
+    compareRestoredToast: 'Restored A/B split compare',
+    noNotesToast: 'No annotations to jump to in current filter',
+    shortcutsTitle: 'Keyboard Shortcuts (Premiere / Resolve)',
+    singleKeysOn: 'Single-Key Shortcuts: ON',
+    singleKeysOff: 'Single-Key Shortcuts: OFF',
+    titleShortcuts: 'View or toggle keyboard shortcuts (?)',
+    inPointToast: (tc) => `In point set: ${tc}`,
+    outPointToast: (tc) => `Out point set: ${tc}`,
+    speedToast: (r) => `Playback speed ${r}×`,
+    shortcutItems: [
+      ['Space / K', 'Play / Pause'],
+      ['J / L', 'Back 1s / Shuttle faster (1×→4×)'],
+      ['← / →  or  , / .', 'Step backward / forward 1 frame'],
+      ['Shift + ← / →', 'Fast step 5 frames'],
+      ['I / O / X', 'Set In / Set Out / Clear range'],
+      ['B / A', 'Box tool / Arrow tool'],
+      ['M', 'Pause & focus note input'],
+      ['[ / ]', 'Previous / Next annotation'],
+      ['C', 'Open or peek-toggle A/B compare'],
+      ['Esc', 'Clear selection / Close modal / Exit'],
+      ['⌘/Ctrl + ↵', 'Add / save annotation'],
+      ['Shift + R / ?', 'Refresh workbench / Shortcuts help'],
+    ],
+    titleOpenPicker: 'Open or switch local video',
     titleCompare: 'Load another version for frame-synced A/B split compare',
+    titleRefresh: 'Refresh & recover workbench without restarting app (Shift+R)',
     titleExportMd: 'Export Markdown checklist',
     titleExportSrt: 'Export SRT subtitle track',
     titleSendAI: 'Send all open annotations to AI',
-    titleExitCompare: 'Exit A/B compare',
-    titlePlay: 'Play / Pause (Space)',
+    titleExitCompare: 'Exit A/B compare (Esc)',
+    titlePlay: 'Play / Pause (Space / K)',
     titlePrevSec: 'Back 1 second (J)',
-    titlePrevFrame: 'Previous frame (←)',
-    titleNextFrame: 'Next frame (→)',
+    titlePrevFrame: 'Previous frame (← / ,)',
+    titleNextFrame: 'Next frame (→ / .)',
     titleNextSec: 'Forward 1 second (L)',
     titleToolBox: 'Drag on frame to draw a bounding box',
     titleToolArrow: 'Drag on frame to draw a directional arrow',
     titleSpan: 'Mark a start-to-end time range',
-    titleClearBox: 'Clear bounding box',
-    titleClearArrow: 'Clear arrow',
+    titleClearBox: 'Clear bounding box (Esc)',
+    titleClearArrow: 'Clear arrow (Esc)',
     sendAI: 'Send to AI',
     sending: 'Sending…',
     annotations: 'Notes',
@@ -1322,8 +1460,8 @@ const I18N = {
     boxChip: 'Box ×',
     arrowChip: 'Arrow ×',
     cancel: 'Cancel',
-    placeholder: 'Write feedback on this frame… (drag on video to draw a box or arrow)',
-    hintHtml: '<span class="kbd">←</span><span class="kbd">→</span> Frame · <span class="kbd">⌘↵</span> Add',
+    placeholder: 'Write feedback on this frame… (drag to draw box/arrow, press Esc to clear selection)',
+    hintHtml: '<span class="kbd">←</span><span class="kbd">→</span> Frame · <span class="kbd">Esc</span> Clear · <span class="kbd">⌘↵</span> Add',
     addNote: 'Add Note',
     saveEdit: 'Save Edit',
     framePrefix: 'F',
@@ -1372,6 +1510,43 @@ let syncStatusKey = 'saved';
 function setSyncStatus(key) {
   syncStatusKey = key;
   if (syncLabel) syncLabel.textContent = t(key);
+  if (liveDot) {
+    const isOffline = key === 'disconnected' || key === 'readFailed' || key === 'saveFailed' || key === 'corruptFile';
+    liveDot.classList.toggle('offline', isOffline);
+  }
+}
+
+function releaseVideoStream(el) {
+  if (!el) return;
+  try { el.pause(); } catch {}
+  el.removeAttribute('src');
+  try { el.load(); } catch {}
+}
+
+function syncHeaderTitleDisplay() {
+  const hasMultiDropdown = !mcpMode && sessionSelect && sessionSelect.options && sessionSelect.options.length > 1;
+  if (hasMultiDropdown) {
+    sessionSelect.style.display = 'inline-block';
+    videoTitle.style.display = 'none';
+    if (sessionId) {
+      const exists = Array.from(sessionSelect.options).some(o => o.value === sessionId);
+      if (!exists && meta && meta.name) {
+        const opt = document.createElement('option');
+        opt.value = sessionId;
+        opt.textContent = meta.name;
+        sessionSelect.appendChild(opt);
+      }
+      sessionSelect.value = sessionId;
+    }
+    const selOpt = sessionSelect.options[sessionSelect.selectedIndex];
+    sessionSelect.title = (selOpt && selOpt.textContent) || meta?.name || '';
+  } else {
+    if (sessionSelect) sessionSelect.style.display = 'none';
+    if (videoTitle) {
+      videoTitle.style.display = 'inline-block';
+      videoTitle.title = videoTitle.textContent || '';
+    }
+  }
 }
 
 function computeDocStamp(doc) {
@@ -1405,10 +1580,14 @@ if (!sidecarMode && btnCompare) {
   btnCompare.style.display = 'none';
 }
 let lastKnownConvSession = null;
+let lastKnownSessionCount = 0;
+let lastAnnStatKey = '';
+let syncCheckInFlight = false;
 let pickerMode = 'recent';
 let pickerTarget = 'main'; // 'main' | 'compare'
 let currentBrowseDir = '';
 let finderAbortCtrl = null;
+let pickerAbortCtrl = null;
 
 function sidecarDiag(event, detail = {}) {
   if (!sidecarMode) return;
@@ -1435,7 +1614,8 @@ if (sidecarMode) {
 }
 
 function apiFetch(url, options = {}) {
-  const headers = new Headers(options.headers || {});
+  const { timeoutMs = 8000, ...rest } = options;
+  const headers = new Headers(rest.headers || {});
   if (!headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -1443,8 +1623,13 @@ function apiFetch(url, options = {}) {
   if (fallbackToken && !headers.has('X-Sidecar-Token')) {
     headers.set('X-Sidecar-Token', fallbackToken);
   }
-  if (sidecarMode) return window.sidecar.fetch(url, { ...options, headers });
-  return fetch(url, { ...options, headers });
+  const invoke = (opts) => (sidecarMode ? window.sidecar.fetch(url, opts) : fetch(url, opts));
+  if (rest.signal || !timeoutMs || timeoutMs <= 0) {
+    return invoke({ ...rest, headers });
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error(`Timeout after ${timeoutMs}ms`)), timeoutMs);
+  return invoke({ ...rest, headers, signal: ctrl.signal }).finally(() => clearTimeout(timer));
 }
 
 async function getWorkspaceUrisFast() {
@@ -1700,14 +1885,21 @@ let draftBoxFrame = null;
 let draftArrow = null;
 let draftArrowFrame = null;
 
-// Audio waveform & A/B comparison state
+// Audio waveform, A/B comparison & shortcut preferences
 let waveformPeaks = [];
 let compareSid = null;
 let compareName = '';
 let compareSplit = 0.5;
 let compareDragging = false;
-let sseSource = null;
-let sseConnected = false;
+let comparePeekHidden = false;
+let selectedBaseRate = 1;
+let singleKeyShortcutsEnabled = (() => {
+  try {
+    return localStorage.getItem('va_shortcuts_enabled') !== '0';
+  } catch {
+    return true;
+  }
+})();
 
 // Dragging state (canvas box/arrow & timeline scrub)
 let boxDragging = false;
@@ -1829,6 +2021,7 @@ function syncCompareTime(force = false) {
 function activateCompareVideo(sid, name, sizeBytes = 0) {
   compareSid = sid;
   compareName = name || 'B';
+  comparePeekHidden = false;
   comparePlayer.src = withSidecarToken(`/api/session/${sid}/video?v=${sizeBytes || Date.now()}`);
   comparePlayer.style.display = 'block';
   compareHud.classList.add('active');
@@ -1848,6 +2041,7 @@ function activateCompareVideo(sid, name, sizeBytes = 0) {
 function exitCompareMode() {
   compareSid = null;
   compareName = '';
+  comparePeekHidden = false;
   comparePlayer.pause();
   comparePlayer.removeAttribute('src');
   comparePlayer.load();
@@ -1856,6 +2050,29 @@ function exitCompareMode() {
   compareHud.style.display = 'none';
   btnCompare.classList.remove('btn-compare-active');
   compareBtnLabel.textContent = t('compare');
+}
+
+function toggleComparePeek() {
+  if (!compareSid) {
+    if (sidecarMode) {
+      pickerTarget = 'compare';
+      openVideoPicker();
+    }
+    return;
+  }
+  comparePeekHidden = !comparePeekHidden;
+  if (comparePeekHidden) {
+    comparePlayer.pause();
+    comparePlayer.style.display = 'none';
+    compareHud.style.display = 'none';
+    showToast(t('comparePeekAToast'));
+  } else {
+    comparePlayer.style.display = 'block';
+    compareHud.style.display = 'block';
+    syncCompareTime(true);
+    if (!player.paused) comparePlayer.play().catch(() => {});
+    showToast(t('compareRestoredToast'));
+  }
 }
 
 function fitVideoFrame() {
@@ -2748,16 +2965,16 @@ function endScrub(e) {
 timeline.addEventListener('pointerup', endScrub);
 timeline.addEventListener('pointercancel', endScrub);
 
-// Focused slider keyboard accessibility (Arrow / Shift+Arrow / Home / End)
+// Focused slider keyboard accessibility (Arrow / Shift+Arrow 5-frame / Home / End)
 timeline.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') {
     e.preventDefault();
     e.stopPropagation();
-    e.shiftKey ? stepSeconds(-1) : stepFrame(-1);
+    e.shiftKey ? stepFrame(-5) : stepFrame(-1);
   } else if (e.key === 'ArrowRight') {
     e.preventDefault();
     e.stopPropagation();
-    e.shiftKey ? stepSeconds(1) : stepFrame(1);
+    e.shiftKey ? stepFrame(5) : stepFrame(1);
   } else if (e.key === 'Home') {
     e.preventDefault();
     e.stopPropagation();
@@ -2941,20 +3158,161 @@ document.getElementById('btnNextFrame').onclick = () => stepFrame(1);
 document.getElementById('btnPrevSec').onclick = () => stepSeconds(-1);
 document.getElementById('btnNextSec').onclick = () => stepSeconds(1);
 
+function setPlaybackSpeed(rate, updateBase = true) {
+  player.playbackRate = rate;
+  if (compareSid) comparePlayer.playbackRate = rate;
+  if (updateBase && rate <= 2) {
+    selectedBaseRate = rate;
+  }
+  document.querySelectorAll('#speedGroup .speed-btn').forEach(b => {
+    const match = Math.abs(parseFloat(b.dataset.rate) - rate) < 0.01;
+    b.classList.toggle('active', match);
+    b.setAttribute('aria-pressed', String(match));
+  });
+}
+
 document.querySelectorAll('#speedGroup .speed-btn').forEach(btn => {
   btn.setAttribute('aria-pressed', String(btn.classList.contains('active')));
   btn.onclick = () => {
-    const rate = parseFloat(btn.dataset.rate);
-    player.playbackRate = rate;
-    if (compareSid) comparePlayer.playbackRate = rate;
-    document.querySelectorAll('#speedGroup .speed-btn').forEach(b => {
-      b.classList.remove('active');
-      b.setAttribute('aria-pressed', 'false');
-    });
-    btn.classList.add('active');
-    btn.setAttribute('aria-pressed', 'true');
+    setPlaybackSpeed(parseFloat(btn.dataset.rate), true);
   };
 });
+
+function setSpanInPoint() {
+  const fps = meta.fps || 30;
+  const tNow = Number((currentFrameIndex() / fps).toFixed(3));
+  spanStart = tNow;
+  if (spanEnd !== null && Math.round(spanEnd * fps) <= Math.round(spanStart * fps)) {
+    spanEnd = null;
+  }
+  updateComposerControls();
+  showToast(I18N[currentLang].inPointToast(fmtTime(tNow)));
+}
+
+function setSpanOutPoint() {
+  const fps = meta.fps || 30;
+  const curF = currentFrameIndex();
+  const tNow = Number((curF / fps).toFixed(3));
+  if (spanStart === null) {
+    spanStart = 0;
+  }
+  const startF = Math.round(spanStart * fps);
+  if (curF < startF) {
+    spanEnd = spanStart;
+    spanStart = tNow;
+  } else if (curF > startF) {
+    spanEnd = tNow;
+  } else {
+    const dur = player.duration || meta.duration || 1;
+    const maxF = Math.max(1, Math.floor(dur * fps));
+    spanEnd = Number((Math.min(maxF, curF + 1) / fps).toFixed(3));
+  }
+  updateComposerControls();
+  showToast(I18N[currentLang].outPointToast(fmtTime(spanEnd)));
+}
+
+function clearSpanRange(withToast = true) {
+  if (spanStart === null && spanEnd === null) return;
+  spanStart = null;
+  spanEnd = null;
+  clearStaleDraftBoxOnNavigate();
+  updateComposerControls();
+  if (withToast) showToast(t('rangeClearedToast'));
+}
+
+function jumpAnnotationRelative(delta) {
+  const list = statusFilter === 'all' ? annotations : annotations.filter(a => a.status === statusFilter);
+  if (!list.length) {
+    showToast(t('noNotesToast'));
+    return;
+  }
+  const sorted = [...list].sort((a, b) => a.time - b.time);
+  const curIdx = sorted.findIndex(a => a.id === activeId);
+  let nextIdx;
+  if (curIdx >= 0) {
+    nextIdx = (curIdx + delta + sorted.length) % sorted.length;
+  } else {
+    const curT = player.currentTime || 0;
+    if (delta > 0) {
+      nextIdx = sorted.findIndex(a => a.time > curT + 0.005);
+      if (nextIdx < 0) nextIdx = 0;
+    } else {
+      nextIdx = -1;
+      for (let i = sorted.length - 1; i >= 0; i--) {
+        if (sorted[i].time < curT - 0.005) {
+          nextIdx = i;
+          break;
+        }
+      }
+      if (nextIdx < 0) nextIdx = sorted.length - 1;
+    }
+  }
+  const target = sorted[nextIdx];
+  jumpTo(target);
+  requestAnimationFrame(() => {
+    const activeCard = commentsList.querySelector('.comment-card.active');
+    if (activeCard && typeof activeCard.scrollIntoView === 'function') {
+      activeCard.scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
+
+function renderShortcutsModal() {
+  if (!shortcutsGrid) return;
+  if (shortcutsTitleText) shortcutsTitleText.textContent = t('shortcutsTitle');
+  if (btnCloseShortcuts) btnCloseShortcuts.textContent = t('close');
+  if (btnToggleSingleKeys) {
+    btnToggleSingleKeys.textContent = singleKeyShortcutsEnabled ? t('singleKeysOn') : t('singleKeysOff');
+    btnToggleSingleKeys.className = singleKeyShortcutsEnabled ? 'btn-primary' : 'btn-subtle';
+  }
+  shortcutsGrid.replaceChildren();
+  const rows = I18N[currentLang]?.shortcutItems || I18N.zh.shortcutItems;
+  for (const [keysStr, descStr] of rows) {
+    const row = document.createElement('div');
+    row.className = 'shortcut-row';
+    const desc = document.createElement('span');
+    desc.className = 'shortcut-desc';
+    desc.textContent = descStr;
+    const keysWrap = document.createElement('span');
+    keysWrap.className = 'shortcut-keys';
+    const kbd = document.createElement('span');
+    kbd.className = 'kbd';
+    kbd.textContent = keysStr;
+    keysWrap.appendChild(kbd);
+    row.append(desc, keysWrap);
+    shortcutsGrid.appendChild(row);
+  }
+}
+
+function toggleShortcutsModal(forceOpen) {
+  if (!shortcutsBackdrop) return;
+  const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !shortcutsBackdrop.classList.contains('open');
+  if (nextOpen) {
+    renderShortcutsModal();
+    shortcutsBackdrop.classList.add('open');
+  } else {
+    shortcutsBackdrop.classList.remove('open');
+  }
+}
+
+if (btnShortcuts) {
+  btnShortcuts.onclick = () => toggleShortcutsModal();
+}
+if (btnCloseShortcuts) {
+  btnCloseShortcuts.onclick = () => toggleShortcutsModal(false);
+}
+if (shortcutsBackdrop) {
+  shortcutsBackdrop.addEventListener('click', (e) => {
+    if (e.target === shortcutsBackdrop) toggleShortcutsModal(false);
+  });
+}
+if (btnToggleSingleKeys) {
+  btnToggleSingleKeys.onclick = () => {
+    singleKeyShortcutsEnabled = !singleKeyShortcutsEnabled;
+    try { localStorage.setItem('va_shortcuts_enabled', singleKeyShortcutsEnabled ? '1' : '0'); } catch {}
+    renderShortcutsModal();
+  };
+}
 
 document.querySelectorAll('#filterSeg button').forEach(btn => {
   btn.setAttribute('aria-pressed', String(btn.classList.contains('active')));
@@ -3021,6 +3379,8 @@ function applyLanguage() {
   if (btnOpenPicker) btnOpenPicker.title = t('titleOpenPicker');
   if (compareBtnLabel) compareBtnLabel.textContent = compareSid ? t('comparing') : t('compare');
   if (btnCompare) btnCompare.title = t('titleCompare');
+  if (btnRefresh) btnRefresh.title = t('titleRefresh');
+  if (btnShortcuts) btnShortcuts.title = t('titleShortcuts');
   if (btnExitCompare) btnExitCompare.title = t('titleExitCompare');
   const btnMd = document.getElementById('btnExportMd');
   const btnSrt = document.getElementById('btnExportSrt');
@@ -3071,6 +3431,7 @@ function applyLanguage() {
   if (!sessionId && !mcpMode) {
     videoTitle.textContent = t('selectPrompt');
   }
+  renderShortcutsModal();
   updateComposerControls();
   renderComments();
 }
@@ -3088,44 +3449,286 @@ btnSubmit.onclick = submitComment;
 btnSendToAI.onclick = sendBatchToAI;
 commentInput.addEventListener('input', updateComposerControls);
 commentInput.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
     e.preventDefault();
     submitComment();
   }
 });
 
-// Zero-animation instant keyboard actions (per Emil Design Eng)
-window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+function handleEscapeAction() {
+  if (shortcutsBackdrop && shortcutsBackdrop.classList.contains('open')) {
+    shortcutsBackdrop.classList.remove('open');
+    return true;
+  }
   if (pickerBackdrop && pickerBackdrop.classList.contains('open')) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      pickerTarget = 'main';
-      pickerBackdrop.classList.remove('open');
+    if (pickerAbortCtrl) {
+      pickerAbortCtrl.abort();
+      pickerAbortCtrl = null;
+    }
+    pickerTarget = 'main';
+    pickerBackdrop.classList.remove('open');
+    return true;
+  }
+  if (boxDragging) {
+    boxDragging = false;
+    draftBox = null;
+    draftBoxFrame = null;
+    draftArrow = null;
+    draftArrowFrame = null;
+    updateComposerControls();
+    drawOverlay();
+    showToast(t('clearedSelectionToast'));
+    return true;
+  }
+  if (draftBox !== null || draftArrow !== null || spanStart !== null || spanEnd !== null) {
+    draftBox = null;
+    draftBoxFrame = null;
+    draftArrow = null;
+    draftArrowFrame = null;
+    spanStart = null;
+    spanEnd = null;
+    updateComposerControls();
+    drawOverlay();
+    showToast(t('clearedSelectionToast'));
+    return true;
+  }
+  if (editingId !== null) {
+    cancelEdit();
+    return true;
+  }
+  if (document.activeElement === commentInput) {
+    commentInput.blur();
+    return true;
+  }
+  if (compareSid !== null) {
+    exitCompareMode();
+    return true;
+  }
+  return false;
+}
+
+async function recoverWorkbench() {
+  if (btnRefresh) btnRefresh.classList.add('spinning');
+  if (loadAbort) {
+    loadAbort.abort();
+    loadAbort = null;
+  }
+  if (pickerAbortCtrl) {
+    pickerAbortCtrl.abort();
+    pickerAbortCtrl = null;
+  }
+  if (finderAbortCtrl) {
+    finderAbortCtrl.abort();
+    finderAbortCtrl = null;
+  }
+  pickerBackdrop.classList.remove('open');
+  pickerTarget = 'main';
+  persistInFlight = false;
+  persistPending = false;
+  syncCheckInFlight = false;
+  sidecarCorrupt = false;
+  sidecarErrorMsg = '';
+
+  const snapshot = {
+    sid: sessionId || '',
+    time: Number(player.currentTime || 0),
+    draftText: commentInput.value || '',
+    draftBox: draftBox ? { ...draftBox } : null,
+    draftBoxFrame,
+    draftArrow: draftArrow ? { ...draftArrow } : null,
+    draftArrowFrame,
+    spanStart,
+    spanEnd,
+  };
+
+  if (mcpMode && activeVideoPath) {
+    try {
+      await applyMcpToolPayload({ video_path: activeVideoPath, video: meta, session_id: sessionId });
+      showToast(t('refreshedToast'));
+    } catch {
+      window.location.reload();
+    } finally {
+      if (btnRefresh) btnRefresh.classList.remove('spinning');
     }
     return;
   }
-  const activeTag = document.activeElement?.tagName || '';
-  if (['TEXTAREA', 'INPUT', 'SELECT'].includes(activeTag)) return;
+
+  try {
+    const qs = sidecarMode && currentConvId ? `?conversationId=${encodeURIComponent(currentConvId)}` : '';
+    const checkRes = await apiFetch(`/api/sessions${qs}`, { timeoutMs: 3000 });
+    if (checkRes.status === 401 || !checkRes.ok) {
+      try { sessionStorage.setItem('va_recovery_draft', JSON.stringify(snapshot)); } catch {}
+      window.location.reload();
+      return;
+    }
+    const data = await refreshSessionsDropdown(snapshot.sid || undefined);
+    const sessions = data.sessions || [];
+    const targetSid =
+      (snapshot.sid && sessions.some(s => s.session_id === snapshot.sid) ? snapshot.sid : '') ||
+      data.conversation_session_id ||
+      data.latest_session_id ||
+      (sessions.length ? sessions[sessions.length - 1].session_id : '');
+    if (targetSid) {
+      await loadSession(targetSid, { forceMeta: true, restoreTime: snapshot.time });
+      if (snapshot.draftText || snapshot.draftBox || snapshot.draftArrow || snapshot.spanStart !== null) {
+        commentInput.value = snapshot.draftText;
+        draftBox = snapshot.draftBox;
+        draftBoxFrame = snapshot.draftBoxFrame;
+        draftArrow = snapshot.draftArrow;
+        draftArrowFrame = snapshot.draftArrowFrame;
+        spanStart = snapshot.spanStart;
+        spanEnd = snapshot.spanEnd;
+        updateComposerControls();
+        drawOverlay();
+      }
+    } else if (sidecarMode) {
+      openVideoPicker();
+    }
+    setSyncStatus('saved');
+    showToast(t('refreshedToast'));
+  } catch {
+    try { sessionStorage.setItem('va_recovery_draft', JSON.stringify(snapshot)); } catch {}
+    window.location.reload();
+  } finally {
+    if (btnRefresh) btnRefresh.classList.remove('spinning');
+  }
+}
+
+if (btnRefresh) {
+  btnRefresh.onclick = () => recoverWorkbench();
+}
+
+// Zero-animation instant keyboard actions (Premiere Pro / DaVinci Resolve / Frame.io safe keymap)
+window.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (handleEscapeAction()) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const activeEl = document.activeElement;
+  const activeTag = activeEl?.tagName || '';
+  if (['TEXTAREA', 'INPUT', 'SELECT'].includes(activeTag) || activeEl?.isContentEditable) return;
+  if (pickerBackdrop && pickerBackdrop.classList.contains('open')) return;
+
+  // '?' / '？' always toggles the shortcuts modal (even when single-key shortcuts are paused)
+  if (e.key === '?' || e.key === '？') {
+    e.preventDefault();
+    toggleShortcutsModal();
+    return;
+  }
+  if (shortcutsBackdrop && shortcutsBackdrop.classList.contains('open')) return;
+  if (!singleKeyShortcutsEnabled) return;
+
+  if (e.shiftKey && e.key.toLowerCase() === 'r') {
+    e.preventDefault();
+    recoverWorkbench();
+    return;
+  }
   if (e.code === 'Space') {
     if (activeTag === 'BUTTON') return;
     e.preventDefault();
-    player.paused ? player.play() : player.pause();
-  } else if (e.key.toLowerCase() === 'k') {
+    if (player.paused) {
+      player.play();
+    } else {
+      player.pause();
+      if (player.playbackRate > 2) setPlaybackSpeed(selectedBaseRate, false);
+    }
+    return;
+  }
+  if (e.key === 'ArrowLeft') {
     e.preventDefault();
-    player.paused ? player.play() : player.pause();
-  } else if (e.key === 'ArrowLeft' || e.key === ',') {
+    e.shiftKey ? stepFrame(-5) : stepFrame(-1);
+    return;
+  }
+  if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    e.shiftKey ? stepFrame(5) : stepFrame(1);
+    return;
+  }
+  if (e.key === 'Home') {
+    e.preventDefault();
+    seekToFrame(0);
+    return;
+  }
+  if (e.key === 'End') {
+    e.preventDefault();
+    seekToFrame(Math.floor((player.duration || meta.duration || 1) * (meta.fps || 30)));
+    return;
+  }
+  if (e.key === ',' || e.key === '，') {
     e.preventDefault();
     stepFrame(-1);
-  } else if (e.key === 'ArrowRight' || e.key === '.') {
+    return;
+  }
+  if (e.key === '.' || e.key === '。') {
     e.preventDefault();
     stepFrame(1);
-  } else if (e.key.toLowerCase() === 'j') {
+    return;
+  }
+  if (e.key === '[' || e.key === '【') {
+    e.preventDefault();
+    jumpAnnotationRelative(-1);
+    return;
+  }
+  if (e.key === ']' || e.key === '】') {
+    e.preventDefault();
+    jumpAnnotationRelative(1);
+    return;
+  }
+
+  // Remaining single-letter shortcuts require !e.shiftKey so CapsLock works cleanly without colliding with Shift+R
+  if (e.shiftKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'k') {
+    e.preventDefault();
+    player.pause();
+    if (player.playbackRate > 2) setPlaybackSpeed(selectedBaseRate, false);
+  } else if (k === 'l') {
+    e.preventDefault();
+    if (player.paused) {
+      setPlaybackSpeed(selectedBaseRate, false);
+      player.play();
+    } else {
+      const cur = player.playbackRate || 1;
+      const nextRate = cur < 1.05 ? 1.5 : (cur < 1.6 ? 2 : (cur < 2.5 ? 4 : 1));
+      setPlaybackSpeed(nextRate, false);
+      showToast(I18N[currentLang].speedToast(nextRate));
+    }
+  } else if (k === 'j') {
     e.preventDefault();
     stepSeconds(-1);
-  } else if (e.key.toLowerCase() === 'l') {
+  } else if (k === 'i') {
     e.preventDefault();
-    stepSeconds(1);
+    setSpanInPoint();
+  } else if (k === 'o') {
+    e.preventDefault();
+    setSpanOutPoint();
+  } else if (k === 'x') {
+    e.preventDefault();
+    clearSpanRange(true);
+  } else if (k === 'm') {
+    e.preventDefault();
+    player.pause();
+    commentInput.focus();
+    commentInput.selectionStart = commentInput.selectionEnd = commentInput.value.length;
+  } else if (k === 'b') {
+    e.preventDefault();
+    drawTool = 'box';
+    updateComposerControls();
+    showToast(t('toolBox'));
+  } else if (k === 'a') {
+    e.preventDefault();
+    drawTool = 'arrow';
+    updateComposerControls();
+    showToast(t('toolArrow'));
+  } else if (k === 'c') {
+    e.preventDefault();
+    toggleComparePeek();
   }
 });
 
@@ -3198,7 +3801,8 @@ const stageResizeObserver = new ResizeObserver(() => {
 if (viewport) stageResizeObserver.observe(viewport);
 stageResizeObserver.observe(overlay);
 
-async function loadSession(sid) {
+async function loadSession(sid, options = {}) {
+  const { forceMeta = false, restoreTime = null } = options;
   if (loadAbort) loadAbort.abort();
   const ctrl = new AbortController();
   loadAbort = ctrl;
@@ -3208,7 +3812,8 @@ async function loadSession(sid) {
   if (myGen !== loadGen) return;
 
   if (compareSid) exitCompareMode();
-  player.pause();
+  // Release any active HTTP Range media stream immediately so switching never queues behind stalled video sockets!
+  releaseVideoStream(player);
   sessionId = sid;
   sidecarCorrupt = false;
   sidecarErrorMsg = '';
@@ -3216,45 +3821,86 @@ async function loadSession(sid) {
   reopenOnSubmit = false;
   annotations = [];
   lastSyncedUpdatedAt = null;
+  lastAnnStatKey = '';
   waveformPeaks = [];
   cancelEdit();
+  syncHeaderTitleDisplay();
   renderAll();
 
+  const metaTimer = setTimeout(() => ctrl.abort(new Error('loadSession timeout')), 12000);
   let metaRes;
   try {
+    const forceQs = forceMeta ? '&force=1' : '';
     metaRes = sidecarMode
-      ? await apiFetch(`/api/session-meta?sid=${encodeURIComponent(sid)}`, { signal: ctrl.signal })
+      ? await apiFetch(`/api/session-meta?sid=${encodeURIComponent(sid)}${forceQs}`, { signal: ctrl.signal })
       : await fetch(`/api/session/${sid}/meta`, { signal: ctrl.signal });
   } catch (err) {
-    if (err && err.name === 'AbortError') return;
+    clearTimeout(metaTimer);
+    if (myGen !== loadGen) return;
     videoTitle.textContent = t('connectFailedTitle');
+    syncHeaderTitleDisplay();
+    setSyncStatus('disconnected');
     return;
   }
-  if (myGen !== loadGen || sid !== sessionId) return;
+  if (myGen !== loadGen || sid !== sessionId) {
+    clearTimeout(metaTimer);
+    return;
+  }
+  if (metaRes.status === 401) {
+    clearTimeout(metaTimer);
+    window.location.reload();
+    return;
+  }
   if (!metaRes.ok) {
+    clearTimeout(metaTimer);
     videoTitle.textContent = t('selectPrompt');
+    syncHeaderTitleDisplay();
     return;
   }
   meta = await metaRes.json();
-  if (myGen !== loadGen || sid !== sessionId) return;
+  if (myGen !== loadGen || sid !== sessionId) {
+    clearTimeout(metaTimer);
+    return;
+  }
   activeVideoPath = meta.path || activeVideoPath;
 
   videoTitle.textContent = meta.name;
+  videoTitle.title = meta.name;
   document.title = `${meta.name} — Video Annotator`;
+  syncHeaderTitleDisplay();
   const fpsStr = Number(meta.fps).toFixed(meta.fps % 1 === 0 ? 0 : 2);
   const fpsBadge = meta.fps_estimated ? `~${fpsStr} fps (est)` : `${fpsStr} fps`;
   metaPill.textContent = `${fpsBadge} · ${meta.width}×${meta.height}`;
   metaPill.title = meta.fps_estimated ? 'Frame rate estimated at 30 fps (variable or missing stream rate)' : '';
   fitVideoFrame();
 
-  player.src = withSidecarToken(`/api/session/${sid}/video?v=${meta.size_bytes || 0}`);
+  const cacheKey = forceMeta ? `${meta.size_bytes || 0}-${Date.now()}` : `${meta.size_bytes || 0}`;
+  if (restoreTime !== null && restoreTime > 0) {
+    player.addEventListener(
+      'loadedmetadata',
+      () => {
+        if (sid === sessionId) {
+          try {
+            player.currentTime = Math.min(player.duration || restoreTime, restoreTime);
+          } catch {}
+        }
+      },
+      { once: true }
+    );
+  }
+  player.src = withSidecarToken(`/api/session/${sid}/video?v=${cacheKey}`);
   loadWaveform(sid);
   try {
     const convParam = currentConvId ? `&conversationId=${encodeURIComponent(currentConvId)}` : '';
     const annRes = sidecarMode
       ? await apiFetch(`/api/session-annotations?sid=${encodeURIComponent(sid)}${convParam}`, { signal: ctrl.signal })
       : await fetch(`/api/session/${sid}/annotations`, { signal: ctrl.signal });
+    clearTimeout(metaTimer);
     if (myGen !== loadGen || sid !== sessionId) return;
+    if (annRes.status === 401) {
+      window.location.reload();
+      return;
+    }
     if (annRes.status === 422) {
       const errBody = await annRes.json().catch(() => ({}));
       sidecarCorrupt = true;
@@ -3265,11 +3911,10 @@ async function loadSession(sid) {
       return;
     }
     if (!annRes.ok) {
-      sidecarCorrupt = true;
-      sidecarErrorMsg = `HTTP ${annRes.status}`;
+      // Transient HTTP error — do NOT set sidecarCorrupt=true so UI stays recoverable
       setSyncStatus('readFailed');
-      annotations = [];
       renderAll();
+      startExternalSyncLoop();
       return;
     }
     const annDoc = await annRes.json();
@@ -3284,14 +3929,14 @@ async function loadSession(sid) {
     lastSyncedUpdatedAt = computeDocStamp(annDoc);
     setSyncStatus('saved');
     renderAll();
-    connectEventStream(sid);
     startExternalSyncLoop();
   } catch (err) {
-    if (err && err.name === 'AbortError') return;
-    sidecarCorrupt = true;
-    sidecarErrorMsg = String(err?.message || err);
+    clearTimeout(metaTimer);
+    if (myGen !== loadGen) return;
+    // Network interruption — keep UI interactive & auto-recoverable without locking sidecarCorrupt!
     setSyncStatus('disconnected');
     renderAll();
+    startExternalSyncLoop();
   }
 }
 
@@ -3404,6 +4049,10 @@ function appendPickerRow(titleText, subText, onClick, titleColor = '') {
 }
 
 async function loadRecentVideosList() {
+  if (pickerAbortCtrl) pickerAbortCtrl.abort();
+  const ctrl = new AbortController();
+  pickerAbortCtrl = ctrl;
+  const timer = setTimeout(() => ctrl.abort(new Error('discover timeout')), 6000);
   pickerMode = 'recent';
   tabRecentVideos.className = 'btn-primary';
   tabBrowseFolders.className = 'btn-subtle';
@@ -3411,13 +4060,20 @@ async function loadRecentVideosList() {
   pickerSubhead.textContent = currentLang === 'en'
     ? 'Recent videos in active workspace & opened sessions'
     : '当前工作区与已打开目录中的最近视频（点击直接加载）';
-  setPickerMessage('Scanning…');
+  setPickerMessage(currentLang === 'en' ? 'Scanning…' : '正在扫描…');
   try {
     const workspaceUris = await getWorkspaceUrisFast();
     const res = await apiFetch('/api/discover', {
       method: 'POST',
       body: JSON.stringify({ workspaceUris }),
+      signal: ctrl.signal,
     });
+    clearTimeout(timer);
+    if (ctrl.signal.aborted) return;
+    if (res.status === 401) {
+      window.location.reload();
+      return;
+    }
     const data = await res.json();
     const videos = Array.isArray(data.videos) ? data.videos : [];
     if (videos.length === 0) {
@@ -3433,27 +4089,41 @@ async function loadRecentVideosList() {
       const mb = (Number(v.size_bytes || 0) / (1024 * 1024)).toFixed(1);
       appendPickerRow(`🎬 ${v.name}`, `${mb} MB · ${v.parent}`, () => openVideoByPath(v.path));
     }
-  } catch {
+  } catch (err) {
+    clearTimeout(timer);
+    if (ctrl.signal.aborted && pickerAbortCtrl !== ctrl) return;
     setPickerMessage(
       currentLang === 'en'
-        ? 'Scan failed. Use "Browse Folders" or paste a file path.'
-        : '扫描失败，请切到「浏览本地文件夹」或粘贴路径。'
+        ? 'Scan timed out or failed — switch to "Browse Folders", paste a path, or click ↻ Refresh.'
+        : '扫描超时或连接中断，请切到「浏览本地文件夹」、粘贴路径，或点右上角 ↻ 刷新恢复。',
+      true
     );
   }
 }
 
 async function loadFolderBrowser(targetDir = '') {
+  if (pickerAbortCtrl) pickerAbortCtrl.abort();
+  const ctrl = new AbortController();
+  pickerAbortCtrl = ctrl;
+  const timer = setTimeout(() => ctrl.abort(new Error('browse timeout')), 6000);
   pickerMode = 'folders';
   tabRecentVideos.className = 'btn-subtle';
   tabBrowseFolders.className = 'btn-primary';
   folderShortcuts.style.display = 'flex';
-  setPickerMessage('Loading…');
+  setPickerMessage(currentLang === 'en' ? 'Loading…' : '正在读取目录…');
   try {
     const workspaceUris = await getWorkspaceUrisFast();
     const res = await apiFetch('/api/browse-dir', {
       method: 'POST',
       body: JSON.stringify({ dir: targetDir || currentBrowseDir, workspaceUris }),
+      signal: ctrl.signal,
     });
+    clearTimeout(timer);
+    if (ctrl.signal.aborted) return;
+    if (res.status === 401) {
+      window.location.reload();
+      return;
+    }
     const data = await res.json();
     if (!res.ok || data.error) {
       setPickerMessage(data.error || '读取目录失败', true);
@@ -3487,7 +4157,9 @@ async function loadFolderBrowser(targetDir = '') {
       setPickerMessage(currentLang === 'en' ? 'No videos or subfolders here' : '该目录下没有视频文件或子文件夹');
     }
   } catch {
-    setPickerMessage(currentLang === 'en' ? 'Failed to read directory' : '读取目录失败，请重试', true);
+    clearTimeout(timer);
+    if (ctrl.signal.aborted && pickerAbortCtrl !== ctrl) return;
+    setPickerMessage(currentLang === 'en' ? 'Failed to read directory — click ↻ Refresh' : '读取目录失败，请点击右上角 ↻ 刷新重试', true);
   }
 }
 
@@ -3551,15 +4223,19 @@ pickerPathInput.addEventListener('keydown', (e) => {
 
 async function refreshSessionsDropdown(selectedSid) {
   const qs = sidecarMode && currentConvId ? `?conversationId=${encodeURIComponent(currentConvId)}` : '';
-  const res = await apiFetch(`/api/sessions${qs}`);
+  const res = await apiFetch(`/api/sessions${qs}`, { timeoutMs: 5000 });
+  if (res.status === 401) {
+    window.location.reload();
+    return { sessions: [] };
+  }
   const data = await res.json();
   const sessions = data.sessions || [];
+  lastKnownSessionCount = sessions.length;
   if (data.conversation_session_id) {
     lastKnownConvSession = data.conversation_session_id;
   }
+  sessionSelect.replaceChildren();
   if (sessions.length > 1) {
-    sessionSelect.style.display = 'inline-block';
-    sessionSelect.innerHTML = '';
     for (const s of sessions) {
       const opt = document.createElement('option');
       opt.value = s.session_id;
@@ -3568,6 +4244,7 @@ async function refreshSessionsDropdown(selectedSid) {
     }
     sessionSelect.onchange = () => {
       const next = sessionSelect.value;
+      if (!next || next === sessionId) return;
       if (hasDirtyDraft() && !window.confirm('Discard unsaved draft and switch video? / 当前有未保存草稿，确认切换？')) {
         sessionSelect.value = sessionId;
         return;
@@ -3577,16 +4254,17 @@ async function refreshSessionsDropdown(selectedSid) {
         apiFetch('/api/bind-session', {
           method: 'POST',
           body: JSON.stringify({ sid: next, conversationId: currentConvId }),
+          timeoutMs: 4000,
         }).catch(() => {});
       } else if (!sidecarMode) {
         history.replaceState(null, '', `/?session=${encodeURIComponent(next)}`);
       }
       loadSession(next);
     };
-    if (selectedSid) sessionSelect.value = selectedSid;
-  } else {
-    sessionSelect.style.display = 'none';
+    const activeVal = selectedSid || sessionId;
+    if (activeVal) sessionSelect.value = activeVal;
   }
+  syncHeaderTitleDisplay();
   return data;
 }
 
@@ -3596,7 +4274,7 @@ async function tryInitMcpApp() {
     await mcpRequest(
       'ui/initialize',
       {
-        appInfo: { name: 'video-annotator', version: '0.4.0' },
+        appInfo: { name: 'video-annotator', version: '0.4.1' },
         appCapabilities: {},
         protocolVersion: '2026-01-26',
       },
@@ -3618,44 +4296,62 @@ async function tryInitMcpApp() {
 }
 
 async function performExternalSyncCheck() {
-  if (sidecarCorrupt) return;
+  if (sidecarCorrupt || syncCheckInFlight) return;
   if (document.hidden || persistInFlight || persistPending || editingId !== null) {
     syncDeferred = true;
     return;
   }
   syncDeferred = false;
-  if (sidecarMode && currentConvId && !hasDirtyDraft()) {
-    try {
-      const sres = await apiFetch(`/api/sessions?conversationId=${encodeURIComponent(currentConvId)}`);
-      if (sres.ok) {
-        const sdata = await sres.json();
-        if (
-          sdata.conversation_session_id &&
-          sdata.conversation_session_id !== lastKnownConvSession &&
-          !hasDirtyDraft() &&
-          editingId === null
-        ) {
-          lastKnownConvSession = sdata.conversation_session_id;
-          pickerBackdrop.classList.remove('open');
-          await refreshSessionsDropdown(sdata.conversation_session_id);
-          await loadSession(sdata.conversation_session_id);
-          return;
-        }
-      }
-    } catch {
-      // Ignore transient hiccups
-    }
-  }
-  if (!sessionId && !mcpMode) return;
-  const targetSid = sessionId;
+  syncCheckInFlight = true;
   try {
+    if (sidecarMode) {
+      const convParam = currentConvId ? `&conversationId=${encodeURIComponent(currentConvId)}` : '';
+      const sres = await apiFetch(`/api/sync-state?sid=${encodeURIComponent(sessionId || '')}${convParam}`, {
+        timeoutMs: 3000,
+      });
+      if (sres.status === 401) {
+        window.location.reload();
+        return;
+      }
+      if (!sres.ok) return;
+      const st = await sres.json();
+      if (syncStatusKey === 'disconnected' || syncStatusKey === 'readFailed') {
+        setSyncStatus('saved');
+      }
+      if (
+        currentConvId &&
+        st.conversation_session_id &&
+        st.conversation_session_id !== lastKnownConvSession &&
+        !hasDirtyDraft() &&
+        editingId === null
+      ) {
+        lastKnownConvSession = st.conversation_session_id;
+        pickerBackdrop.classList.remove('open');
+        await refreshSessionsDropdown(st.conversation_session_id);
+        await loadSession(st.conversation_session_id);
+        return;
+      }
+      if (typeof st.session_count === 'number' && st.session_count !== lastKnownSessionCount) {
+        await refreshSessionsDropdown(sessionId);
+      }
+      const nextStatKey = `${st.ann_mtime || 0}:${st.ann_size || 0}`;
+      if (lastAnnStatKey && nextStatKey === lastAnnStatKey) {
+        return;
+      }
+      lastAnnStatKey = nextStatKey;
+    }
+
+    if (!sessionId && !mcpMode) return;
+    const targetSid = sessionId;
     let doc = null;
     if (mcpMode && activeVideoPath) {
       const res = await mcpCallServerTool('list_annotations', { video_path: activeVideoPath });
       doc = { annotations: res.annotations || [], updated_at: '' };
     } else if (sidecarMode && targetSid) {
       const convParam = currentConvId ? `&conversationId=${encodeURIComponent(currentConvId)}` : '';
-      const res = await apiFetch(`/api/session-annotations?sid=${encodeURIComponent(targetSid)}${convParam}`);
+      const res = await apiFetch(`/api/session-annotations?sid=${encodeURIComponent(targetSid)}${convParam}`, {
+        timeoutMs: 4000,
+      });
       if (!res.ok || targetSid !== sessionId) return;
       doc = await res.json();
       if (doc.comment_sheet_uri) activeCommentSheetUri = doc.comment_sheet_uri;
@@ -3687,49 +4383,24 @@ async function performExternalSyncCheck() {
       lastSyncedUpdatedAt = nextStamp;
     }
   } catch {
-    // Ignore transient hiccups
+    // Ignore transient hiccups; user can also click ↻ Refresh anytime
+  } finally {
+    syncCheckInFlight = false;
   }
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && syncDeferred) {
+  if (!document.hidden) {
     syncDeferred = false;
     performExternalSyncCheck();
   }
 });
 
-function connectEventStream(sid) {
-  if (!sidecarMode || typeof EventSource === 'undefined') return;
-  if (sseSource) {
-    try { sseSource.close(); } catch {}
-    sseSource = null;
-    sseConnected = false;
-  }
-  const sseUrl = withSidecarToken(`/api/events?sid=${encodeURIComponent(sid || '')}`);
-  try {
-    const es = new EventSource(sseUrl);
-    sseSource = es;
-    es.onopen = () => {
-      sseConnected = true;
-      performExternalSyncCheck();
-    };
-    es.addEventListener('sync', () => {
-      performExternalSyncCheck();
-    });
-    es.onerror = () => {
-      sseConnected = false;
-    };
-  } catch {
-    sseConnected = false;
-  }
-}
-
 function startExternalSyncLoop() {
   if (externalSyncTimer !== null) return;
-  const intervalMs = sidecarMode ? 12000 : 2500;
+  const intervalMs = 2000;
   externalSyncTimer = setInterval(() => {
-    // When Sidecar SSE is live, skip timer polling completely (zero idle network/CPU)
-    if (sidecarMode && sseConnected) return;
+    if (document.hidden) return;
     performExternalSyncCheck();
   }, intervalMs);
 }
@@ -3743,10 +4414,39 @@ async function boot() {
   if (sidecarMode) {
     setSyncStatus('connectedPane');
   }
+  let recovered = null;
+  try {
+    const rawRec = sessionStorage.getItem('va_recovery_draft');
+    if (rawRec) {
+      sessionStorage.removeItem('va_recovery_draft');
+      recovered = JSON.parse(rawRec);
+    }
+  } catch {}
+
   const params = new URLSearchParams(window.location.search);
-  const requested = params.get('session');
-  const data = await refreshSessionsDropdown(requested);
+  const requested = (recovered && recovered.sid) || params.get('session');
+  let data = { sessions: [] };
+  try {
+    data = await refreshSessionsDropdown(requested);
+  } catch {
+    setSyncStatus('disconnected');
+  }
   const sessions = data.sessions || [];
+
+  const restoreRecoveredDraft = () => {
+    if (!recovered) return;
+    if (recovered.draftText || recovered.draftBox || recovered.draftArrow || recovered.spanStart !== null) {
+      commentInput.value = recovered.draftText || '';
+      draftBox = recovered.draftBox || null;
+      draftBoxFrame = recovered.draftBoxFrame ?? null;
+      draftArrow = recovered.draftArrow || null;
+      draftArrowFrame = recovered.draftArrowFrame ?? null;
+      spanStart = recovered.spanStart ?? null;
+      spanEnd = recovered.spanEnd ?? null;
+      updateComposerControls();
+      drawOverlay();
+    }
+  };
 
   if (sidecarMode) {
     const convSid = (requested && sessions.some(s => s.session_id === requested))
@@ -3754,25 +4454,26 @@ async function boot() {
       : data.conversation_session_id;
     if (!convSid) {
       videoTitle.textContent = t('selectPrompt');
-      connectEventStream('');
+      syncHeaderTitleDisplay();
       startExternalSyncLoop();
       openVideoPicker();
       return;
     }
-    sessionSelect.value = convSid;
-    await loadSession(convSid);
+    await loadSession(convSid, { restoreTime: recovered ? recovered.time : null });
+    restoreRecoveredDraft();
     return;
   }
 
   if (sessions.length === 0) {
     videoTitle.textContent = t('selectPrompt');
+    syncHeaderTitleDisplay();
     return;
   }
   const initial = (requested && sessions.some(s => s.session_id === requested))
     ? requested
     : (data.latest_session_id || sessions[sessions.length - 1].session_id);
-  sessionSelect.value = initial;
-  await loadSession(initial);
+  await loadSession(initial, { restoreTime: recovered ? recovered.time : null });
+  restoreRecoveredDraft();
 }
 
 boot();

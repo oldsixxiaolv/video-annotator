@@ -929,20 +929,27 @@ class VideoAnnotatorTests(unittest.TestCase):
         wf2 = extract_waveform_peaks(voiced_mp4, num_bars=80, cache_dir=wf_cache)
         self.assertEqual(wf1, wf2)
 
-        # 4. UI & Sidecar v0.4.0 static invariants (no hardcoded Unix PATH in sidecar.json, SSE, A/B compare, i18n)
+        # 4. UI & Sidecar v0.4.x static invariants (no hardcoded Unix PATH in sidecar.json, zero-pin sync, A/B compare, Refresh, Esc, i18n)
         sidecar_cfg = json.loads((REPO_ROOT / "sidecars" / "workbench" / "sidecar.json").read_text(encoding="utf-8"))
         self.assertNotIn("env", sidecar_cfg)
         main_mjs = (REPO_ROOT / "sidecars" / "workbench" / "main.mjs").read_text(encoding="utf-8")
         self.assertIn("validateLocalRequest", main_mjs)
         self.assertIn("readAnnotationsFast", main_mjs)
-        self.assertIn("text/event-stream", main_mjs)
+        self.assertIn("discoverVideosFast", main_mjs)
+        self.assertIn("readSyncStateFast", main_mjs)
+        self.assertIn("MAX_VIDEO_RANGE_CHUNK", main_mjs)
         self.assertNotIn("__VA_SIDECAR_TOKEN__", main_mjs)
         html = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
         self.assertIn("comparePlayer", html)
         self.assertIn("waveformCanvas", html)
         self.assertIn("btnToolArrow", html)
         self.assertIn("reopenReply", html)
-        self.assertIn("EventSource", html)
+        self.assertIn("btnRefresh", html)
+        self.assertIn("recoverWorkbench", html)
+        self.assertIn("handleEscapeAction", html)
+        self.assertIn("syncHeaderTitleDisplay", html)
+        self.assertIn("/api/sync-state", html)
+        self.assertNotIn("new EventSource(", html)
         self.assertIn("btnLangToggle", html)
         # Ensure picker never uses innerHTML to interpolate untrusted file/directory names
         self.assertNotIn("pickerList.innerHTML", html)
@@ -1108,8 +1115,19 @@ class VideoAnnotatorTests(unittest.TestCase):
         self.assertIn(".", doc0["updated_at"])
         self.assertNotEqual(doc0["updated_at"], doc1["updated_at"])
 
-        # 3. Frontend Round 3 state & layout invariants + inline JS syntax check
+        # 3. Frontend Round 3 + v0.4.1 shortcut, recovery & repo-wide version parity invariants
+        plugin_ver = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))["version"]
+        from mcp_server.server import SERVER_VERSION
+
+        self.assertEqual(plugin_ver, SERVER_VERSION)
+        readme_txt = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        design_txt = (REPO_ROOT / "docs" / "DESIGN.md").read_text(encoding="utf-8")
+        self.assertIn(f"v{plugin_ver}", readme_txt)
+        self.assertIn(f"video-annotator-v{plugin_ver}.zip", readme_txt)
+        self.assertIn(f"v{plugin_ver}", design_txt)
+
         html = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn(f"version: '{plugin_ver}'", html)
         for token in (
             "fitVideoFrame",
             "forCompare",
@@ -1118,6 +1136,13 @@ class VideoAnnotatorTests(unittest.TestCase):
             "visibilitychange",
             "downloadBlobFile",
             "syncDeferred",
+            "setSpanInPoint",
+            "setSpanOutPoint",
+            "clearSpanRange",
+            "jumpAnnotationRelative",
+            "toggleComparePeek",
+            "toggleShortcutsModal",
+            "singleKeyShortcutsEnabled",
         ):
             self.assertIn(token, html)
         self.assertNotIn("window.location.href =", html)

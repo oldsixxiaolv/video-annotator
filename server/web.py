@@ -29,6 +29,7 @@ from core.waveform import extract_waveform_peaks
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 SESSION_ID_RE = r"[a-f0-9]{16,64}"
+MAX_VIDEO_RANGE_CHUNK = 4 * 1024 * 1024  # 4 MiB bounded HTTP 206 chunk prevents HTTP/1.1 socket starvation
 
 
 def build_content_disposition(filename: str) -> str:
@@ -402,7 +403,7 @@ class AnnotatorRequestHandler(http.server.BaseHTTPRequestHandler):
                 end = file_size - 1
             else:
                 start = int(g_start)
-                end = int(g_end) if g_end else file_size - 1
+                end = int(g_end) if g_end else min(file_size - 1, start + MAX_VIDEO_RANGE_CHUNK - 1)
 
             end = min(end, file_size - 1)
             if start > end or start >= file_size:
