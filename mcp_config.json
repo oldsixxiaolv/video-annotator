@@ -3,8 +3,7 @@
     "video-annotator": {
       "command": "node",
       "args": [
-        "scripts/run_python.mjs",
-        "mcp_server/server.py"
+        "mcp_server/server.mjs"
       ]
     }
   }

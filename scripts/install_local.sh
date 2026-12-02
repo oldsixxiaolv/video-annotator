@@ -4,15 +4,8 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PLUGIN_DIR="$HOME/.gemini/config/plugins/video-annotator"
 
-PYTHON_BIN=""
-for cand in python3 python; do
-  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys; assert sys.version_info >= (3, 10)" >/dev/null 2>&1; then
-    PYTHON_BIN="$(command -v "$cand")"
-    break
-  fi
-done
-if [ -z "$PYTHON_BIN" ]; then
-  echo "[error] Python 3.10+ not found in PATH." >&2
+if ! command -v node >/dev/null 2>&1; then
+  echo "[error] Node.js 20+ not found in PATH." >&2
   exit 1
 fi
 
@@ -42,9 +35,9 @@ fi
 mkdir -p "$PLUGIN_DIR"
 touch "$PLUGIN_DIR/.installed-by-video-annotator"
 
-# Symlink full plugin runtime (manifest, sidecars, hooks, rules, skills, Python/Node modules, UI).
 for item in \
   plugin.json \
+  package.json \
   logo.svg \
   README.md \
   hooks.json \
@@ -52,8 +45,7 @@ for item in \
   rules \
   sidecars \
   scripts \
-  core \
-  server \
+  lib \
   web \
   mcp_server \
   assets
@@ -63,24 +55,15 @@ do
   fi
 done
 
-"$PYTHON_BIN" - "$PLUGIN_DIR/mcp_config.json" "$REPO_DIR/scripts/run_python.mjs" "$REPO_DIR/mcp_server/server.py" <<'PY'
-import json, sys
-from pathlib import Path
+node -e '
+import { writeFileSync } from "node:fs";
+const [cfgPath, serverMjs] = process.argv.slice(1);
+writeFileSync(
+  cfgPath,
+  JSON.stringify({ mcpServers: { "video-annotator": { command: "node", args: [serverMjs] } } }, null, 2) + "\n",
+  "utf-8"
+);
+' "$PLUGIN_DIR/mcp_config.json" "$REPO_DIR/mcp_server/server.mjs"
 
-cfg_path = Path(sys.argv[1])
-launcher_mjs = sys.argv[2]
-server_py = sys.argv[3]
-
-cfg = {
-    "mcpServers": {
-        "video-annotator": {
-            "command": "node",
-            "args": [launcher_mjs, server_py],
-        }
-    }
-}
-cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-PY
-
-echo "[ok] Installed Antigravity plugin at $PLUGIN_DIR (Sidecar + Hook + Rules + Skills + MCP configured)."
+echo "[ok] Installed Antigravity plugin at $PLUGIN_DIR (Pure Node.js Sidecar + Hook + Rules + Skills + MCP)."
 echo "Open Antigravity right-hand Side Panel -> '+' -> Plugins > Video Annotator."

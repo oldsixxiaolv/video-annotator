@@ -17,11 +17,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
@@ -39,11 +34,12 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
 
-      - name: Validate Sidecar, Launcher & Inline UI JavaScript syntax
+      - name: Validate ESM & Inline UI JavaScript syntax
         run: |
           node --check sidecars/workbench/main.mjs
-          node --check scripts/run_python.mjs
-          node -e "const fs=require('fs'),vm=require('vm');const html=fs.readFileSync('web/index.html','utf8');const re=/<script>([\s\S]*?)<\/script>/g;let m,n=0;while((m=re.exec(html))){new vm.Script(m[1],{filename:'web/index.html'});n++;}if(!n)throw new Error('No inline script found');"
+          node --check mcp_server/server.mjs
+          node --check scripts/pre_invocation_hook.mjs
+          node -e "import('node:fs').then(async ({readdirSync,readFileSync})=>{const vm=await import('node:vm');for(const f of readdirSync('lib'))if(f.endsWith('.mjs'))await import('./lib/'+f);const html=readFileSync('web/index.html','utf8');const m=/<script>([\s\S]*?)<\/script>/.exec(html);if(!m)throw new Error('No inline script');new vm.Script(m[1],{filename:'web/index.html'});})"
 
-      - name: Run unit and integration tests
-        run: node scripts/run_python.mjs -m unittest discover -s tests -v
+      - name: Run native Node test suite
+        run: node --test tests/video_annotator.test.mjs

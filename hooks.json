@@ -4,7 +4,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node ./scripts/run_python.mjs ./scripts/pre_invocation_hook.py",
+        "command": "node ./scripts/pre_invocation_hook.mjs",
         "timeout": 8
       }
     ]

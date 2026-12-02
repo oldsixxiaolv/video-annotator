@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "video-annotator",
   "displayName": "Video Annotator",
-  "version": "0.4.1",
-  "description": "Frame-accurate local video annotation workbench for Antigravity: Premiere/Resolve NLE shortcuts, A/B split-slider comparison, audio waveform timeline, spatial boxes & directional arrows, self-healing refresh, bilingual UI, and one-click Send to AI.",
+  "version": "0.5.1",
+  "description": "Minimal frame-accurate video annotation workbench for Antigravity: draw boxes & arrows, compare A/B cuts, scrub waveforms, and send to AI in one click.",
   "logo": "logo.svg",
   "suggestedPrompts": [
     "Open my video in the Video Annotator workbench so I can review it frame by frame",
