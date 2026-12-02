@@ -12,15 +12,34 @@ Scrub any local video frame by frame directly inside Antigravity's right-hand **
   - **Ubuntu / Debian**: `sudo apt-get install ffmpeg`
   - **Windows**: `winget install Gyan.FFmpeg`
 
-## Installation
+## Installation (Antigravity Desktop App & CLI)
 
-### Install directly via Antigravity CLI (recommended)
+All methods below install into the shared `~/.gemini/config/plugins/video-annotator/` directory — **installing once activates the plugin in both the Antigravity Desktop App and Antigravity CLI automatically** (no app restart required).
+
+### Option 1: One-Sentence Prompt in Antigravity Desktop App (Zero CLI)
+
+Paste the following prompt directly into any **Antigravity Desktop App** conversation:
+
+> 帮我把这个仓库安装到 Antigravity 全局插件目录并启用 Sidecar：`https://github.com/oldsixxiaolv/video-annotator`
+
+*(English)*:
+> Install `https://github.com/oldsixxiaolv/video-annotator` into `~/.gemini/config/plugins/video-annotator` and enable its `video-annotator/workbench` sidecar.
+
+### Option 2: Download Release ZIP (Pure GUI / Drag & Drop)
+
+1. Download **`video-annotator-v0.3.2.zip`** from the [**Latest GitHub Release**](https://github.com/oldsixxiaolv/video-annotator/releases/latest).
+2. Extract the `video-annotator` folder into your global plugins directory:
+   - **macOS / Linux**: `~/.gemini/config/plugins/video-annotator/`
+   - **Windows**: `%USERPROFILE%\.gemini\config\plugins\video-annotator\`
+3. Open **Customizations > Installed** in the Antigravity App to confirm **Video Annotator** is enabled, then open **`+` → `Plugins > Video Annotator`** in the right-hand Side Panel.
+
+### Option 3: Install via Antigravity CLI (Syncs to Desktop App)
 
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
 
-### Install from a local clone
+### Option 4: Install from a Local Clone
 
 ```bash
 git clone https://github.com/oldsixxiaolv/video-annotator.git
@@ -29,8 +48,6 @@ agy plugin install ./video-annotator
 ```
 
 *(For local development with live symlinks, you can also run `./scripts/install_local.sh`.)*
-
-Reload Antigravity after installing so the `video-annotator` MCP server is loaded.
 
 ## How It Works (Native Right-Pane Sidecar + Lifecycle Hook + MCP Tools)
 
