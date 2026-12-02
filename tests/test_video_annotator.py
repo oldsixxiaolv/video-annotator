@@ -320,11 +320,14 @@ class VideoAnnotatorTests(unittest.TestCase):
     def test_mcp_stdio_resilience_ndjson_and_content_length(self) -> None:
         server_py = str(REPO_ROOT / "mcp_server" / "server.py")
 
+        env = os.environ.copy()
+        env["VIDEO_ANNOTATOR_DATA_DIR"] = str(Path(self.tmp_dir) / "plugin_data")
         proc = subprocess.Popen(
             [sys.executable, server_py],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=env,
         )
         assert proc.stdin and proc.stdout
         try:
@@ -376,7 +379,8 @@ class VideoAnnotatorTests(unittest.TestCase):
                 ],
             )
             open_tool = next(t for t in cl_resp["result"]["tools"] if t["name"] == "open_video_annotator")
-            self.assertEqual(open_tool["_meta"]["ui"]["resourceUri"], "ui://video-annotator/workbench.html")
+            # open_video_annotator must NOT declare an MCP App aux_pane entrypoint that collides with Sidecar
+            self.assertNotIn("_meta", open_tool)
 
             # 6. open_video_annotator returns structuredContent + resolved watcher_script + video_stream_url
             open_resp = send_raw_line(
@@ -563,6 +567,134 @@ class VideoAnnotatorTests(unittest.TestCase):
         self.assertIn("if (!mcpContextPublished) return;", html)
         self.assertIn("await mcpRequest('ui/update-model-context', { content: [] }, 5000);", html)
         self.assertIn("💬 ${openList.length} Comment", html)
+
+    def test_sidecar_registry_per_window_isolation_and_comment_chip_hooks(self) -> None:
+        from core.registry import SharedSessionRegistry
+
+        reg_file = Path(self.tmp_dir) / "plugin_data" / "sessions.json"
+        reg = SharedSessionRegistry(reg_file)
+        entry = reg.register_video(self.sample_video, conversation_id="conv-window-a")
+        self.assertEqual(reg.list_sessions("conv-window-a")["conversation_session_id"], entry["session_id"])
+        # Brand-new window/conversation must NOT inherit conv-window-a's video so the picker opens cleanly
+        self.assertIsNone(reg.list_sessions("conv-window-b")["conversation_session_id"])
+
+        sidecar_cfg = json.loads((REPO_ROOT / "sidecars" / "workbench" / "sidecar.json").read_text(encoding="utf-8"))
+        self.assertTrue(sidecar_cfg["has_web_ui"])
+        self.assertEqual(sidecar_cfg["ui_config"]["views"][0]["entrypoint"], "SIDECAR_UI_ENTRYPOINT_AUX_PANE")
+
+        html = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("window.sidecar.ui.addArtifactComment(", html)
+        self.assertIn("window.sidecar.agent.sendMessage(", html)
+        self.assertIn("browseNativeFinder", html)
+
+        # End-to-end test of every sidecar_bridge.py subcommand
+        bridge_py = str(REPO_ROOT / "scripts" / "sidecar_bridge.py")
+        env = os.environ.copy()
+        env["VIDEO_ANNOTATOR_DATA_DIR"] = str(Path(self.tmp_dir) / "bridge_data")
+
+        def run_b(args: list[str], stdin_obj: dict | None = None) -> dict:
+            p = subprocess.run(
+                [sys.executable, bridge_py, *args],
+                input=json.dumps(stdin_obj) if stdin_obj is not None else None,
+                capture_output=True,
+                text=True,
+                env=env,
+                check=True,
+            )
+            return json.loads(p.stdout)
+
+        opened = run_b(["open"], {"video_path": str(self.sample_video), "conversation_id": "conv-1"})
+        self.assertNotIn("error", opened)
+        sid = opened["session_id"]
+
+        meta = run_b(["meta", sid])
+        self.assertEqual(meta["name"], self.sample_video.name)
+
+        ann0 = run_b(["get-annotations", sid])
+        self.assertEqual(ann0["annotations"], [])
+
+        put_res = run_b(
+            ["put-annotations"],
+            {
+                "sid": sid,
+                "conversation_id": "conv-1",
+                "annotations": [
+                    {
+                        "id": "ann-test-1",
+                        "time": 0.2,
+                        "frame": 2,
+                        "box": {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4},
+                        "text": "桥接测试",
+                        "status": "open",
+                    }
+                ],
+            },
+        )
+        self.assertTrue(put_res["ok"])
+        self.assertEqual(put_res["count"], 1)
+        self.assertTrue(put_res["comment_sheet_uri"].startswith("file:///"))
+        self.assertTrue(put_res["comment_sheet_uri"].endswith(".md"))
+        anchor = put_res["comment_anchors"]["ann-test-1"]
+        sheet_text = Path(put_res["comment_sheet_path"]).read_text(encoding="utf-8")
+        self.assertIn(anchor, sheet_text)
+        self.assertIn("桥接测试", sheet_text)
+
+        ann1 = run_b(["get-annotations", sid])
+        self.assertEqual(len(ann1["annotations"]), 1)
+        self.assertEqual(ann1["annotations"][0]["text"], "桥接测试")
+
+        sub_res = run_b(["submit", sid])
+        self.assertTrue(sub_res["ok"])
+        self.assertIn("submit_id", sub_res["last_submit"])
+
+        exp_md = run_b(["render-export", sid, "markdown"])
+        self.assertTrue(exp_md["ok"])
+        self.assertIn("桥接测试", exp_md["content"])
+
+        # Verify PreInvocation hook auto-injects open annotations once per change and deduplicates
+        hook_py = str(REPO_ROOT / "scripts" / "pre_invocation_hook.py")
+        hooks_cfg = json.loads((REPO_ROOT / "hooks.json").read_text(encoding="utf-8"))
+        self.assertIn("PreInvocation", hooks_cfg["video-annotator-context"])
+
+        def run_hook(stdin_obj: dict) -> dict:
+            p = subprocess.run(
+                [sys.executable, hook_py],
+                input=json.dumps(stdin_obj),
+                capture_output=True,
+                text=True,
+                env=env,
+                check=True,
+            )
+            return json.loads(p.stdout)
+
+        # Unrelated conversation -> silent {}
+        self.assertEqual(run_hook({"conversationId": "conv-other", "lastUserInput": "你好"}), {})
+
+        # Bound conversation conv-1 -> injects 1 Comment badge + systemMessage on first user message
+        h1 = run_hook({"conversationId": "conv-1", "lastUserInput": "帮我按批注改一下"})
+        self.assertIn("injectSteps", h1)
+        step_msg = h1["injectSteps"][0]["systemMessage"]
+        self.assertIn("桥接测试", step_msg["systemMessage"])
+        self.assertIn("1 Comment", step_msg["systemMessage"])
+
+        # Repeated invocation with unchanged open annotations -> deduplicated {}
+        self.assertEqual(run_hook({"conversationId": "conv-1", "lastUserInput": "继续"}), {})
+
+        # Adding a 2nd annotation -> re-triggers with 2 Comments
+        run_b(
+            ["put-annotations"],
+            {
+                "sid": sid,
+                "conversation_id": "conv-1",
+                "annotations": [
+                    {"id": "ann-test-1", "time": 0.2, "frame": 2, "text": "桥接测试", "status": "open"},
+                    {"id": "ann-test-2", "time": 0.5, "frame": 15, "text": "第二处修改", "status": "open"},
+                ],
+            },
+        )
+        h2 = run_hook({"conversationId": "conv-1", "lastUserInput": "这两处一起改"})
+        self.assertIn("2 Comments", h2["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("第二处修改", h2["injectSteps"][0]["systemMessage"]["systemMessage"])
 
 
 if __name__ == "__main__":

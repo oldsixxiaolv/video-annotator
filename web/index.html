@@ -29,10 +29,11 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font-family: var(--sans);
+    margin: 0 !important;
+    padding: 0 !important;
+    background: var(--bg) !important;
+    color: var(--text) !important;
+    font-family: var(--sans) !important;
     -webkit-font-smoothing: antialiased;
     display: flex;
     flex-direction: column;
@@ -743,12 +744,100 @@
       animation-duration: 0.01ms !important;
     }
   }
+
+  /* ── Built-in Video Picker Drawer (for Sidecar aux_pane launch) ──── */
+  .picker-backdrop {
+    position: fixed;
+    inset: 44px 0 0 0;
+    background: rgba(9, 9, 11, 0.78);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 40;
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+  .picker-backdrop.open { display: flex; }
+  .picker-panel {
+    width: 100%;
+    max-width: 560px;
+    max-height: calc(100vh - 96px);
+    background: var(--surface);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 12px;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .picker-head {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .picker-input-row {
+    padding: 10px 14px;
+    display: flex;
+    gap: 8px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .picker-input {
+    flex: 1;
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--hairline);
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    outline: none;
+  }
+  .picker-input:focus { border-color: var(--accent); }
+  .picker-list {
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .picker-item {
+    width: 100%;
+    text-align: left;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 7px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+  .picker-item-name {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
+    word-break: break-all;
+  }
+  .picker-item-sub {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-3);
+    word-break: break-all;
+  }
 </style>
 </head>
 <body>
 <header>
   <div class="brand">
     <span class="live-dot" id="liveDot"></span>
+    <button class="btn-subtle" id="btnOpenPicker" title="选择或切换本地视频">
+      <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      视频
+    </button>
     <select id="sessionSelect" class="session-picker" style="display:none" aria-label="切换视频"></select>
     <span class="video-title" id="videoTitle">Loading...</span>
     <span class="meta-pill" id="metaPill">-- fps</span>
@@ -766,6 +855,34 @@
     </button>
   </div>
 </header>
+
+<div class="picker-backdrop" id="pickerBackdrop">
+  <div class="picker-panel">
+    <div class="picker-head">
+      <span>选择要批注的本地视频</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button class="btn-subtle" id="btnBrowseFinder" title="唤起 macOS 访达窗口选择文件">
+          <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          系统访达弹窗
+        </button>
+        <button class="btn-subtle" id="btnClosePicker">关闭</button>
+      </div>
+    </div>
+    <div style="padding:8px 14px;border-bottom:1px solid var(--hairline);display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+      <button class="btn-primary" id="tabRecentVideos" style="padding:4px 10px;font-size:12px;">最近视频</button>
+      <button class="btn-subtle" id="tabBrowseFolders" style="padding:4px 10px;font-size:12px;">浏览本地文件夹</button>
+      <div id="folderShortcuts" style="display:none;gap:4px;margin-left:auto;flex-wrap:wrap;"></div>
+    </div>
+    <div class="picker-input-row">
+      <input class="picker-input" id="pickerPathInput" placeholder="粘贴本地视频路径或目录路径回车打开…" />
+      <button class="btn-subtle" id="btnLoadPath">打开</button>
+    </div>
+    <div id="pickerSubhead" style="padding:8px 14px 4px;font-size:11px;color:var(--text-3);font-weight:500;font-family:var(--mono);word-break:break-all;">工作区与桌面/下载/开发目录最近视频（点击直接加载）</div>
+    <div class="picker-list" id="pickerList">
+      <div style="padding:14px;color:var(--text-3);font-size:12px;">正在扫描最近视频…</div>
+    </div>
+  </div>
+</div>
 
 <main>
   <section class="stage">
@@ -900,11 +1017,122 @@ const btnSendToAI = document.getElementById('btnSendToAI');
 const sendAILabel = document.getElementById('sendAILabel');
 const toast = document.getElementById('toast');
 const toastMsg = document.getElementById('toastMsg');
+const btnOpenPicker = document.getElementById('btnOpenPicker');
+const btnClosePicker = document.getElementById('btnClosePicker');
+const btnBrowseFinder = document.getElementById('btnBrowseFinder');
+const tabRecentVideos = document.getElementById('tabRecentVideos');
+const tabBrowseFolders = document.getElementById('tabBrowseFolders');
+const folderShortcuts = document.getElementById('folderShortcuts');
+const pickerSubhead = document.getElementById('pickerSubhead');
+const pickerBackdrop = document.getElementById('pickerBackdrop');
+const pickerPathInput = document.getElementById('pickerPathInput');
+const btnLoadPath = document.getElementById('btnLoadPath');
+const pickerList = document.getElementById('pickerList');
 
 let sessionId = null;
 let activeVideoPath = null;
 let activeVideoStreamUrl = null;
+let activeCommentSheetUri = '';
+let activeCommentAnchors = {};
 let mcpMode = false;
+const sidecarMode = Boolean(window.sidecar && typeof window.sidecar.fetch === 'function');
+const currentConvId = (window.sidecar && window.sidecar.conversationId) || new URLSearchParams(window.location.search).get('conversationId') || '';
+if (!sidecarMode && btnOpenPicker) {
+  btnOpenPicker.style.display = 'none';
+}
+let lastKnownConvSession = null;
+let pickerMode = 'recent';
+let currentBrowseDir = '';
+let finderAbortCtrl = null;
+
+function sidecarDiag(event, detail = {}) {
+  if (!sidecarMode) return;
+  apiFetch('/api/client-log', {
+    method: 'POST',
+    body: JSON.stringify({ event, convId: currentConvId, ts: new Date().toISOString(), ...detail }),
+  }).catch(() => {});
+}
+
+if (sidecarMode) {
+  sidecarDiag('boot', {
+    hasAddArtifactComment: Boolean(window.sidecar?.ui?.addArtifactComment),
+    uiKeys: Object.keys(window.sidecar?.ui || {}),
+    parentNeSelf: window.parent !== window,
+    parentEqTop: window.parent === window.top,
+    pathname: window.location.pathname,
+  });
+  window.addEventListener('message', (ev) => {
+    const msgType = ev?.data?.type || ev?.data?.method || '';
+    if (msgType && msgType !== 'theme-change') {
+      sidecarDiag('host-message', { msgType, keys: Object.keys(ev.data || {}) });
+    }
+  });
+}
+
+function apiFetch(url, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (!headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const fallbackToken = window.__VA_SIDECAR_TOKEN__ || new URLSearchParams(window.location.search).get('token') || '';
+  if (fallbackToken && !headers.has('X-Sidecar-Token')) {
+    headers.set('X-Sidecar-Token', fallbackToken);
+  }
+  if (sidecarMode) return window.sidecar.fetch(url, { ...options, headers });
+  return fetch(url, { ...options, headers });
+}
+
+async function getWorkspaceUrisFast() {
+  if (!window.sidecar?.getWorkspaceUris) return [];
+  try {
+    return await Promise.race([
+      window.sidecar.getWorkspaceUris(),
+      new Promise((resolve) => setTimeout(() => resolve([]), 250)),
+    ]);
+  } catch {
+    return [];
+  }
+}
+
+function buildFallbackAnchor(item) {
+  const tStart = fmtTime(item.time);
+  const tc = item.end_time != null && item.end_frame != null
+    ? `${tStart} -> ${fmtTime(item.end_time)} (F${item.frame}-F${item.end_frame})`
+    : `${tStart} (Frame ${item.frame})`;
+  if (item.box) {
+    return `[${item.id}] ${tc} · Box(${item.box.x.toFixed(2)}, ${item.box.y.toFixed(2)}, ${item.box.w.toFixed(2)}x${item.box.h.toFixed(2)})`;
+  }
+  return `[${item.id}] ${tc}`;
+}
+
+function attachSidecarCommentChip(item) {
+  if (!sidecarMode || !window.sidecar?.ui?.addArtifactComment) return;
+  const tc = item.end_time != null
+    ? `${fmtTime(item.time)} → ${fmtTime(item.end_time)} (F${item.frame}–F${item.end_frame})`
+    : `${fmtTime(item.time)} (Frame ${item.frame})`;
+  const boxStr = item.box
+    ? ` · 红框[${item.box.x.toFixed(2)}, ${item.box.y.toFixed(2)}, ${item.box.w.toFixed(2)}×${item.box.h.toFixed(2)}]`
+    : '';
+  const selectionLabel = `${tc}${boxStr}`;
+  const sidecarUri = 'sidecar://video-annotator/workbench/';
+  try {
+    window.sidecar.ui.addArtifactComment({
+      uri: sidecarUri,
+      pageTitle: meta.name || 'Video Annotator',
+      selection: selectionLabel,
+      comment: item.text,
+    });
+    sidecarDiag('addArtifactComment-sent', {
+      uri: sidecarUri,
+      selection: selectionLabel,
+      pageTitle: meta.name || 'Video Annotator',
+      userActive: Boolean(navigator.userActivation?.isActive),
+    });
+  } catch (err) {
+    sidecarDiag('addArtifactComment-error', { error: String(err?.message || err) });
+    console.warn('addArtifactComment failed:', err);
+  }
+}
 let meta = { fps: 30, duration: 1, total_frames: 30, width: 1920, height: 1080 };
 let annotations = [];
 let activeId = null;
@@ -1550,11 +1778,16 @@ async function drainPersistQueue() {
           continue;
         }
 
-        const res = await fetch(`/api/session/${targetSid}/annotations`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ annotations }),
-        });
+        const res = sidecarMode
+          ? await apiFetch('/api/session-annotations', {
+              method: 'POST',
+              body: JSON.stringify({ sid: targetSid, conversationId: currentConvId, annotations }),
+            })
+          : await fetch(`/api/session/${targetSid}/annotations`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ annotations }),
+            });
         if (targetSid !== sessionId) {
           lastOk = false;
           break;
@@ -1571,6 +1804,12 @@ async function drainPersistQueue() {
         }
         if (res.ok) {
           const data = await res.json();
+          if (data.comment_sheet_uri) {
+            activeCommentSheetUri = data.comment_sheet_uri;
+          }
+          if (data.comment_anchors && typeof data.comment_anchors === 'object') {
+            activeCommentAnchors = data.comment_anchors;
+          }
           if (gen === persistGen && !persistPending && data.document && Array.isArray(data.document.annotations)) {
             annotations = data.document.annotations;
             lastSyncedUpdatedAt = data.document.updated_at || lastSyncedUpdatedAt;
@@ -1668,7 +1907,12 @@ function submitComment() {
     spanStart = null;
     spanEnd = null;
     updateComposerControls();
-    persist('已加入批注列表').then(renderAll);
+    persist(sidecarMode ? '已加入批注并同步到对话框' : '已加入批注列表').then((savedOk) => {
+      if (savedOk) {
+        attachSidecarCommentChip(item);
+      }
+      renderAll();
+    });
   }
   return true;
 }
@@ -1698,6 +1942,27 @@ async function sendBatchToAI() {
   btnSendToAI.disabled = true;
   sendAILabel.textContent = '发送中…';
   try {
+    const promptText = `请处理我在视频中提交的 ${openCount} 条批注（可调用 list_annotations 与 extract_annotation_frames 查看对应帧与红框，处理完调用 update_annotation_status 标为 resolved）：\n\n${formatAnnotationsSummary(openItems)}`;
+
+    if (sidecarMode && window.sidecar?.agent) {
+      await apiFetch('/api/session-submit', {
+        method: 'POST',
+        body: JSON.stringify({ sid: sessionId }),
+      });
+      const convId = window.sidecar.conversationId || new URLSearchParams(window.location.search).get('conversationId') || '';
+      if (convId) {
+        await window.sidecar.agent.sendMessage(promptText, convId);
+      } else {
+        const created = await window.sidecar.agent.startConversation(promptText, `视频批注 · ${meta.name || 'Video'}`);
+        const newConvId = created?.conversationId || created?.response?.conversationId;
+        if (newConvId && window.sidecar.ui?.toggleConversation) {
+          window.sidecar.ui.toggleConversation(newConvId);
+        }
+      }
+      showToast(`已将 ${openCount} 条批注直接发进对话`);
+      return;
+    }
+
     if (mcpMode) {
       await syncMcpModelContext();
       await mcpRequest('ui/message', {
@@ -1705,7 +1970,7 @@ async function sendBatchToAI() {
         content: [
           {
             type: 'text',
-            text: `请处理我在视频中提交的 ${openCount} 条批注（可调用 extract_annotation_frames 查看对应帧与红框）：\n\n${formatAnnotationsSummary(openItems)}`,
+            text: promptText,
           },
         ],
       });
@@ -2040,7 +2305,9 @@ async function loadSession(sid) {
 
   let metaRes;
   try {
-    metaRes = await fetch(`/api/session/${sid}/meta`, { signal: ctrl.signal });
+    metaRes = sidecarMode
+      ? await apiFetch(`/api/session-meta?sid=${encodeURIComponent(sid)}`, { signal: ctrl.signal })
+      : await fetch(`/api/session/${sid}/meta`, { signal: ctrl.signal });
   } catch (err) {
     if (err && err.name === 'AbortError') return;
     videoTitle.textContent = '无法连接本地工作台服务';
@@ -2048,11 +2315,12 @@ async function loadSession(sid) {
   }
   if (myGen !== loadGen || sid !== sessionId) return;
   if (!metaRes.ok) {
-    videoTitle.textContent = '无法加载视频会话';
+    videoTitle.textContent = '请选择本地视频';
     return;
   }
   meta = await metaRes.json();
   if (myGen !== loadGen || sid !== sessionId) return;
+  activeVideoPath = meta.path || activeVideoPath;
 
   videoTitle.textContent = meta.name;
   document.title = `${meta.name} — Video Annotator`;
@@ -2062,9 +2330,12 @@ async function loadSession(sid) {
     videoFrame.style.aspectRatio = `${meta.width} / ${meta.height}`;
   }
 
-  player.src = `/api/session/${sid}/video`;
+  player.src = `/api/session/${sid}/video?v=${meta.size_bytes || 0}`;
   try {
-    const annRes = await fetch(`/api/session/${sid}/annotations`, { signal: ctrl.signal });
+    const convParam = currentConvId ? `&conversationId=${encodeURIComponent(currentConvId)}` : '';
+    const annRes = sidecarMode
+      ? await apiFetch(`/api/session-annotations?sid=${encodeURIComponent(sid)}${convParam}`, { signal: ctrl.signal })
+      : await fetch(`/api/session/${sid}/annotations`, { signal: ctrl.signal });
     if (myGen !== loadGen || sid !== sessionId) return;
     if (annRes.status === 422) {
       const errBody = await annRes.json().catch(() => ({}));
@@ -2085,6 +2356,12 @@ async function loadSession(sid) {
     }
     const annDoc = await annRes.json();
     if (myGen !== loadGen || sid !== sessionId) return;
+    if (annDoc.comment_sheet_uri) {
+      activeCommentSheetUri = annDoc.comment_sheet_uri;
+    }
+    if (annDoc.comment_anchors && typeof annDoc.comment_anchors === 'object') {
+      activeCommentAnchors = annDoc.comment_anchors;
+    }
     annotations = Array.isArray(annDoc.annotations) ? annDoc.annotations : [];
     lastSyncedUpdatedAt = annDoc.updated_at || null;
     syncLabel.textContent = '已保存';
@@ -2099,13 +2376,247 @@ async function loadSession(sid) {
   }
 }
 
+async function openVideoByPath(videoPath) {
+  const clean = (videoPath || '').trim();
+  if (!clean) return;
+  try {
+    const res = await apiFetch('/api/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ video_path: clean, conversationId: currentConvId }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      showToast(data.error || '无法打开该视频');
+      return;
+    }
+    pickerBackdrop.classList.remove('open');
+    lastKnownConvSession = data.session_id;
+    await refreshSessionsDropdown(data.session_id);
+    await loadSession(data.session_id);
+    showToast(`已加载：${data.meta?.name || clean}`);
+  } catch {
+    showToast('打开视频失败，请检查路径');
+  }
+}
+
+async function browseNativeFinder() {
+  if (!sidecarMode) return;
+  if (finderAbortCtrl) {
+    finderAbortCtrl.abort();
+    finderAbortCtrl = null;
+    btnBrowseFinder.textContent = '系统访达弹窗';
+    return;
+  }
+  const ctrl = new AbortController();
+  finderAbortCtrl = ctrl;
+  const origHtml = btnBrowseFinder.innerHTML;
+  btnBrowseFinder.textContent = '点击取消等待访达…';
+  try {
+    const res = await apiFetch('/api/pick-file', {
+      method: 'POST',
+      body: JSON.stringify({ conversationId: currentConvId }),
+      signal: ctrl.signal,
+    });
+    const data = await res.json();
+    if (data.cancelled) return;
+    if (!res.ok || data.error) {
+      showToast(data.error || '无法加载所选视频');
+      return;
+    }
+    pickerBackdrop.classList.remove('open');
+    lastKnownConvSession = data.session_id;
+    await refreshSessionsDropdown(data.session_id);
+    await loadSession(data.session_id);
+    showToast(`已加载：${data.meta?.name || '视频'}`);
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    showToast('可直接用下方「浏览本地文件夹」点选视频');
+  } finally {
+    finderAbortCtrl = null;
+    btnBrowseFinder.innerHTML = origHtml;
+  }
+}
+
+async function loadRecentVideosList() {
+  pickerMode = 'recent';
+  tabRecentVideos.className = 'btn-primary';
+  tabBrowseFolders.className = 'btn-subtle';
+  folderShortcuts.style.display = 'none';
+  pickerSubhead.textContent = '工作区与桌面 / 下载 / 开发目录最近视频（点击直接加载）';
+  pickerList.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:12px;">正在扫描最近视频…</div>';
+  try {
+    const workspaceUris = await getWorkspaceUrisFast();
+    const res = await apiFetch('/api/discover', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceUris }),
+    });
+    const data = await res.json();
+    const videos = Array.isArray(data.videos) ? data.videos : [];
+    if (videos.length === 0) {
+      pickerList.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:12px;">未找到最近视频，请切到上方「浏览本地文件夹」选择目录。</div>';
+      return;
+    }
+    pickerList.innerHTML = '';
+    for (const v of videos) {
+      const btn = document.createElement('button');
+      btn.className = 'picker-item';
+      const mb = (Number(v.size_bytes || 0) / (1024 * 1024)).toFixed(1);
+      btn.innerHTML = `<span class="picker-item-name">🎬 ${v.name}</span><span class="picker-item-sub">${mb} MB · ${v.parent}</span>`;
+      btn.onclick = () => openVideoByPath(v.path);
+      pickerList.appendChild(btn);
+    }
+  } catch {
+    pickerList.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:12px;">扫描失败，请切到「浏览本地文件夹」或粘贴路径。</div>';
+  }
+}
+
+async function loadFolderBrowser(targetDir = '') {
+  pickerMode = 'folders';
+  tabRecentVideos.className = 'btn-subtle';
+  tabBrowseFolders.className = 'btn-primary';
+  folderShortcuts.style.display = 'flex';
+  pickerList.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:12px;">正在读取目录…</div>';
+  try {
+    const res = await apiFetch('/api/browse-dir', {
+      method: 'POST',
+      body: JSON.stringify({ dir: targetDir || currentBrowseDir }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      pickerList.innerHTML = `<div style="padding:14px;color:#fda4af;font-size:12px;">${data.error || '读取目录失败'}</div>`;
+      return;
+    }
+    currentBrowseDir = data.current_dir || '';
+    pickerSubhead.textContent = `当前目录：${currentBrowseDir}`;
+
+    folderShortcuts.innerHTML = '';
+    for (const sc of (data.shortcuts || [])) {
+      const b = document.createElement('button');
+      b.className = 'btn-subtle';
+      b.style.cssText = 'padding:2px 8px;font-size:11px;';
+      b.textContent = sc.label;
+      b.onclick = () => loadFolderBrowser(sc.path);
+      folderShortcuts.appendChild(b);
+    }
+
+    pickerList.innerHTML = '';
+    if (data.parent_dir) {
+      const upBtn = document.createElement('button');
+      upBtn.className = 'picker-item';
+      upBtn.innerHTML = `<span class="picker-item-name">⬆️ .. （返回上级目录）</span><span class="picker-item-sub">${data.parent_dir}</span>`;
+      upBtn.onclick = () => loadFolderBrowser(data.parent_dir);
+      pickerList.appendChild(upBtn);
+    }
+    for (const v of (data.videos || [])) {
+      const btn = document.createElement('button');
+      btn.className = 'picker-item';
+      const mb = (Number(v.size_bytes || 0) / (1024 * 1024)).toFixed(1);
+      btn.innerHTML = `<span class="picker-item-name" style="color:#60a5fa;">🎬 ${v.name}</span><span class="picker-item-sub">${mb} MB · 点击直接打开批注</span>`;
+      btn.onclick = () => openVideoByPath(v.path);
+      pickerList.appendChild(btn);
+    }
+    for (const d of (data.dirs || [])) {
+      const btn = document.createElement('button');
+      btn.className = 'picker-item';
+      btn.innerHTML = `<span class="picker-item-name">📁 ${d.name}</span>`;
+      btn.onclick = () => loadFolderBrowser(d.path);
+      pickerList.appendChild(btn);
+    }
+    if ((data.videos || []).length === 0 && (data.dirs || []).length === 0) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:14px;color:var(--text-3);font-size:12px;';
+      empty.textContent = '该目录下没有视频文件或子文件夹';
+      pickerList.appendChild(empty);
+    }
+  } catch {
+    pickerList.innerHTML = '<div style="padding:14px;color:#fda4af;font-size:12px;">读取目录失败，请重试</div>';
+  }
+}
+
+async function openVideoPicker() {
+  pickerBackdrop.classList.add('open');
+  if (!sidecarMode) {
+    if (btnBrowseFinder) btnBrowseFinder.style.display = 'none';
+    pickerPathInput.focus();
+    pickerList.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:12px;">在上方粘贴本地视频绝对路径即可打开。</div>';
+    return;
+  }
+  if (pickerMode === 'folders') {
+    await loadFolderBrowser(currentBrowseDir);
+  } else {
+    await loadRecentVideosList();
+  }
+}
+
+btnOpenPicker.onclick = openVideoPicker;
+if (btnBrowseFinder) btnBrowseFinder.onclick = browseNativeFinder;
+if (tabRecentVideos) tabRecentVideos.onclick = () => loadRecentVideosList();
+if (tabBrowseFolders) tabBrowseFolders.onclick = () => loadFolderBrowser(currentBrowseDir);
+btnClosePicker.onclick = () => pickerBackdrop.classList.remove('open');
+pickerBackdrop.addEventListener('click', (e) => {
+  if (e.target === pickerBackdrop) pickerBackdrop.classList.remove('open');
+});
+btnLoadPath.onclick = () => {
+  const val = (pickerPathInput.value || '').trim();
+  if (!val) return;
+  if (/\.(mp4|mov|webm|m4v|mkv)$/i.test(val.replace(/['"]/g, ''))) {
+    openVideoByPath(val);
+  } else {
+    loadFolderBrowser(val);
+  }
+};
+pickerPathInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    btnLoadPath.click();
+  } else if (e.key === 'Escape') {
+    pickerBackdrop.classList.remove('open');
+  }
+});
+
+async function refreshSessionsDropdown(selectedSid) {
+  const qs = sidecarMode && currentConvId ? `?conversationId=${encodeURIComponent(currentConvId)}` : '';
+  const res = await apiFetch(`/api/sessions${qs}`);
+  const data = await res.json();
+  const sessions = data.sessions || [];
+  if (data.conversation_session_id) {
+    lastKnownConvSession = data.conversation_session_id;
+  }
+  if (sessions.length > 1) {
+    sessionSelect.style.display = 'inline-block';
+    sessionSelect.innerHTML = '';
+    for (const s of sessions) {
+      const opt = document.createElement('option');
+      opt.value = s.session_id;
+      opt.textContent = s.name;
+      sessionSelect.appendChild(opt);
+    }
+    sessionSelect.onchange = () => {
+      const next = sessionSelect.value;
+      if (hasDirtyDraft() && !window.confirm('当前输入框还有未保存的批注草稿，切换视频会丢失草稿，确认切换？')) {
+        sessionSelect.value = sessionId;
+        return;
+      }
+      if (!sidecarMode) {
+        history.replaceState(null, '', `/?session=${encodeURIComponent(next)}`);
+      }
+      loadSession(next);
+    };
+    if (selectedSid) sessionSelect.value = selectedSid;
+  } else {
+    sessionSelect.style.display = 'none';
+  }
+  return data;
+}
+
 async function tryInitMcpApp() {
-  if (window.parent === window) return false;
+  if (sidecarMode || window.parent === window) return false;
   try {
     await mcpRequest(
       'ui/initialize',
       {
-        appInfo: { name: 'video-annotator', version: '0.2.0' },
+        appInfo: { name: 'video-annotator', version: '0.3.0' },
         appCapabilities: {},
         protocolVersion: '2026-01-26',
       },
@@ -2130,37 +2641,38 @@ async function boot() {
   if (await tryInitMcpApp()) {
     return;
   }
+  if (sidecarMode) {
+    syncLabel.textContent = '已连接右侧栏';
+  }
   const params = new URLSearchParams(window.location.search);
   const requested = params.get('session');
-  const res = await fetch('/api/sessions');
-  const data = await res.json();
+  const data = await refreshSessionsDropdown(requested);
   const sessions = data.sessions || [];
+
+  // In Sidecar mode: each window/conversation starts fresh with the Video Picker
+  // unless this conversation (or explicit ?session=) already bound a video!
+  if (sidecarMode) {
+    const convSid = (requested && sessions.some(s => s.session_id === requested))
+      ? requested
+      : data.conversation_session_id;
+    if (!convSid) {
+      videoTitle.textContent = '请选择本地视频';
+      startExternalSyncLoop();
+      openVideoPicker();
+      return;
+    }
+    sessionSelect.value = convSid;
+    await loadSession(convSid);
+    return;
+  }
+
   if (sessions.length === 0) {
     videoTitle.textContent = '尚未注册视频会话';
     return;
   }
-  if (sessions.length > 1) {
-    sessionSelect.style.display = 'inline-block';
-    sessionSelect.innerHTML = '';
-    for (const s of sessions) {
-      const opt = document.createElement('option');
-      opt.value = s.session_id;
-      opt.textContent = s.name;
-      sessionSelect.appendChild(opt);
-    }
-    sessionSelect.onchange = () => {
-      const next = sessionSelect.value;
-      if (hasDirtyDraft() && !window.confirm('当前输入框还有未保存的批注草稿，切换视频会丢失草稿，确认切换？')) {
-        sessionSelect.value = sessionId;
-        return;
-      }
-      history.replaceState(null, '', `/?session=${encodeURIComponent(next)}`);
-      loadSession(next);
-    };
-  }
   const initial = (requested && sessions.some(s => s.session_id === requested))
     ? requested
-    : sessions[sessions.length - 1].session_id;
+    : (data.latest_session_id || sessions[sessions.length - 1].session_id);
   sessionSelect.value = initial;
   await loadSession(initial);
 }
@@ -2169,6 +2681,23 @@ function startExternalSyncLoop() {
   if (externalSyncTimer !== null) return;
   externalSyncTimer = setInterval(async () => {
     if (document.hidden || persistInFlight || persistPending || sidecarCorrupt || editingId !== null) return;
+    if (sidecarMode && currentConvId && !hasDirtyDraft()) {
+      try {
+        const sres = await apiFetch(`/api/sessions?conversationId=${encodeURIComponent(currentConvId)}`);
+        if (sres.ok) {
+          const sdata = await sres.json();
+          if (sdata.conversation_session_id && sdata.conversation_session_id !== lastKnownConvSession) {
+            lastKnownConvSession = sdata.conversation_session_id;
+            pickerBackdrop.classList.remove('open');
+            await refreshSessionsDropdown(sdata.conversation_session_id);
+            await loadSession(sdata.conversation_session_id);
+            return;
+          }
+        }
+      } catch {
+        // Ignore transient poll hiccups
+      }
+    }
     if (!sessionId && !mcpMode) return;
     const targetSid = sessionId;
     try {
@@ -2176,6 +2705,13 @@ function startExternalSyncLoop() {
       if (mcpMode && activeVideoPath) {
         const res = await mcpCallServerTool('list_annotations', { video_path: activeVideoPath });
         doc = { annotations: res.annotations || [], updated_at: JSON.stringify(res.annotations || []) };
+      } else if (sidecarMode && targetSid) {
+        const convParam = currentConvId ? `&conversationId=${encodeURIComponent(currentConvId)}` : '';
+        const res = await apiFetch(`/api/session-annotations?sid=${encodeURIComponent(targetSid)}${convParam}`);
+        if (!res.ok || targetSid !== sessionId) return;
+        doc = await res.json();
+        if (doc.comment_sheet_uri) activeCommentSheetUri = doc.comment_sheet_uri;
+        if (doc.comment_anchors && typeof doc.comment_anchors === 'object') activeCommentAnchors = doc.comment_anchors;
       } else if (targetSid) {
         const res = await fetch(`/api/session/${targetSid}/annotations`);
         if (!res.ok || targetSid !== sessionId) return;

@@ -16,6 +16,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from core.exporter import export_annotations, extract_annotation_frames
 from core.probe import probe_video
+from core.registry import SharedSessionRegistry
 from core.store import AnnotationStore
 from server.web import WEB_DIR, WorkbenchManager
 
@@ -32,9 +33,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "open_video_annotator",
         "description": (
-            "Probe a local video with ffprobe, register it in the local frame-accurate "
-            "Video Annotator workbench, and return structured session metadata + localhost URL. "
-            "Renders natively as an Antigravity MCP App when supported by the host."
+            "Optional helper to pre-load a specific local video into the right-pane Video Annotator "
+            "Sidecar when the user explicitly names a video in chat. Normally the user opens "
+            "Plugins > Video Annotator directly in the right pane and selects any video themselves."
         ),
         "inputSchema": {
             "type": "object",
@@ -44,14 +45,7 @@ TOOLS: list[dict[str, Any]] = [
                     "description": "Absolute path to a local video file (.mp4, .mov, .webm, etc.).",
                 }
             },
-            "required": ["video_path"],
             "additionalProperties": False,
-        },
-        "_meta": {
-            "ui": {
-                "resourceUri": UI_RESOURCE_URI,
-            },
-            "ui/resourceUri": UI_RESOURCE_URI,
         },
     },
     {
@@ -321,8 +315,10 @@ class VideoAnnotatorMCP:
             arguments = params.get("arguments") or {}
             if not isinstance(arguments, dict):
                 return self._error(req_id, -32602, "Invalid params: tool arguments must be an object")
+            call_meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+            conv_id = str(call_meta.get("antigravity.google/conversation_id") or "").strip() or None
             try:
-                result = self._call_tool(str(name), arguments)
+                result = self._call_tool(str(name), arguments, conv_id=conv_id)
                 return self._ok(
                     req_id,
                     {
@@ -347,12 +343,24 @@ class VideoAnnotatorMCP:
 
         return self._error(req_id, -32601, f"Method not found: {method}")
 
-    def _call_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    def _call_tool(self, name: str, args: dict[str, Any], conv_id: str | None = None) -> dict[str, Any]:
         if name == "open_video_annotator":
+            reg = SharedSessionRegistry()
             video_path = args.get("video_path")
             if not video_path:
-                raise ValueError("video_path is required")
+                latest = reg.get_session(None)
+                if not latest:
+                    return {
+                        "sidecar_url": "sidecar://video-annotator/workbench/",
+                        "session_id": None,
+                        "video": None,
+                        "existing_annotation_count": 0,
+                    }
+                video_path = latest["video_path"]
+            shared_entry = reg.register_video(video_path, conversation_id=conv_id)
             opened = self.workbench.open_video(video_path)
+            opened["sidecar_url"] = "sidecar://video-annotator/workbench/"
+            opened["shared_session_id"] = shared_entry["session_id"]
             opened["watcher_script"] = str(REPO_ROOT / "scripts" / "watch_annotations.py")
             return opened
 

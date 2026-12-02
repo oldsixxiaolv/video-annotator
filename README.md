@@ -2,7 +2,7 @@
 
 Frame-accurate, human-in-the-loop local video annotation workbench built for **Google Antigravity**.
 
-Scrub any local video frame by frame inside Antigravity's built-in browser, drag red spatial bounding boxes locked to exact integer frames, mark optional time spans, batch-submit review comments to your agent, and let the agent inspect exact annotated keyframe PNGs via MCP.
+Scrub any local video frame by frame directly inside Antigravity's right-hand **Side Panel** (`Plugins > Video Annotator`), pick any local video without prompting the AI first, drag red spatial bounding boxes locked to exact integer frames, mark optional time spans, and submit review comments straight to your agent in one click (or simply type in the chat box).
 
 ## Prerequisites
 
@@ -32,16 +32,18 @@ agy plugin install ./video-annotator
 
 Reload Antigravity after installing so the `video-annotator` MCP server is loaded.
 
-## How It Works (Dual-Mode: Native MCP App + Browser Fallback)
+## How It Works (Native Right-Pane Sidecar + Lifecycle Hook + MCP Tools)
 
-1. **Open**: Ask Antigravity *"Open `/path/to/video.mp4` in Video Annotator"*. The agent calls `open_video_annotator`, which binds the SEP-1865 MCP App resource (`ui://video-annotator/workbench.html`, MIME `text/html;profile=mcp-app`) with Antigravity `aux_pane` entrypoint support.
+1. **Open Anywhere**: In any Antigravity window, click **`+`** in the right-hand Side Panel → **`Plugins > Video Annotator`** (`sidecar://video-annotator/workbench/`), then select any local video via the built-in folder browser, recent workspace list, or macOS Finder dialog. *(Or ask the agent to open a specific video path via `open_video_annotator`.)*
 2. **Annotate**:
    - Play/pause (`Space` / `K`), step exact integer frames (`←` / `→` or `,` / `.`), jump ±1s (`J` / `L`), or scrub the pointer-captured timeline.
    - Drag directly on any paused frame to draw a red bounding box (strictly integer-frame-locked — disappears immediately when you move to another frame).
    - Optionally click **+ 标成时间段** to mark a multi-frame span.
-   - Press `Cmd/Ctrl + Enter` to queue as many annotations as you want quietly. In MCP App mode, every queued edit syncs silently to the model context via **`ui/update-model-context`** (just like inline code comments — never interrupting your flow).
-3. **Batch Submit**: Either click **发送给 AI (N)** (invoking **`ui/message`** directly into the conversation) or simply press Enter in Antigravity's chat box with your follow-up instruction.
-4. **Inspect & Act**: Antigravity calls `list_annotations` and `extract_annotation_frames` (rendering exact keyframe PNGs with clamped red bounding boxes), visually inspects each marked frame, applies edits or exports deliverables, and marks handled items `resolved` via `update_annotation_status`.
+   - Press `Cmd/Ctrl + Enter` (or **加入批注**) to record each annotation into `<video_stem>.annotations.json`.
+3. **Send to Agent**:
+   - **One-Click Wakeup**: Click **发送给 AI (N)** inside the workbench (`window.sidecar.agent.sendMessage`) to post all open annotations directly into the active conversation and wake the agent immediately; **or**
+   - **Type in Chat Box**: Simply type your follow-up message in Antigravity's left-hand chat input box — the bundled `PreInvocation` hook (`hooks.json`) automatically attaches any newly added/updated open annotations for this window's video.
+4. **Inspect & Act**: Antigravity calls `list_annotations` and `extract_annotation_frames` (rendering exact keyframe PNGs with clamped red bounding boxes), visually inspects each marked frame, applies edits or exports deliverables, and marks handled items `resolved` via `update_annotation_status` (live-synced back into the right-pane UI).
 
 ## MCP Tools
 

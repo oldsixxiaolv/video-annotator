@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "video-annotator",
   "displayName": "Video Annotator",
-  "version": "0.2.0",
+  "version": "0.3.2",
   "description": "Frame-accurate local video annotation workbench for Antigravity: scrub to exact frames, mark spatial boxes and time ranges in the built-in browser, and feed structured annotations + annotated frames directly back to your agent.",
   "logo": "logo.svg",
   "suggestedPrompts": [

@@ -1,0 +1,12 @@
+{
+  "video-annotator-context": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/pre_invocation_hook.py",
+        "timeout": 5
+      }
+    ]
+  }
+}
