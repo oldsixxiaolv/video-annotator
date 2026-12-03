@@ -6,7 +6,8 @@
  * - Short-video media plane (`<=96 MiB`): stateless `2 MiB` `/api/video-chunk` fetches -> client `Blob` URL (`0` sockets during playback!).
  * - Giant-video media plane (`>96 MiB`, e.g. 2GB 4K): stateless `/api/video-segment` (`ffmpeg -c copy` 6s keyframe fMP4 in ~50ms) -> client `MediaSource` (MSE) rolling buffer (`0` persistent sockets!).
  */
-import { closeSync, createReadStream, openSync, readFileSync, readSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { open as fsOpen } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +18,7 @@ import {
   browseDirectorySync,
   clearHookDelivered,
   computeOpenFingerprint,
-  discoverVideosFast,
+  discoverVideos,
   pickNativeVideoFile,
   recordHookDelivered,
   resolveDataDir,
@@ -91,17 +92,29 @@ function isLocalOrigin(originHeader, allowNullOrigin = false) {
   }
 }
 
-export function validateLocalRequest(req, res, url, { allowCapabilityMedia = false } = {}) {
-  const hostName = parseHostName(req.headers.host);
-  if (!ALLOWED_LOOPBACK_HOSTS.has(hostName)) {
-    res.writeHead(400, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Invalid Host header' }));
-    return false;
-  }
+function sendJson(res, status, payload) {
+  if (res.headersSent || res.destroyed) return;
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(payload));
+}
 
+function requireVideoEntry(sid, res) {
+  const entry = registry.getSessionSync(sid);
+  if (!entry) {
+    sendJson(res, 404, { error: 'Video session not found' });
+    return null;
+  }
+  const st = safeRegularFileStat(entry.video_path);
+  if (!st || st.size <= 0) {
+    sendJson(res, 404, { error: 'Video file unavailable or empty' });
+    return null;
+  }
+  return { entry, st };
+}
+
+function validateLocalRequest(req, res, url, { allowCapabilityMedia = false } = {}) {
   if (!isLocalOrigin(req.headers.origin, allowCapabilityMedia)) {
-    res.writeHead(403, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Origin not allowed' }));
+    sendJson(res, 403, { error: 'Origin not allowed' });
     return false;
   }
 
@@ -116,13 +129,11 @@ export function validateLocalRequest(req, res, url, { allowCapabilityMedia = fal
   if (!hasValidToken) {
     const fetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
     if (fetchSite === 'cross-site' || fetchSite === 'same-site') {
-      res.writeHead(403, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Cross-site requests are forbidden' }));
+      sendJson(res, 403, { error: 'Cross-site requests are forbidden' });
       return false;
     }
     if (expectedToken) {
-      res.writeHead(401, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Unauthorized: missing sidecar token' }));
+      sendJson(res, 401, { error: 'Unauthorized: missing sidecar token' });
       return false;
     }
   }
@@ -130,21 +141,11 @@ export function validateLocalRequest(req, res, url, { allowCapabilityMedia = fal
   return true;
 }
 
-/** Stateless bounded byte-chunk reader (<= 2 MiB) for fast client-side Blob assembly (<2ms/chunk). */
-function serveVideoChunk(req, res, url) {
-  const sid = String(url.searchParams.get('sid') || '');
-  const entry = registry.getSessionSync(sid);
-  if (!entry) {
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Video session not found' }));
-    return;
-  }
-  const st = safeRegularFileStat(entry.video_path);
-  if (!st || st.size <= 0) {
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Video file unavailable or empty' }));
-    return;
-  }
+/** Stateless async bounded byte-chunk reader (<= 2 MiB) for fast client-side Blob assembly. */
+async function serveVideoChunk(req, res, url) {
+  const found = requireVideoEntry(String(url.searchParams.get('sid') || ''), res);
+  if (!found) return;
+  const { entry, st } = found;
   const total = st.size;
   const start = Math.max(0, Math.trunc(Number(url.searchParams.get('start')) || 0));
   const reqLen = Math.trunc(Number(url.searchParams.get('len')) || MAX_VIDEO_CHUNK_BYTES);
@@ -161,20 +162,21 @@ function serveVideoChunk(req, res, url) {
   }
 
   const buf = Buffer.allocUnsafe(len);
-  let fd = -1;
+  let fh = null;
   let bytesRead = 0;
   try {
-    fd = openSync(entry.video_path, 'r');
+    fh = await fsOpen(entry.video_path, 'r');
     while (bytesRead < len) {
-      const n = readSync(fd, buf, bytesRead, len - bytesRead, start + bytesRead);
+      const { bytesRead: n } = await fh.read(buf, bytesRead, len - bytesRead, start + bytesRead);
       if (n <= 0) break;
       bytesRead += n;
     }
   } finally {
-    if (fd !== -1) {
-      try { closeSync(fd); } catch {}
+    if (fh) {
+      try { await fh.close(); } catch {}
     }
   }
+  if (res.destroyed) return;
   const slice = bytesRead === len ? buf : buf.subarray(0, bytesRead);
   res.writeHead(200, {
     'Content-Type': 'application/octet-stream',
@@ -190,18 +192,9 @@ function serveVideoChunk(req, res, url) {
 async function serveVideoSegment(req, res, url) {
   const sid = String(url.searchParams.get('sid') || '');
   const slot = url.searchParams.get('slot') === 'compare' ? 'compare' : 'main';
-  const entry = registry.getSessionSync(sid);
-  if (!entry) {
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Video session not found' }));
-    return;
-  }
-  const st = safeRegularFileStat(entry.video_path);
-  if (!st || st.size <= 0) {
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Video file unavailable or empty' }));
-    return;
-  }
+  const found = requireVideoEntry(sid, res);
+  if (!found) return;
+  const { entry, st } = found;
 
   const startSec = Math.max(0, Number(url.searchParams.get('t')) || 0);
   const durSec = Math.max(2, Math.min(10, Number(url.searchParams.get('dur')) || 6));
@@ -222,6 +215,7 @@ async function serveVideoSegment(req, res, url) {
       durSec,
       hasAudio: entry.meta?.has_audio !== false,
       totalDuration: Number(entry.meta?.duration) || 0,
+      sizeBytes: st.size,
       signal: ctrl.signal,
     });
     if (res.destroyed || ctrl.signal.aborted) return;
@@ -235,11 +229,8 @@ async function serveVideoSegment(req, res, url) {
     });
     res.end(seg.buffer);
   } catch (err) {
-    if (!res.headersSent && !res.destroyed) {
-      const aborted = ctrl.signal.aborted || err?.name === 'AbortError';
-      res.writeHead(aborted ? 499 : 500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: String(err?.message || err) }));
-    }
+    const aborted = ctrl.signal.aborted || err?.name === 'AbortError';
+    sendJson(res, aborted ? 499 : 500, { error: String(err?.message || err) });
   } finally {
     res.off('close', onAbort);
     if (activeSegmentAborts.get(slot) === ctrl) activeSegmentAborts.delete(slot);
@@ -248,18 +239,9 @@ async function serveVideoSegment(req, res, url) {
 
 /** Last-resort fallback Range stream for exotic non-MSE huge files. */
 function serveFallbackVideoStream(req, res, sid) {
-  const entry = registry.getSessionSync(sid);
-  if (!entry) {
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Video session not found' }));
-    return;
-  }
-  const st = safeRegularFileStat(entry.video_path);
-  if (!st || st.size <= 0) {
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Video file unavailable or empty' }));
-    return;
-  }
+  const found = requireVideoEntry(sid, res);
+  if (!found) return;
+  const { entry, st } = found;
   const total = st.size;
   const contentType = mimeForVideo(entry.video_path);
   const etag = `"${total.toString(16)}-${Math.trunc(st.mtimeMs).toString(16)}"`;
@@ -330,9 +312,16 @@ function jsonError(message, status = 400) {
   });
 }
 
+let cachedHtmlMtime = -1;
+let cachedHtmlBody = '';
 function renderSidecarHtml() {
-  const raw = readFileSync(WEB_INDEX, 'utf-8');
-  return raw.replace('<script>', () => '<script src="/preload.js"></script>\n<script>');
+  const mtime = statSync(WEB_INDEX).mtimeMs;
+  if (mtime !== cachedHtmlMtime || !cachedHtmlBody) {
+    const raw = readFileSync(WEB_INDEX, 'utf-8');
+    cachedHtmlBody = raw.replace('<script>', () => '<script src="/preload.js"></script>\n<script>');
+    cachedHtmlMtime = mtime;
+  }
+  return cachedHtmlBody;
 }
 
 async function buildActivatedState({
@@ -342,12 +331,15 @@ async function buildActivatedState({
   forCompare = false,
   forceReload = false,
 } = {}) {
-  cancelActiveWaveform();
-  if (!forCompare) cancelActiveSegments(null);
-  else cancelActiveSegments('compare');
+  if (!forCompare) {
+    cancelActiveWaveform();
+    cancelActiveSegments(null);
+  } else {
+    cancelActiveSegments('compare');
+  }
 
   const convId = String(conversationId || '').trim();
-
+  let probedFresh = false;
   let targetEntry = null;
   if (videoPath && String(videoPath).trim()) {
     targetEntry = await registry.registerVideo(videoPath, {
@@ -355,6 +347,7 @@ async function buildActivatedState({
       forCompare,
       forceProbe: forceReload,
     });
+    probedFresh = forceReload;
   } else {
     const listBefore = registry.listSessionsSync(convId);
     const chosenSid =
@@ -367,13 +360,15 @@ async function buildActivatedState({
         await registry.bindConversation(convId, chosenSid);
       }
       targetEntry = registry.getSessionSync(chosenSid);
-      if (targetEntry && (forceReload || !targetEntry.meta?.mse_mime)) {
+      const needsMseUpgrade = targetEntry && (!targetEntry.meta || !('mse_mime' in targetEntry.meta));
+      if (targetEntry && (forceReload || needsMseUpgrade)) {
         targetEntry = await registry.registerVideo(targetEntry.video_path, {
           sessionId: chosenSid,
-          conversationId: convId || null,
-          forCompare: false,
+          conversationId: forCompare ? null : convId || null,
+          forCompare,
           forceProbe: true,
         });
+        probedFresh = true;
       }
     }
   }
@@ -397,7 +392,7 @@ async function buildActivatedState({
 
   const liveEntry = registry.getSessionSync(targetEntry.session_id) || targetEntry;
   const meta =
-    forceReload || !liveEntry.meta?.mse_mime
+    !probedFresh && (!liveEntry.meta || !('mse_mime' in liveEntry.meta))
       ? await probeVideo(liveEntry.video_path, { force: forceReload })
       : liveEntry.meta;
 
@@ -452,7 +447,6 @@ async function buildActivatedState({
 const app = new SidecarApp();
 
 app.page('/', () => new Response(renderSidecarHtml(), { contentType: 'text/html; charset=utf-8' }));
-app.page('/ui.html', () => new Response(renderSidecarHtml(), { contentType: 'text/html; charset=utf-8' }));
 
 app.api('/api/activate', async (data) => {
   try {
@@ -481,7 +475,7 @@ app.api('/api/sessions', async (data) => {
 
 app.api('/api/discover', async (data) => {
   const workspaceUris = Array.isArray(data.workspaceUris) ? data.workspaceUris : [];
-  return discoverVideosFast(workspaceUris, registry);
+  return await discoverVideos(workspaceUris, registry);
 }, 'POST');
 
 app.api('/api/browse-dir', async (data) => {
@@ -622,15 +616,14 @@ server.on('request', async (req, res) => {
 
     const hostName = parseHostName(req.headers.host);
     if (!ALLOWED_LOOPBACK_HOSTS.has(hostName)) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Invalid Host header' }));
+      sendJson(res, 400, { error: 'Invalid Host header' });
       return;
     }
 
     // Stateless binary media routes (zero long-lived sockets!)
     if (url.pathname === '/api/video-chunk' && req.method === 'GET') {
       if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) return;
-      serveVideoChunk(req, res, url);
+      await serveVideoChunk(req, res, url);
       return;
     }
     if (url.pathname === '/api/video-segment' && req.method === 'GET') {
@@ -648,8 +641,7 @@ server.on('request', async (req, res) => {
 
     if (url.pathname === '/preload.js' && req.method === 'GET') {
       if (!isLocalOrigin(req.headers.origin, false)) {
-        res.writeHead(403, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Origin not allowed' }));
+        sendJson(res, 403, { error: 'Origin not allowed' });
         return;
       }
     } else if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) {
@@ -659,28 +651,23 @@ server.on('request', async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       const contentLen = parseInt(String(req.headers['content-length'] || '0'), 10);
       if (Number.isFinite(contentLen) && contentLen > MAX_BODY_BYTES) {
-        res.writeHead(413, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Payload too large' }));
+        sendJson(res, 413, { error: 'Payload too large' });
         req.destroy();
         return;
       }
+      // Decode UTF-8 cleanly across chunk boundaries before SDK's `body += chunk`
+      req.setEncoding('utf8');
       let received = 0;
       req.on('data', (chunk) => {
-        received += chunk.length;
+        received += typeof chunk === 'string' ? Buffer.byteLength(chunk, 'utf8') : chunk.length;
         if (received > MAX_BODY_BYTES) {
-          if (!res.headersSent) {
-            res.writeHead(413, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'Payload too large' }));
-          }
+          sendJson(res, 413, { error: 'Payload too large' });
           req.destroy();
         }
       });
     }
   } catch (err) {
-    if (!res.headersSent) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: String(err?.message || err) }));
-    }
+    sendJson(res, 500, { error: String(err?.message || err) });
     return;
   }
 

@@ -5,7 +5,7 @@
  */
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { formatTimecode } from '../lib/exporter.mjs';
+import { formatTimecode } from '../lib/timecode.mjs';
 import {
   clearHookDelivered,
   computeOpenFingerprint,

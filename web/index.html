@@ -578,7 +578,6 @@ const player = document.getElementById('player');
 const comparePlayer = document.getElementById('comparePlayer');
 const compareHud = document.getElementById('compareHud');
 const compareDivider = document.getElementById('compareDivider');
-const compareTagA = document.getElementById('compareTagA');
 const compareTagB = document.getElementById('compareTagB');
 const btnExitCompare = document.getElementById('btnExitCompare');
 const viewport = document.getElementById('viewport');
@@ -664,6 +663,7 @@ let spanStart = null;
 let spanEnd = null;
 let boxDragging = false;
 let dragOrigin = null;
+let dragPointerId = null;
 
 let waveformPeaks = [];
 let compareSid = null;
@@ -674,6 +674,8 @@ let comparePeekHidden = false;
 let selectedBaseRate = 1.0;
 
 let activateSeq = 0;
+let compareSeq = 0;
+let lastActivateStatus = 0;
 let activateAbort = null;
 let waveformAbort = null;
 let pickerAbort = null;
@@ -686,6 +688,9 @@ let mediaAutoRetryKey = '';
 let rafId = null;
 let lastDpr = window.devicePixelRatio || 1;
 let toastTimer = null;
+let lastCompareSeekAt = 0;
+// Layout sizes cached by ResizeObserver so the rAF path never forces a synchronous reflow.
+const layoutCache = { wfW: 0, wfH: 0, tlW: 1 };
 
 let singleKeyShortcutsEnabled = (() => {
   try { return localStorage.getItem('va_single_keys') !== '0'; } catch { return true; }
@@ -720,7 +725,7 @@ function disposeVideoController(el) {
     if (st.segAbort) { try { st.segAbort.abort(); } catch {} }
     if (st.timer) clearInterval(st.timer);
     if (st.onSeeking) el.removeEventListener('seeking', st.onSeeking);
-    if (st.onTimeUpdate) el.removeEventListener('timeupdate', st.onTimeUpdate);
+    if (st.onWaiting) el.removeEventListener('waiting', st.onWaiting);
     if (st.mediaSource && st.mediaSource.readyState === 'open') {
       try { st.mediaSource.endOfStream(); } catch {}
     }
@@ -746,17 +751,27 @@ function resolveMseMime(vMeta) {
   return '';
 }
 
+function videoKey(vMeta, forceBust) {
+  return `${Number(vMeta?.size_bytes) || 0}-${Math.trunc(vMeta?.mtime_ms || 0)}${forceBust ? `-${forceBust}` : ''}`;
+}
+
+function seekOnMetadata(el, state, restoreTime) {
+  if (restoreTime === null || !(restoreTime > 0)) return;
+  el.addEventListener('loadedmetadata', () => {
+    if (!state.disposed) {
+      try { el.currentTime = Math.min(el.duration || restoreTime, restoreTime); } catch {}
+      if (el === player) updateTimelineVisual();
+    }
+  }, { once: true });
+}
+
 /**
  * Zero-long-socket media loader:
  * - <= 96 MiB: sequential 2 MiB /api/video-chunk -> RAM Blob URL (0 sockets during playback!).
  * - > 96 MiB: MediaSource (MSE) rolling buffer fed by ~50ms /api/video-segment fMP4 fetches (0 persistent sockets!).
  */
 async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = null, forceBust = 0 } = {}) {
-  disposeVideoController(el);
-  try { el.pause(); } catch {}
-  el.removeAttribute('src');
-  try { el.load(); } catch {}
-  if (el === player) syncTransportUI();
+  resetPlayerStream(el);
 
   const totalBytes = Number(vMeta?.size_bytes) || 0;
   const dur = Number(vMeta?.duration) || 0;
@@ -770,7 +785,7 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
     sourceBuffer: null,
     timer: null,
     onSeeking: null,
-    onTimeUpdate: null,
+    onWaiting: null,
   };
   videoControllers.set(el, state);
 
@@ -783,7 +798,7 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
       for (let off = 0; off < totalBytes; off += chunkStep) {
         if (state.disposed) return;
         const len = Math.min(chunkStep, totalBytes - off);
-        const res = await apiFetch(
+        const { res, ab } = await apiFetchBuffer(
           `/api/video-chunk?sid=${encodeURIComponent(sid)}&start=${off}&len=${len}`,
           { signal: ctrl.signal, timeoutMs: 15000 }
         );
@@ -791,19 +806,12 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
         if (!res.ok) throw new Error(`chunk HTTP ${res.status}`);
         const hdrMime = res.headers.get('X-Mime-Type');
         if (hdrMime) mime = hdrMime;
-        chunks.push(await res.arrayBuffer());
+        chunks.push(ab);
       }
       if (state.disposed) return;
       const blobUrl = URL.createObjectURL(new Blob(chunks, { type: mime }));
       state.blobUrl = blobUrl;
-      if (restoreTime !== null && restoreTime > 0) {
-        el.addEventListener('loadedmetadata', () => {
-          if (!state.disposed) {
-            try { el.currentTime = Math.min(el.duration || restoreTime, restoreTime); } catch {}
-            if (el === player) updateTimelineVisual();
-          }
-        }, { once: true });
-      }
+      seekOnMetadata(el, state, restoreTime);
       el.src = blobUrl;
       return;
     } catch (err) {
@@ -896,11 +904,12 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
           }
 
           busy = true;
+          let appended = false;
           try {
             const fetchT = !isSeek && curEnd >= 0 ? Math.min(dur - 0.1, curEnd + 0.02) : safeT;
             const segCtrl = new AbortController();
             state.segAbort = segCtrl;
-            const res = await apiFetch(
+            const { res, ab } = await apiFetchBuffer(
               `/api/video-segment?sid=${encodeURIComponent(sid)}&slot=${encodeURIComponent(slot)}&t=${fetchT.toFixed(3)}&dur=6`,
               { signal: segCtrl.signal, timeoutMs: 25000 }
             );
@@ -908,8 +917,7 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
             if (!res.ok) return;
             const segOffset = parseFloat(res.headers.get('X-Seg-Offset') || '0');
             const segEnd = parseFloat(res.headers.get('X-Seg-End') || '0');
-            const ab = await res.arrayBuffer();
-            if (state.disposed || ms.readyState === 'closed' || !ab.byteLength) return;
+            if (!ab || !ab.byteLength) return;
 
             await evictDistant(el.currentTime || safeT);
             if (state.disposed || ms.readyState === 'closed') return;
@@ -921,6 +929,7 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
             sb.appendBuffer(ab);
             await waitSbIdle();
             if (state.disposed) return;
+            appended = true;
 
             if (segEnd >= dur - 0.25 && !eofCalled && ms.readyState === 'open') {
               try { ms.endOfStream(); eofCalled = true; } catch {}
@@ -932,13 +941,19 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
               const nextSeek = pendingSeek;
               pendingSeek = null;
               fetchAndAppend(nextSeek, true);
-            } else if (!state.disposed && !eofCalled) {
-              const ct = el.currentTime || 0;
-              const nowEnd = getBufferedEndAround(ct);
-              if (nowEnd >= 0 && nowEnd - ct < 10 && nowEnd < dur - 0.25) {
-                fetchAndAppend(ct, false);
-              }
+            } else if (appended && !eofCalled) {
+              pump(); // chain the next segment right away; failures retry via the 450ms interval
             }
+          }
+        };
+
+        // Keep ~12s buffered ahead of the playhead (seek-fetch if the playhead is outside any buffered range).
+        const pump = () => {
+          if (state.disposed) return;
+          const ct = el.currentTime || 0;
+          const bEnd = getBufferedEndAround(ct);
+          if (bEnd < 0 || (bEnd - ct < 12 && bEnd < dur - 0.25)) {
+            fetchAndAppend(ct, bEnd < 0);
           }
         };
 
@@ -950,23 +965,11 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
             fetchAndAppend(ct, true);
           }
         };
-        state.onTimeUpdate = () => {
-          if (state.disposed) return;
-          const ct = el.currentTime || 0;
-          const bEnd = getBufferedEndAround(ct);
-          if (bEnd < 0 || (bEnd - ct < 12 && bEnd < dur - 0.25)) {
-            fetchAndAppend(ct, bEnd < 0);
-          }
-        };
+        state.onWaiting = pump;
         el.addEventListener('seeking', state.onSeeking);
-        el.addEventListener('timeupdate', state.onTimeUpdate);
+        el.addEventListener('waiting', state.onWaiting);
         state.timer = setInterval(() => {
-          if (state.disposed || document.hidden) return;
-          const ct = el.currentTime || 0;
-          const bEnd = getBufferedEndAround(ct);
-          if (bEnd < 0 || (bEnd - ct < 12 && bEnd < dur - 0.25)) {
-            fetchAndAppend(ct, bEnd < 0);
-          }
+          if (!document.hidden) pump();
         }, 450);
 
         const initT = restoreTime !== null && restoreTime > 0 ? Math.min(dur - 0.1, restoreTime) : 0;
@@ -982,8 +985,7 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
       } catch {
         // Fallback if MediaSource setup fails
         if (!state.disposed) {
-          const vKey = `${totalBytes}-${Math.trunc(vMeta?.mtime_ms || 0)}${forceBust ? `-${forceBust}` : ''}`;
-          el.src = buildVideoStreamUrl(sid, vKey, slot);
+          el.src = buildVideoStreamUrl(sid, videoKey(vMeta, forceBust), slot);
         }
       }
     }, { once: true });
@@ -993,16 +995,33 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
   }
 
   // Path C: Fallback Range URL for rare non-MSE huge files
-  const vKey = `${totalBytes}-${Math.trunc(vMeta?.mtime_ms || 0)}${forceBust ? `-${forceBust}` : ''}`;
-  if (restoreTime !== null && restoreTime > 0) {
-    el.addEventListener('loadedmetadata', () => {
-      if (!state.disposed) {
-        try { el.currentTime = Math.min(el.duration || restoreTime, restoreTime); } catch {}
-        if (el === player) updateTimelineVisual();
-      }
-    }, { once: true });
+  seekOnMetadata(el, state, restoreTime);
+  el.src = buildVideoStreamUrl(sid, videoKey(vMeta, forceBust), slot);
+}
+
+function createRequestSignal(callerSignal, timeoutMs) {
+  if (!timeoutMs || timeoutMs <= 0) return { signal: callerSignal, cleanup: () => {} };
+  const timeoutCtrl = new AbortController();
+  const timer = setTimeout(() => timeoutCtrl.abort(new Error('timeout')), timeoutMs);
+  if (!callerSignal) {
+    return { signal: timeoutCtrl.signal, cleanup: () => clearTimeout(timer) };
   }
-  el.src = buildVideoStreamUrl(sid, vKey, slot);
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+    return {
+      signal: AbortSignal.any([callerSignal, timeoutCtrl.signal]),
+      cleanup: () => clearTimeout(timer),
+    };
+  }
+  const onCallerAbort = () => timeoutCtrl.abort(callerSignal.reason);
+  if (callerSignal.aborted) onCallerAbort();
+  else callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  return {
+    signal: timeoutCtrl.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    },
+  };
 }
 
 function apiFetch(url, options = {}) {
@@ -1012,10 +1031,25 @@ function apiFetch(url, options = {}) {
   const tok = getSidecarToken();
   if (tok && !headers.has('X-Sidecar-Token')) headers.set('X-Sidecar-Token', tok);
   const invoke = (opts) => (sidecarMode ? window.sidecar.fetch(url, opts) : fetch(url, opts));
-  if (rest.signal || !timeoutMs || timeoutMs <= 0) return invoke({ ...rest, headers });
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(new Error('timeout')), timeoutMs);
-  return invoke({ ...rest, headers, signal: ctrl.signal }).finally(() => clearTimeout(timer));
+  const { signal, cleanup } = createRequestSignal(rest.signal, timeoutMs);
+  return invoke({ ...rest, headers, ...(signal ? { signal } : {}) }).finally(cleanup);
+}
+
+async function apiFetchBuffer(url, options = {}) {
+  const { timeoutMs = 15000, ...rest } = options;
+  const headers = new Headers(rest.headers || {});
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const tok = getSidecarToken();
+  if (tok && !headers.has('X-Sidecar-Token')) headers.set('X-Sidecar-Token', tok);
+  const invoke = (opts) => (sidecarMode ? window.sidecar.fetch(url, opts) : fetch(url, opts));
+  const { signal, cleanup } = createRequestSignal(rest.signal, timeoutMs);
+  try {
+    const res = await invoke({ ...rest, headers, ...(signal ? { signal } : {}) });
+    const ab = res.ok ? await res.arrayBuffer() : null;
+    return { res, ab };
+  } finally {
+    cleanup();
+  }
 }
 
 function setLiveDot(mode) {
@@ -1149,11 +1183,18 @@ player.addEventListener('loadedmetadata', () => {
 player.addEventListener('loadeddata', syncTransportUI);
 player.addEventListener('playing', syncTransportUI);
 player.addEventListener('emptied', syncTransportUI);
+function clearShapes() {
+  draftBox = null;
+  draftBoxFrame = null;
+  draftArrow = null;
+  draftArrowFrame = null;
+}
+
 player.addEventListener('play', () => {
   syncTransportUI();
   activeId = null;
   if (!editingId && spanStart === null && (draftBox || draftArrow)) {
-    draftBox = null; draftBoxFrame = null; draftArrow = null; draftArrowFrame = null;
+    clearShapes();
     updateComposerControls();
   }
   if (compareSid && comparePlayer.style.display !== 'none') {
@@ -1163,16 +1204,13 @@ player.addEventListener('play', () => {
   }
   startRafLoop();
 });
-player.addEventListener('pause', () => {
+const onPlayerStopped = () => {
   syncTransportUI();
   if (compareSid) comparePlayer.pause();
   updateTimelineVisual();
-});
-player.addEventListener('ended', () => {
-  syncTransportUI();
-  if (compareSid) comparePlayer.pause();
-  updateTimelineVisual();
-});
+};
+player.addEventListener('pause', onPlayerStopped);
+player.addEventListener('ended', onPlayerStopped);
 player.addEventListener('seeked', () => {
   syncCompareTime(true);
   clearStaleDraftOnNavigate();
@@ -1206,7 +1244,10 @@ function syncCompareTime(force = false) {
     if (!comparePlayer.paused) comparePlayer.pause();
     return;
   }
-  if (force || Math.abs((comparePlayer.currentTime || 0) - target) > 0.045) {
+  const drift = Math.abs((comparePlayer.currentTime || 0) - target);
+  const now = performance.now();
+  if (force || (drift > 0.22 && now - lastCompareSeekAt >= 250)) {
+    lastCompareSeekAt = now;
     try { comparePlayer.currentTime = target; } catch {}
   }
   if (!player.paused && comparePlayer.paused) {
@@ -1220,7 +1261,6 @@ function activateCompareVideo(sid, name, vMeta = {}) {
   comparePeekHidden = false;
   comparePlayer.style.display = 'block';
   compareHud.classList.add('active');
-  compareHud.style.display = 'block';
   btnCompare.classList.add('btn-compare-active');
   compareBtnLabel.textContent = '对比中';
   compareTagB.textContent = `B · ${compareName}`;
@@ -1240,7 +1280,6 @@ function exitCompareMode() {
   resetPlayerStream(comparePlayer);
   comparePlayer.style.display = 'none';
   compareHud.classList.remove('active');
-  compareHud.style.display = 'none';
   btnCompare.classList.remove('btn-compare-active');
   compareBtnLabel.textContent = '对比';
 }
@@ -1255,11 +1294,11 @@ function toggleComparePeek() {
   if (comparePeekHidden) {
     comparePlayer.pause();
     comparePlayer.style.display = 'none';
-    compareHud.style.display = 'none';
+    compareHud.classList.remove('active');
     showToast('仅看 A 原片（再按 C 恢复分屏）');
   } else {
     comparePlayer.style.display = 'block';
-    compareHud.style.display = 'block';
+    compareHud.classList.add('active');
     syncCompareTime(true);
     if (!player.paused) comparePlayer.play().catch(() => {});
     showToast('已恢复 A/B 分屏对比');
@@ -1306,8 +1345,23 @@ function fitVideoFrame() {
   videoFrame.style.height = `${Math.round(fitH)}px`;
 }
 
+const wfBaseCanvas = document.createElement('canvas');
+const wfPlayedCanvas = document.createElement('canvas');
+let wfCacheKey = '';
+let lastWfSplitPx = -1;
+let lastOverlayKey = '';
+const lastText = { now: '', total: '', frame: '', composer: '' };
+
+function refreshLayoutCache() {
+  const wfRect = waveformCanvas.getBoundingClientRect();
+  layoutCache.wfW = wfRect.width;
+  layoutCache.wfH = wfRect.height;
+  layoutCache.tlW = timeline.clientWidth || 1;
+}
+
 function resizeCanvas() {
   fitVideoFrame();
+  refreshLayoutCache();
   const rect = overlay.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
   const dpr = window.devicePixelRatio || 1;
@@ -1317,34 +1371,63 @@ function resizeCanvas() {
   if (overlay.width !== nw || overlay.height !== nh) {
     overlay.width = nw; overlay.height = nh;
   }
-  drawOverlay();
-  drawWaveform();
+  drawOverlay(true);
+  drawWaveform(true);
 }
 
-function drawWaveform() {
-  const rect = waveformCanvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
-  const dpr = window.devicePixelRatio || 1;
-  const cw = Math.round(rect.width * dpr);
-  const ch = Math.round(rect.height * dpr);
-  if (waveformCanvas.width !== cw || waveformCanvas.height !== ch) {
-    waveformCanvas.width = cw; waveformCanvas.height = ch;
-  }
-  wfCtx.clearRect(0, 0, cw, ch);
+function rebuildWaveformBitmaps(cw, ch, dpr) {
+  wfBaseCanvas.width = cw; wfBaseCanvas.height = ch;
+  wfPlayedCanvas.width = cw; wfPlayedCanvas.height = ch;
+  const bCtx = wfBaseCanvas.getContext('2d');
+  const pCtx = wfPlayedCanvas.getContext('2d');
+  bCtx.clearRect(0, 0, cw, ch);
+  pCtx.clearRect(0, 0, cw, ch);
   if (!waveformPeaks.length) return;
-  const dur = player.duration || meta.duration || 1;
-  const ratio = dur > 0 ? Math.min(1, Math.max(0, (player.currentTime || 0) / dur)) : 0;
   const n = waveformPeaks.length;
   const step = cw / n;
   const barW = Math.max(1.5 * dpr, step * 0.62);
   const midY = ch / 2;
+  bCtx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+  pCtx.fillStyle = 'rgba(96, 165, 250, 0.48)';
   for (let i = 0; i < n; i++) {
     const amp = Math.max(0.06, Math.min(1, Number(waveformPeaks[i]) || 0));
     const bh = Math.max(2 * dpr, amp * ch * 0.86);
     const x = i * step + (step - barW) / 2;
-    wfCtx.fillStyle = i / n <= ratio ? 'rgba(96, 165, 250, 0.48)' : 'rgba(255, 255, 255, 0.16)';
-    wfCtx.fillRect(x, midY - bh / 2, barW, bh);
+    const y = midY - bh / 2;
+    bCtx.fillRect(x, y, barW, bh);
+    pCtx.fillRect(x, y, barW, bh);
   }
+}
+
+function drawWaveform(force = false) {
+  if (layoutCache.wfW <= 0 || layoutCache.wfH <= 0) refreshLayoutCache();
+  if (layoutCache.wfW <= 0 || layoutCache.wfH <= 0) return;
+  const dpr = lastDpr || window.devicePixelRatio || 1;
+  const cw = Math.round(layoutCache.wfW * dpr);
+  const ch = Math.round(layoutCache.wfH * dpr);
+  const resized = waveformCanvas.width !== cw || waveformCanvas.height !== ch;
+  if (resized) {
+    waveformCanvas.width = cw; waveformCanvas.height = ch;
+  }
+  const nextKey = `${cw}x${ch}:${waveformPeaks.length}:${waveformPeaks[0] ?? ''}:${waveformPeaks[waveformPeaks.length - 1] ?? ''}`;
+  const rebuilt = force || resized || nextKey !== wfCacheKey;
+  if (rebuilt) {
+    wfCacheKey = nextKey;
+    rebuildWaveformBitmaps(cw, ch, dpr);
+    lastWfSplitPx = -1;
+  }
+  if (!waveformPeaks.length) {
+    if (rebuilt) wfCtx.clearRect(0, 0, cw, ch);
+    return;
+  }
+  const dur = player.duration || meta.duration || 1;
+  const ratio = dur > 0 ? Math.min(1, Math.max(0, (player.currentTime || 0) / dur)) : 0;
+  const splitPx = Math.round(ratio * cw);
+  if (!rebuilt && splitPx === lastWfSplitPx) return;
+  lastWfSplitPx = splitPx;
+  wfCtx.clearRect(0, 0, cw, ch);
+  if (splitPx > 0) wfCtx.drawImage(wfPlayedCanvas, 0, 0, splitPx, ch, 0, 0, splitPx, ch);
+  if (splitPx < cw) wfCtx.drawImage(wfBaseCanvas, splitPx, 0, cw - splitPx, ch, splitPx, 0, cw - splitPx, ch);
 }
 
 function traceRoundedRect(x, y, w, h, r) {
@@ -1426,10 +1509,13 @@ function isFrameInAnn(a, frameIdx) {
   return frameIdx === s;
 }
 
-function drawOverlay() {
+function drawOverlay(force = false) {
   if ((window.devicePixelRatio || 1) !== lastDpr) { resizeCanvas(); return; }
-  ctx.clearRect(0, 0, overlay.width, overlay.height);
   const fIdx = currentFrameIndex();
+  const key = `${fIdx}|${overlay.width}x${overlay.height}|${activeId || ''}|${editingId || ''}|${spanStart ?? ''}|${draftBox ? 1 : 0}|${draftArrow ? 1 : 0}|${annotations.length}`;
+  if (!force && !boxDragging && key === lastOverlayKey) return;
+  lastOverlayKey = key;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
   for (const a of annotations) {
     if (a.id === editingId || (!a.box && !a.arrow) || !isFrameInAnn(a, fIdx)) continue;
     const sel = a.id === activeId;
@@ -1451,22 +1537,25 @@ function updateTimelineVisual() {
   const tNow = Math.min(dur, Math.max(0, player.currentTime || 0));
   const ratio = dur > 0 ? tNow / dur : 0;
   trackFill.style.transform = `scaleX(${ratio})`;
-  playhead.style.transform = `translateX(${ratio * (timeline.clientWidth || 1)}px)`;
+  playhead.style.transform = `translateX(${ratio * (layoutCache.tlW || 1)}px)`;
 
   const fIdx = currentFrameIndex();
   const tc = fmtTime(tNow);
-  timeNow.textContent = tc;
-  timeTotal.textContent = `/ ${fmtTime(dur)}`;
-  frameNow.textContent = `帧 ${fIdx}`;
+  if (tc !== lastText.now) { lastText.now = tc; timeNow.textContent = tc; }
+  const totalTxt = `/ ${fmtTime(dur)}`;
+  if (totalTxt !== lastText.total) { lastText.total = totalTxt; timeTotal.textContent = totalTxt; }
+  const frameTxt = `帧 ${fIdx}`;
+  if (frameTxt !== lastText.frame) { lastText.frame = frameTxt; frameNow.textContent = frameTxt; }
 
   if (!editingId) {
-    composerTc.textContent =
+    const compTxt =
       spanStart !== null && spanEnd !== null ? `${fmtTime(spanStart)} → ${fmtTime(spanEnd)}`
       : spanStart !== null ? `${fmtTime(spanStart)} → ${tc}` : tc;
+    if (compTxt !== lastText.composer) { lastText.composer = compTxt; composerTc.textContent = compTxt; }
   }
   syncCompareTime(false);
-  drawWaveform();
-  drawOverlay();
+  drawWaveform(false);
+  drawOverlay(false);
 }
 
 // ── Canvas Box / Arrow Pointer Drawing ──────────────────────────────
@@ -1482,6 +1571,7 @@ overlay.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || sidecarCorruptMsg) return;
   player.pause();
   boxDragging = true;
+  dragPointerId = e.pointerId;
   dragOrigin = relCoords(e);
   if (drawTool === 'arrow') {
     draftArrow = { x1: dragOrigin.x, y1: dragOrigin.y, x2: dragOrigin.x, y2: dragOrigin.y };
@@ -1491,7 +1581,7 @@ overlay.addEventListener('pointerdown', (e) => {
     draftBoxFrame = currentFrameIndex();
   }
   overlay.setPointerCapture(e.pointerId);
-  drawOverlay();
+  drawOverlay(true);
 });
 overlay.addEventListener('pointermove', (e) => {
   if (!boxDragging) return;
@@ -1504,11 +1594,12 @@ overlay.addEventListener('pointermove', (e) => {
       w: Math.abs(cur.x - dragOrigin.x), h: Math.abs(cur.y - dragOrigin.y),
     };
   }
-  drawOverlay();
+  drawOverlay(true);
 });
 overlay.addEventListener('pointerup', (e) => {
   if (!boxDragging) return;
   boxDragging = false;
+  dragPointerId = null;
   try { overlay.releasePointerCapture(e.pointerId); } catch {}
   if (drawTool === 'arrow') {
     if (!draftArrow || Math.hypot(draftArrow.x2 - draftArrow.x1, draftArrow.y2 - draftArrow.y1) < 0.015) {
@@ -1520,7 +1611,7 @@ overlay.addEventListener('pointerup', (e) => {
     } else commentInput.focus();
   }
   updateComposerControls();
-  drawOverlay();
+  drawOverlay(true);
 });
 
 // ── Timeline Scrubbing ──────────────────────────────────────────────
@@ -1741,20 +1832,25 @@ function renderAll() {
   renderPins();
   renderComments();
   updateComposerControls();
+  lastOverlayKey = '';
   updateTimelineVisual();
+}
+
+function fmtAnnRef(item) {
+  const tc = item.end_time != null
+    ? `${fmtTime(item.time)} → ${fmtTime(item.end_time)} (F${item.frame}–F${item.end_frame})`
+    : `${fmtTime(item.time)} (Frame ${item.frame})`;
+  const bx = item.box ? ` · Box(${item.box.x.toFixed(2)},${item.box.y.toFixed(2)},${item.box.w.toFixed(2)}×${item.box.h.toFixed(2)})` : '';
+  const ar = item.arrow ? ` · Arrow(${item.arrow.x1.toFixed(2)},${item.arrow.y1.toFixed(2)}→${item.arrow.x2.toFixed(2)},${item.arrow.y2.toFixed(2)})` : '';
+  return `${tc}${bx}${ar}`;
 }
 
 function attachCommentChip(item) {
   if (!sidecarMode || !window.sidecar?.ui?.addArtifactComment) return;
-  const tc = item.end_time != null
-    ? `${fmtTime(item.time)} → ${fmtTime(item.end_time)} (F${item.frame}–F${item.end_frame})`
-    : `${fmtTime(item.time)} (Frame ${item.frame})`;
-  const boxStr = item.box ? ` · Box(${item.box.x.toFixed(2)},${item.box.y.toFixed(2)},${item.box.w.toFixed(2)}×${item.box.h.toFixed(2)})` : '';
-  const arrowStr = item.arrow ? ` · Arrow(${item.arrow.x1.toFixed(2)},${item.arrow.y1.toFixed(2)}→${item.arrow.x2.toFixed(2)},${item.arrow.y2.toFixed(2)})` : '';
   try {
     window.sidecar.ui.addArtifactComment({
       uri: 'sidecar://video-annotator/workbench/',
-      selection: `${tc}${boxStr}${arrowStr}`,
+      selection: fmtAnnRef(item),
       pageTitle: meta.name || 'Video Annotator',
       comment: item.text || '(已标注画面区域)',
     });
@@ -1841,11 +1937,13 @@ function cancelEdit() {
   editingId = null;
   reopenOnSubmit = false;
   commentInput.value = '';
-  draftBox = null; draftBoxFrame = null; draftArrow = null; draftArrowFrame = null;
+  clearShapes();
   spanStart = null; spanEnd = null;
+  lastText.composer = '';
   submitLabel.textContent = '加入批注';
   btnCancelEdit.style.display = 'none';
   updateComposerControls();
+  lastOverlayKey = '';
   updateTimelineVisual();
 }
 
@@ -1904,20 +2002,17 @@ async function sendBatchToAI() {
   btnSendToAI.disabled = true;
   sendAILabel.textContent = '发送中…';
   try {
-    await persistAnnotations();
+    const saved = await persistAnnotations();
+    if (!saved) throw new Error('persist failed');
     const res = await apiFetch('/api/session-submit', {
       method: 'POST',
       body: JSON.stringify({ sid: sessionId, conversationId: currentConvId }),
     });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = await res.json();
     if (body.rev) lastKnownRev = body.rev;
 
-    const lines = openItems.map((a, i) => {
-      const tc = a.end_time ? `${fmtTime(a.time)} → ${fmtTime(a.end_time)} (F${a.frame}–F${a.end_frame})` : `${fmtTime(a.time)} (Frame ${a.frame})`;
-      const bx = a.box ? ` · Box(${a.box.x.toFixed(2)},${a.box.y.toFixed(2)},${a.box.w.toFixed(2)}×${a.box.h.toFixed(2)})` : '';
-      const ar = a.arrow ? ` · Arrow(${a.arrow.x1.toFixed(2)},${a.arrow.y1.toFixed(2)}→${a.arrow.x2.toFixed(2)},${a.arrow.y2.toFixed(2)})` : '';
-      return `${i + 1}. [${tc}${bx}${ar}] ${a.text}`;
-    });
+    const lines = openItems.map((a, i) => `${i + 1}. [${fmtAnnRef(a)}] ${a.text}`);
     const msg =
       `请处理我在视频中提交的 ${openItems.length} 条批注：\n` +
       `- 视频文件：\`${meta.path || meta.name}\`\n` +
@@ -1956,7 +2051,7 @@ async function fetchColdWaveform(sid) {
     const data = await res.json();
     if (sid !== sessionId || data.aborted) return;
     waveformPeaks = Array.isArray(data.peaks) ? data.peaks : [];
-    drawWaveform();
+    drawWaveform(true);
   } catch {} finally {
     if (waveformAbort === ctrl) waveformAbort = null;
   }
@@ -1970,17 +2065,21 @@ async function activateSession({
   restoreTime = null,
 } = {}) {
   if (forCompare) {
+    const myCmpSeq = ++compareSeq;
     try {
       const res = await apiFetch('/api/activate', {
         method: 'POST',
         body: JSON.stringify({ video_path: videoPath, forCompare: true }),
       });
+      if (myCmpSeq !== compareSeq) return false;
       const data = await res.json();
+      if (myCmpSeq !== compareSeq) return false;
       if (!res.ok || data.error) { showToast(data.error || '无法打开对比视频'); return false; }
       activateCompareVideo(data.session_id, data.meta?.name || 'B', data.meta || {});
       showToast(`对比 B: ${data.meta?.name || 'B'}`);
       return true;
     } catch {
+      if (myCmpSeq !== compareSeq) return false;
       showToast('无法打开对比视频');
       return false;
     }
@@ -1994,6 +2093,7 @@ async function activateSession({
   const ctrl = new AbortController();
   activateAbort = ctrl;
   const mySeq = ++activateSeq;
+  lastActivateStatus = 0;
 
   let res;
   try {
@@ -2017,12 +2117,14 @@ async function activateSession({
   }
 
   if (mySeq !== activateSeq) return false;
+  lastActivateStatus = res.status;
   if (res.status === 401) {
     setLiveDot('offline');
     showToast('会话令牌已更新，请关闭右侧标签重新打开一次');
     return false;
   }
   const data = await res.json();
+  if (mySeq !== activateSeq) return false;
   if (!res.ok || data.error) {
     showToast(data.error || '加载视频失败');
     return false;
@@ -2035,6 +2137,7 @@ async function activateSession({
     sessionId = null;
     annotations = [];
     waveformPeaks = [];
+    drawWaveform(true);
     renderAll();
     startRevSyncLoop();
     return true;
@@ -2057,8 +2160,10 @@ async function activateSession({
 
   if (data.waveform && Array.isArray(data.waveform.peaks)) {
     waveformPeaks = data.waveform.peaks;
+    drawWaveform(true);
   } else {
     waveformPeaks = [];
+    drawWaveform(true);
     fetchColdWaveform(sessionId);
   }
 
@@ -2069,17 +2174,8 @@ async function activateSession({
 }
 
 // ── Self-Healing ↻ Refresh ──────────────────────────────────────────
-async function recoverWorkbench() {
-  btnRefresh.classList.add('spinning');
-  pickerBackdrop.classList.remove('open');
-  shortcutsBackdrop.classList.remove('open');
-
-  const rawTime = Number(player.currentTime || 0);
-  const dur = Number(player.duration || meta.duration || 0);
-  const wasAtEndOrErrored = Boolean(player.ended || player.error || (dur > 0 && rawTime >= Math.max(0, dur - 0.5)));
-  const snapshot = {
-    sid: sessionId || '',
-    time: wasAtEndOrErrored ? 0 : rawTime,
+function captureDraft() {
+  return {
     draftText: commentInput.value || '',
     draftBox: draftBox ? { ...draftBox } : null,
     draftBoxFrame,
@@ -2088,29 +2184,45 @@ async function recoverWorkbench() {
     spanStart,
     spanEnd,
   };
+}
+
+function restoreDraft(d) {
+  if (!d || !(d.draftText || d.draftBox || d.draftArrow || d.spanStart !== null)) return;
+  commentInput.value = d.draftText;
+  draftBox = d.draftBox; draftBoxFrame = d.draftBoxFrame;
+  draftArrow = d.draftArrow; draftArrowFrame = d.draftArrowFrame;
+  spanStart = d.spanStart; spanEnd = d.spanEnd;
+  updateComposerControls();
+  drawOverlay(true);
+}
+
+async function recoverWorkbench() {
+  btnRefresh.classList.add('spinning');
+  closePicker();
+  shortcutsBackdrop.classList.remove('open');
+
+  const rawTime = Number(player.currentTime || 0);
+  const dur = Number(player.duration || meta.duration || 0);
+  const wasAtEndOrErrored = Boolean(player.ended || player.error || (dur > 0 && rawTime >= Math.max(0, dur - 0.5)));
+  const sidSnap = sessionId || '';
+  const timeSnap = wasAtEndOrErrored ? 0 : rawTime;
+  const draftSnap = captureDraft();
 
   try {
     let ok = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       ok = await activateSession({
-        sid: snapshot.sid,
+        sid: sidSnap,
         forceReload: true,
-        restoreTime: snapshot.time,
+        restoreTime: timeSnap,
       });
-      if (ok) break;
+      if (ok || lastActivateStatus === 401) break;
       await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
     }
-    if (snapshot.draftText || snapshot.draftBox || snapshot.draftArrow || snapshot.spanStart !== null) {
-      commentInput.value = snapshot.draftText;
-      draftBox = snapshot.draftBox; draftBoxFrame = snapshot.draftBoxFrame;
-      draftArrow = snapshot.draftArrow; draftArrowFrame = snapshot.draftArrowFrame;
-      spanStart = snapshot.spanStart; spanEnd = snapshot.spanEnd;
-      updateComposerControls();
-      drawOverlay();
-    }
+    restoreDraft(draftSnap);
     if (ok) {
       showToast('已刷新恢复');
-    } else {
+    } else if (lastActivateStatus !== 401) {
       setLiveDot('offline');
       showToast('连接暂未恢复，请稍后再点 ↻ 或重开右侧面板');
     }
@@ -2140,35 +2252,41 @@ async function checkExternalRev() {
     return;
   }
   revCheckInFlight = true;
+  const sidAtStart = sessionId;
   try {
-    const qs = `?sid=${encodeURIComponent(sessionId || '')}&conversationId=${encodeURIComponent(currentConvId)}`;
+    const qs = `?sid=${encodeURIComponent(sidAtStart || '')}&conversationId=${encodeURIComponent(currentConvId)}`;
     const res = await apiFetch(`/api/rev${qs}`, { timeoutMs: 3000 });
+    if (sessionId !== sidAtStart || activateAbort) return;
     if (res.status === 401) { setLiveDot('offline'); return; }
     if (!res.ok) return;
     const st = await res.json();
+    if (sessionId !== sidAtStart || activateAbort) return;
     setLiveDot('ok');
     if (!lastKnownRev) { lastKnownRev = st.rev || ''; return; }
     if (st.rev === lastKnownRev) return;
 
     // External change detected (e.g. AI resolved annotations or opened a new video)
-    if (currentConvId && st.conversation_session_id && st.conversation_session_id !== sessionId && !hasDirtyDraft()) {
-      pickerBackdrop.classList.remove('open');
+    if (currentConvId && st.conversation_session_id && st.conversation_session_id !== sidAtStart && !hasDirtyDraft()) {
+      closePicker();
       await activateSession({ sid: st.conversation_session_id });
       return;
     }
     lastKnownRev = st.rev || '';
-    if (sessionId) {
+    if (sidAtStart) {
       const prevResolved = annotations.filter((a) => a.status === 'resolved').length;
       const [sessRes, annRes] = await Promise.all([
         apiFetch(`/api/sessions?conversationId=${encodeURIComponent(currentConvId)}`, { timeoutMs: 3000 }),
-        apiFetch(`/api/session-annotations?sid=${encodeURIComponent(sessionId)}`, { timeoutMs: 3000 }),
+        apiFetch(`/api/session-annotations?sid=${encodeURIComponent(sidAtStart)}`, { timeoutMs: 3000 }),
       ]);
+      if (sessionId !== sidAtStart || activateAbort) return;
       if (sessRes.ok) {
         const sData = await sessRes.json();
+        if (sessionId !== sidAtStart || activateAbort) return;
         sessionsList = Array.isArray(sData.sessions) ? sData.sessions : sessionsList;
       }
       if (annRes.ok) {
         const doc = await annRes.json();
+        if (sessionId !== sidAtStart || activateAbort) return;
         annotations = Array.isArray(doc.annotations) ? doc.annotations : [];
         const nowResolved = annotations.filter((a) => a.status === 'resolved').length;
         renderAll();
@@ -2229,12 +2347,17 @@ function appendPickerRow(title, sub, onClick, color = '') {
   pickerList.appendChild(b);
 }
 
+function closePicker() {
+  if (pickerAbort) { pickerAbort.abort(); pickerAbort = null; }
+  pickerTarget = 'main';
+  pickerBackdrop.classList.remove('open');
+}
+
 async function selectVideoFromPicker(vpath) {
   const clean = (vpath || '').trim().replace(/^['"]+|['"]+$/g, '');
   if (!clean) return;
   const isCompare = pickerTarget === 'compare';
-  pickerBackdrop.classList.remove('open');
-  pickerTarget = 'main';
+  closePicker();
   const ok = await activateSession({ videoPath: clean, forCompare: isCompare });
   if (ok && !isCompare) showToast(meta.name || clean);
 }
@@ -2338,17 +2461,19 @@ async function browseNativeDialog() {
   finderAbort = ctrl;
   browseNativeLabel.textContent = '取消等待弹窗…';
   try {
+    const myCmpSeq = isCompare ? ++compareSeq : 0;
     const res = await apiFetch('/api/pick-file', {
       method: 'POST',
       body: JSON.stringify({ conversationId: isCompare ? '' : currentConvId, forCompare: isCompare }),
       signal: ctrl.signal,
+      timeoutMs: 0,
     });
     const data = await res.json();
     if (data.cancelled) return;
     if (!res.ok || data.error) { showToast(data.error || '无法打开该视频'); return; }
-    pickerBackdrop.classList.remove('open');
-    pickerTarget = 'main';
+    closePicker();
     if (isCompare) {
+      if (myCmpSeq !== compareSeq) return;
       activateCompareVideo(data.session_id, data.meta?.name || 'B', data.meta || {});
       showToast(`对比 B: ${data.meta?.name || 'B'}`);
     } else {
@@ -2374,9 +2499,9 @@ btnOpenPicker.onclick = () => { pickerTarget = 'main'; openVideoPicker(); };
 btnBrowseFinder.onclick = browseNativeDialog;
 tabRecentVideos.onclick = () => loadRecentVideosList();
 tabBrowseFolders.onclick = () => loadFolderBrowser(currentBrowseDir);
-btnClosePicker.onclick = () => { pickerTarget = 'main'; pickerBackdrop.classList.remove('open'); };
+btnClosePicker.onclick = closePicker;
 pickerBackdrop.addEventListener('click', (e) => {
-  if (e.target === pickerBackdrop) { pickerTarget = 'main'; pickerBackdrop.classList.remove('open'); }
+  if (e.target === pickerBackdrop) closePicker();
 });
 btnLoadPath.onclick = () => {
   const val = (pickerPathInput.value || '').trim();
@@ -2386,7 +2511,7 @@ btnLoadPath.onclick = () => {
 };
 pickerPathInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); btnLoadPath.click(); }
-  else if (e.key === 'Escape') { pickerTarget = 'main'; pickerBackdrop.classList.remove('open'); }
+  else if (e.key === 'Escape') closePicker();
 });
 
 // ── Composer Controls & Shortcuts Modal ─────────────────────────────
@@ -2411,9 +2536,9 @@ btnSpanToggle.onclick = () => {
   updateTimelineVisual();
 };
 btnClearSelection.onclick = () => {
-  draftBox = null; draftBoxFrame = null; draftArrow = null; draftArrowFrame = null;
+  clearShapes();
   updateComposerControls();
-  drawOverlay();
+  drawOverlay(true);
 };
 btnCancelEdit.onclick = cancelEdit;
 btnSubmit.onclick = submitComment;
@@ -2449,22 +2574,24 @@ btnToggleSingleKeys.onclick = () => {
 function handleEscapeAction() {
   if (shortcutsBackdrop.classList.contains('open')) { shortcutsBackdrop.classList.remove('open'); return true; }
   if (pickerBackdrop.classList.contains('open')) {
-    if (pickerAbort) { pickerAbort.abort(); pickerAbort = null; }
-    pickerTarget = 'main';
-    pickerBackdrop.classList.remove('open');
+    closePicker();
     return true;
   }
   if (boxDragging) {
     boxDragging = false;
-    draftBox = null; draftBoxFrame = null; draftArrow = null; draftArrowFrame = null;
-    updateComposerControls(); drawOverlay();
+    if (dragPointerId !== null) {
+      try { overlay.releasePointerCapture(dragPointerId); } catch {}
+      dragPointerId = null;
+    }
+    clearShapes();
+    updateComposerControls(); drawOverlay(true);
     showToast('已取消当前选区 (Esc)');
     return true;
   }
   if (draftBox || draftArrow || spanStart !== null || spanEnd !== null) {
-    draftBox = null; draftBoxFrame = null; draftArrow = null; draftArrowFrame = null;
+    clearShapes();
     spanStart = null; spanEnd = null;
-    updateComposerControls(); updateTimelineVisual();
+    updateComposerControls(); lastOverlayKey = ''; updateTimelineVisual();
     showToast('已清除当前选区 (Esc)');
     return true;
   }
@@ -2560,31 +2687,14 @@ window.addEventListener('keydown', (e) => {
 
 const stageObserver = new ResizeObserver(() => { resizeCanvas(); updateTimelineVisual(); });
 stageObserver.observe(viewport);
-stageObserver.observe(overlay);
-window.addEventListener('resize', () => { resizeCanvas(); updateTimelineVisual(); });
+stageObserver.observe(timeline);
 
 // ── Boot ────────────────────────────────────────────────────────────
 async function boot() {
   fitVideoFrame();
-  let recovered = null;
-  try {
-    const raw = sessionStorage.getItem('va_recovery_draft');
-    if (raw) { sessionStorage.removeItem('va_recovery_draft'); recovered = JSON.parse(raw); }
-  } catch {}
-
-  const requestedSid = recovered?.sid || new URLSearchParams(window.location.search).get('session') || '';
-  const ok = await activateSession({
-    sid: requestedSid,
-    restoreTime: recovered ? recovered.time : null,
-  });
-  if (ok && recovered && (recovered.draftText || recovered.draftBox || recovered.draftArrow || recovered.spanStart !== null)) {
-    commentInput.value = recovered.draftText || '';
-    draftBox = recovered.draftBox || null; draftBoxFrame = recovered.draftBoxFrame ?? null;
-    draftArrow = recovered.draftArrow || null; draftArrowFrame = recovered.draftArrowFrame ?? null;
-    spanStart = recovered.spanStart ?? null; spanEnd = recovered.spanEnd ?? null;
-    updateComposerControls();
-    drawOverlay();
-  }
+  refreshLayoutCache();
+  const requestedSid = new URLSearchParams(window.location.search).get('session') || '';
+  await activateSession({ sid: requestedSid });
   if (!sessionId) openVideoPicker();
 }
 

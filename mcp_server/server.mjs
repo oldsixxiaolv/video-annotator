@@ -3,8 +3,9 @@
  * Zero-dependency pure Node.js stdio MCP server for Antigravity Video Annotator.
  * Supports both NDJSON and RFC 822 Content-Length framing over binary pipes.
  */
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { exportAnnotations, extractAnnotationFrames } from '../lib/exporter.mjs';
 import { probeVideo } from '../lib/probe.mjs';
 import {
@@ -14,131 +15,90 @@ import {
 } from '../lib/registry.mjs';
 import { AnnotationStore } from '../lib/store.mjs';
 
+const PKG_VERSION = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf-8')
+).version;
+
 export const SERVER_NAME = 'video-annotator';
-export const SERVER_VERSION = '0.5.1';
+export const SERVER_VERSION = PKG_VERSION;
 const DEFAULT_PROTOCOL_VERSION = '2025-11-25';
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
 const MAX_MESSAGE_BYTES = 1024 * 1024; // 1 MiB cap
+
+const strProp = (description, extra = {}) => ({ type: 'string', ...extra, description });
+const objSchema = (properties, required) => ({
+  type: 'object',
+  properties,
+  ...(required ? { required } : {}),
+  additionalProperties: false,
+});
 
 export const TOOLS = [
   {
     name: 'open_video_annotator',
     description:
       'Optional helper to pre-load a specific local video into the right-pane Video Annotator Sidecar when the user explicitly names a video in chat. Normally the user opens Plugins > Video Annotator directly in the right pane and selects any video themselves.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        video_path: {
-          type: 'string',
-          description: 'Absolute path to a local video file (.mp4, .mov, .webm, etc.).',
-        },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objSchema({
+      video_path: strProp('Absolute path to a local video file (.mp4, .mov, .webm, etc.).'),
+    }),
   },
   {
     name: 'list_annotations',
     description:
       "Read structured frame-accurate annotations saved for a local video. Optionally filter by status ('open' or 'resolved').",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        video_path: {
-          type: 'string',
-          description: 'Absolute path to the annotated local video file.',
-        },
-        status: {
-          type: 'string',
-          enum: ['open', 'resolved'],
-          description: 'Optional status filter.',
-        },
+    inputSchema: objSchema(
+      {
+        video_path: strProp('Absolute path to the annotated local video file.'),
+        status: strProp('Optional status filter.', { enum: ['open', 'resolved'] }),
       },
-      required: ['video_path'],
-      additionalProperties: false,
-    },
+      ['video_path']
+    ),
   },
   {
     name: 'extract_annotation_frames',
     description:
       'Extract exact keyframe PNGs (with red bounding boxes and directional arrows drawn when present, where arrow=(x1,y1)->(x2,y2) points from tail to target tip) for the video annotations so the agent can visually inspect each marked region via read_file.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        video_path: {
-          type: 'string',
-          description: 'Absolute path to the local video file.',
-        },
+    inputSchema: objSchema(
+      {
+        video_path: strProp('Absolute path to the local video file.'),
         annotation_ids: {
           type: 'array',
           items: { type: 'string' },
           description: 'Optional subset of annotation IDs to extract; omit to extract open annotations.',
         },
-        status: {
-          type: 'string',
+        status: strProp("Which annotations to extract when annotation_ids is omitted (default: 'open').", {
           enum: ['open', 'resolved', 'all'],
-          description: "Which annotations to extract when annotation_ids is omitted (default: 'open').",
-        },
-        output_dir: {
-          type: 'string',
-          description: "Optional directory path inside the video's parent directory to save PNG frames.",
-        },
+        }),
+        output_dir: strProp("Optional directory path inside the video's parent directory to save PNG frames."),
       },
-      required: ['video_path'],
-      additionalProperties: false,
-    },
+      ['video_path']
+    ),
   },
   {
     name: 'update_annotation_status',
     description: "Mark a specific video annotation as 'resolved' or 'open' and optionally attach a resolution note.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        video_path: {
-          type: 'string',
-          description: 'Absolute path to the local video file.',
-        },
-        annotation_id: {
-          type: 'string',
-          description: 'ID of the annotation to update.',
-        },
-        status: {
-          type: 'string',
-          enum: ['open', 'resolved'],
-          description: 'New annotation status.',
-        },
-        resolution_note: {
-          type: 'string',
-          description: 'Optional note summarizing what was fixed or decided.',
-        },
+    inputSchema: objSchema(
+      {
+        video_path: strProp('Absolute path to the local video file.'),
+        annotation_id: strProp('ID of the annotation to update.'),
+        status: strProp('New annotation status.', { enum: ['open', 'resolved'] }),
+        resolution_note: strProp('Optional note summarizing what was fixed or decided.'),
       },
-      required: ['video_path', 'annotation_id', 'status'],
-      additionalProperties: false,
-    },
+      ['video_path', 'annotation_id', 'status']
+    ),
   },
   {
     name: 'export_annotations',
     description:
       "Export a video's annotations to 'markdown', 'srt', or 'burned_mp4' (review MP4 with red boxes, directional arrows, and matching SRT).",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        video_path: {
-          type: 'string',
-          description: 'Absolute path to the local video file.',
-        },
-        format: {
-          type: 'string',
-          enum: ['markdown', 'srt', 'burned_mp4'],
-          description: 'Target export format.',
-        },
-        output_path: {
-          type: 'string',
-          description: "Optional explicit output file path inside the video's parent directory.",
-        },
+    inputSchema: objSchema(
+      {
+        video_path: strProp('Absolute path to the local video file.'),
+        format: strProp('Target export format.', { enum: ['markdown', 'srt', 'burned_mp4'] }),
+        output_path: strProp("Optional explicit output file path inside the video's parent directory."),
       },
-      required: ['video_path', 'format'],
-      additionalProperties: false,
-    },
+      ['video_path', 'format']
+    ),
   },
 ];
 
@@ -337,108 +297,110 @@ function writeMessage(outStream, msg, useNdjson) {
 export function startStdioServer(inStream = process.stdin, outStream = process.stdout) {
   const mcp = new VideoAnnotatorMCP();
   let buf = Buffer.alloc(0);
-  let processing = false;
 
-  const pump = async () => {
-    if (processing) return;
-    processing = true;
-    try {
-      while (buf.length > 0) {
-        // Skip leading CR/LF whitespace between frames
-        let wsIdx = 0;
-        while (wsIdx < buf.length && (buf[wsIdx] === 0x0a || buf[wsIdx] === 0x0d || buf[wsIdx] === 0x20 || buf[wsIdx] === 0x09)) {
-          wsIdx++;
+  // Dispatch parsed JSON-RPC requests concurrently so slow exports never block ping/tools/list
+  const dispatch = (parsed, useNdjson) => {
+    mcp.handleRequest(parsed).then(
+      (resp) => {
+        if (resp !== null) writeMessage(outStream, resp, useNdjson);
+      },
+      (err) => {
+        const reqId = parsed && typeof parsed === 'object' && 'id' in parsed ? parsed.id : null;
+        writeMessage(outStream, mcp.error(reqId, -32603, String(err?.message || err)), useNdjson);
+      }
+    );
+  };
+
+  const pump = () => {
+    while (buf.length > 0) {
+      let wsIdx = 0;
+      while (wsIdx < buf.length && (buf[wsIdx] === 0x0a || buf[wsIdx] === 0x0d || buf[wsIdx] === 0x20 || buf[wsIdx] === 0x09)) {
+        wsIdx++;
+      }
+      if (wsIdx > 0) buf = buf.subarray(wsIdx);
+      if (buf.length === 0) break;
+
+      // Detect RFC 822 Content-Length header block vs NDJSON line
+      const firstByte = buf[0];
+      if (firstByte !== 0x7b /* { */ && firstByte !== 0x5b /* [ */) {
+        const crlfSep = buf.indexOf('\r\n\r\n');
+        const lfSep = buf.indexOf('\n\n');
+        let sepIdx = -1;
+        let sepLen = 0;
+        if (crlfSep !== -1 && (lfSep === -1 || crlfSep < lfSep)) {
+          sepIdx = crlfSep;
+          sepLen = 4;
+        } else if (lfSep !== -1) {
+          sepIdx = lfSep;
+          sepLen = 2;
         }
-        if (wsIdx > 0) buf = buf.subarray(wsIdx);
-        if (buf.length === 0) break;
-
-        // Detect RFC 822 Content-Length header block vs NDJSON line
-        const firstByte = buf[0];
-        if (firstByte !== 0x7b /* { */ && firstByte !== 0x5b /* [ */) {
-          const crlfSep = buf.indexOf('\r\n\r\n');
-          const lfSep = buf.indexOf('\n\n');
-          let sepIdx = -1;
-          let sepLen = 0;
-          if (crlfSep !== -1 && (lfSep === -1 || crlfSep < lfSep)) {
-            sepIdx = crlfSep;
-            sepLen = 4;
-          } else if (lfSep !== -1) {
-            sepIdx = lfSep;
-            sepLen = 2;
-          }
-          if (sepIdx === -1) {
-            if (buf.length > 65536) {
-              buf = Buffer.alloc(0);
-              writeMessage(outStream, mcp.error(null, -32700, 'Header block too large'), false);
-            }
-            break;
-          }
-          const headerText = buf.subarray(0, sepIdx).toString('utf-8');
-          const headers = {};
-          for (const line of headerText.split(/\r?\n/)) {
-            const colon = line.indexOf(':');
-            if (colon !== -1) {
-              headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
-            }
-          }
-          if (!('content-length' in headers)) {
-            // Malformed unframed line — consume up to newline and report parse error
-            const nl = buf.indexOf(0x0a);
-            buf = nl === -1 ? Buffer.alloc(0) : buf.subarray(nl + 1);
-            writeMessage(outStream, mcp.error(null, -32700, 'Parse error'), true);
-            continue;
-          }
-          const len = parseInt(headers['content-length'], 10);
-          if (!Number.isFinite(len) || len < 0 || len > MAX_MESSAGE_BYTES) {
-            const totalSkip = sepIdx + sepLen + (Number.isFinite(len) && len > 0 ? len : 0);
-            buf = totalSkip <= buf.length ? buf.subarray(totalSkip) : Buffer.alloc(0);
-            writeMessage(outStream, mcp.error(null, -32600, `Content-Length out of bounds (max ${MAX_MESSAGE_BYTES})`), false);
-            continue;
-          }
-          if (buf.length < sepIdx + sepLen + len) {
-            break; // Wait for full payload bytes
-          }
-          const bodyBuf = buf.subarray(sepIdx + sepLen, sepIdx + sepLen + len);
-          buf = buf.subarray(sepIdx + sepLen + len);
-          let parsed;
-          try {
-            parsed = JSON.parse(bodyBuf.toString('utf-8'));
-          } catch (err) {
-            writeMessage(outStream, mcp.error(null, -32700, `Parse error: ${err.message}`), false);
-            continue;
-          }
-          const resp = await mcp.handleRequest(parsed);
-          if (resp !== null) writeMessage(outStream, resp, false);
-          continue;
-        }
-
-        // NDJSON line framing
-        const nlIdx = buf.indexOf(0x0a);
-        if (nlIdx === -1) {
-          if (buf.length > MAX_MESSAGE_BYTES) {
+        if (sepIdx === -1) {
+          if (buf.length > 65536) {
             buf = Buffer.alloc(0);
-            writeMessage(outStream, mcp.error(null, -32600, `Message exceeds ${MAX_MESSAGE_BYTES} byte limit`), true);
+            writeMessage(outStream, mcp.error(null, -32700, 'Header block too large'), false);
           }
           break;
         }
-        const lineBuf = buf.subarray(0, nlIdx);
-        buf = buf.subarray(nlIdx + 1);
-        if (lineBuf.length > MAX_MESSAGE_BYTES) {
-          writeMessage(outStream, mcp.error(null, -32600, `Message exceeds ${MAX_MESSAGE_BYTES} byte limit`), true);
+        const headerText = buf.subarray(0, sepIdx).toString('utf-8');
+        const headers = {};
+        for (const line of headerText.split(/\r?\n/)) {
+          const colon = line.indexOf(':');
+          if (colon !== -1) {
+            headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+          }
+        }
+        if (!('content-length' in headers)) {
+          const nl = buf.indexOf(0x0a);
+          buf = nl === -1 ? Buffer.alloc(0) : buf.subarray(nl + 1);
+          writeMessage(outStream, mcp.error(null, -32700, 'Parse error'), true);
           continue;
         }
+        const len = parseInt(headers['content-length'], 10);
+        if (!Number.isFinite(len) || len < 0 || len > MAX_MESSAGE_BYTES) {
+          const totalSkip = sepIdx + sepLen + (Number.isFinite(len) && len > 0 ? len : 0);
+          buf = totalSkip <= buf.length ? buf.subarray(totalSkip) : Buffer.alloc(0);
+          writeMessage(outStream, mcp.error(null, -32600, `Content-Length out of bounds (max ${MAX_MESSAGE_BYTES})`), false);
+          continue;
+        }
+        if (buf.length < sepIdx + sepLen + len) {
+          break;
+        }
+        const bodyBuf = buf.subarray(sepIdx + sepLen, sepIdx + sepLen + len);
+        buf = buf.subarray(sepIdx + sepLen + len);
         let parsed;
         try {
-          parsed = JSON.parse(lineBuf.toString('utf-8').trim());
+          parsed = JSON.parse(bodyBuf.toString('utf-8'));
         } catch (err) {
-          writeMessage(outStream, mcp.error(null, -32700, `Parse error: ${err.message}`), true);
+          writeMessage(outStream, mcp.error(null, -32700, `Parse error: ${err.message}`), false);
           continue;
         }
-        const resp = await mcp.handleRequest(parsed);
-        if (resp !== null) writeMessage(outStream, resp, true);
+        dispatch(parsed, false);
+        continue;
       }
-    } finally {
-      processing = false;
+
+      // NDJSON line framing
+      const nlIdx = buf.indexOf(0x0a);
+      if (nlIdx === -1) {
+        if (buf.length > MAX_MESSAGE_BYTES) {
+          buf = Buffer.alloc(0);
+          writeMessage(outStream, mcp.error(null, -32600, `Message exceeds ${MAX_MESSAGE_BYTES} byte limit`), true);
+        }
+        break;
+      }
+      const lineBuf = buf.subarray(0, nlIdx);
+      buf = buf.subarray(nlIdx + 1);
+      if (lineBuf.length > MAX_MESSAGE_BYTES) {
+        writeMessage(outStream, mcp.error(null, -32600, `Message exceeds ${MAX_MESSAGE_BYTES} byte limit`), true);
+        continue;
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(lineBuf.toString('utf-8').trim());
+      } catch (err) {
+        writeMessage(outStream, mcp.error(null, -32700, `Parse error: ${err.message}`), true);
+        continue;
+      }
+      dispatch(parsed, true);
     }
   };
 

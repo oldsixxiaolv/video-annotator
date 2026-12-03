@@ -1,7 +1,0 @@
-# Video Annotator Architecture (`v0.5.1`)
-
-Single-runtime pure Node.js ESM video review workbench for Google Antigravity (`macOS` / `Linux` / `Windows`, Node 20+ stdlib + `ffmpeg`, zero Python dependency).
-
-- **`sidecars/workbench/main.mjs` & `web/index.html`**: Right-pane Sidecar (`127.0.0.1` loopback, `Host`/`Origin`/`X-Sidecar-Token` checked), single-roundtrip `/api/activate` (`<0.5 ms` RAM-cached state), zero-long-socket `Blob` (`<=96 MiB` via `/api/video-chunk`) + keyframe-aligned `MSE` fMP4 (`>96 MiB` via `/api/video-segment`) playback (plus `ETag + If-Range` fallback), two-row header with single `<select>`, A/B frame-locked compare, NLE shortcuts, and `↻` self-healing refresh.
-- **`lib/` (`fs_atomic.mjs`, `probe.mjs`, `segment.mjs`, `store.mjs`, `registry.mjs`, `waveform.mjs`, `exporter.mjs`)**: Cross-process lockfiles & atomic writes, cached `ffprobe` metadata/rotation/`mse_mime`, zero-reencode fMP4 segmenter, `<stem>.annotations.json` v1 store, adaptive-rate `Int16Array` waveform extraction (`SIGKILL` zero-orphan cancel), and FFmpeg keyframe PNG / SRT / Markdown / burned-MP4 export.
-- **`scripts/pre_invocation_hook.mjs` & `mcp_server/server.mjs`**: Single-process `<12 ms` `PreInvocation` hook and stdio MCP server (`NDJSON` + `Content-Length`) exposing `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, and `export_annotations`.
