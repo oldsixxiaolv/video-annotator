@@ -1,5 +1,5 @@
 /**
- * Full-stack native Node.js test suite for Video Annotator v0.5.2.
+ * Full-stack native Node.js test suite for Video Annotator v0.5.3.
  * Zero external dependencies — uses built-in `node:test` and `node:assert/strict`.
  */
 import assert from 'node:assert/strict';
@@ -325,7 +325,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.5.2');
+    assert.equal(expectedVersion, '0.5.3');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
