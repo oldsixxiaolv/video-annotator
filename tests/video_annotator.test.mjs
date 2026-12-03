@@ -202,10 +202,22 @@ test('4. SharedSessionRegistry per-window isolation, compare isolation, and syml
     assert.equal(listAfter.conversation_session_id, entryA.session_id);
     assert.equal(listAfter.latest_session_id, entryA.session_id);
 
-    // Directory browser & discovery ignore symlinked escape.mp4
-    const browsed = browseDirectorySync(ws, [ws], reg);
-    assert.ok(!browsed.error);
-    assert.ok(!browsed.videos.some((v) => v.name === 'escape.mp4'));
+    // Directory browser defaults to active workspace, ignores symlinked escape.mp4,
+    // allows browsing external non-hidden folders, and still blocks hidden dot-dirs.
+    const defaultBrowse = browseDirectorySync('', [ws], reg);
+    assert.ok(!defaultBrowse.error);
+    assert.ok(defaultBrowse.current_dir.endsWith('workspace'));
+    assert.ok(!defaultBrowse.videos.some((v) => v.name === 'escape.mp4'));
+
+    const externalBrowse = browseDirectorySync(outside, [ws], reg);
+    assert.ok(!externalBrowse.error);
+    assert.ok(externalBrowse.videos.some((v) => v.name === 'secret.mp4'));
+
+    const hiddenDir = join(dir, '.secret_dir');
+    mkdirSync(hiddenDir, { recursive: true });
+    const hiddenBrowse = browseDirectorySync(hiddenDir, [ws], reg);
+    assert.equal(hiddenBrowse.status, 403);
+
     const discovered = discoverVideosFast([ws], reg);
     assert.ok(!discovered.videos.some((v) => v.name === 'escape.mp4'));
   } finally {
