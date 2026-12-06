@@ -167,7 +167,10 @@
     position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill;
     pointer-events: none; display: none; background: #000;
   }
-  .compare-hud { position: absolute; inset: 0; pointer-events: none; display: none; z-index: 3; }
+  /* z-index must stay above #overlay (4): the divider and the B tag's × are the only pointer-events
+     auto parts of this layer, and the overlay canvas is a later sibling that would otherwise paint —
+     and hit-test — over them, so the handle could never be dragged and the × never clicked. */
+  .compare-hud { position: absolute; inset: 0; pointer-events: none; display: none; z-index: 5; }
   .compare-hud.active { display: block; }
   .compare-divider {
     position: absolute; top: 0; bottom: 0; left: 50%; width: 22px; transform: translateX(-50%);
@@ -487,7 +490,7 @@
           <button class="btn-icon" id="btnPrevFrame" title="上一帧 (← / ,)" aria-label="上一帧">
             <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="6" y2="18"/><polygon points="18 6 9 12 18 18 18 6"/></svg>
           </button>
-          <button class="btn-play" id="btnPlay" title="播放 / 暂停 (Space / K)" aria-label="播放暂停">
+          <button class="btn-play" id="btnPlay" title="播放 / 暂停 (Space)" aria-label="播放暂停">
             <svg id="iconPlay" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
             <svg id="iconPause" viewBox="0 0 24 24" style="display:none"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
           </button>
@@ -559,7 +562,8 @@
 
 <script>
 const SHORTCUT_ITEMS = [
-  ['Space / K', '播放 / 暂停'],
+  ['Space', '播放 / 暂停'],
+  ['K', '暂停（配合 J / L）'],
   ['J / L', '后退 1s / 连按加速 (1×→4×)'],
   ['← / →  或  , / .', '逐帧后退 / 前进 1 帧'],
   ['Shift + ← / →', '快退 / 快进 5 帧'],
@@ -648,6 +652,11 @@ let sessionsList = [];
 let meta = { name: '', fps: 30, duration: 0, width: 1920, height: 1080, size_bytes: 0, mtime_ms: 0 };
 let annotations = [];
 let lastKnownRev = '';
+// True while the registry says this session's video was re-rendered in place but a draft in the
+// composer blocked the reload. The rev is consumed the moment it is seen (and the draft's own save
+// re-baselines lastKnownRev again), so nothing would ever bring the poll back to that check: the
+// pane would keep the pre-edit bytes and the pre-edit fps for good. This remembers it instead.
+let metaStale = false;
 let sidecarCorruptMsg = '';
 
 let filterMode = 'all';
@@ -676,12 +685,40 @@ let selectedBaseRate = 1.0;
 let activateSeq = 0;
 let compareSeq = 0;
 let lastActivateStatus = 0;
+// True when the last activation was refused because the session this pane asked for is gone
+// (HTTP 410) or came back as a different session: ↻ must then neither retry nor claim recovery,
+// and above all must not save this video's annotations under another video's session id.
+let lastActivateGone = false;
 let activateAbort = null;
 let waveformAbort = null;
 let pickerAbort = null;
 let finderAbort = null;
 let persistInFlight = false;
 let persistPending = false;
+// True while 发送给 AI is handing a batch to the agent. The button is disabled for the whole send,
+// and renderComments must keep it disabled: the send's own persistAnnotations() re-renders the list
+// (adopting the merged document) long before /api/session-submit and the agent hand-off finish, and
+// a second click in that window posted the identical batch a second time.
+let aiSendInFlight = false;
+// True once a save has failed: `annotations` then holds items the server has never seen, so
+// nothing may replace the array with a server document (the rev poll, a session switch, ↻) until
+// a later save succeeds — that is what used to make a failed save disappear without a trace.
+let unsavedLocal = false;
+// Bumped by every save. A rev poll that is already in flight read its document before the save, so
+// its answer is stale by the time it lands: adopting it would drop the annotation that was just
+// saved (or, when the save failed, the one that only exists here) from the list — and the next save
+// would then delete the saved one from disk.
+let saveGen = 0;
+// Ids whose status this client deliberately changed (重开 / 已改 / 追评) since its last sync.
+// Sent as status_overrides so the server keeps the agent's concurrent updateStatus result
+// for every other annotation instead of reverting it to this client's stale snapshot.
+const statusOverrideIds = new Set();
+function markStatusOverride(id) { if (id) statusOverrideIds.add(id); }
+// Ids the user deleted whose delete has not reached the disk yet (the save failed). While such a
+// delete is pending, the annotation is still in the server's document, so ↻ must not mistake it
+// for something "another window gained in the meantime" and put it back: that would silently undo
+// the deletion the refresh was supposed to retry, and then save the resurrected item to disk.
+const locallyDeletedIds = new Set();
 let revPollTimer = null;
 let revCheckInFlight = false;
 let mediaAutoRetryKey = '';
@@ -739,15 +776,13 @@ function disposeVideoController(el) {
 
 function resolveMseMime(vMeta) {
   if (!window.MediaSource || typeof MediaSource.isTypeSupported !== 'function') return '';
-  const candidates = [];
-  if (vMeta?.mse_mime) candidates.push(vMeta.mse_mime);
-  if (vMeta?.codec === 'h264') {
-    candidates.push(vMeta.has_audio ? 'video/mp4; codecs="avc1.640033, mp4a.40.2"' : 'video/mp4; codecs="avc1.640033"');
-    candidates.push(vMeta.has_audio ? 'video/mp4; codecs="avc1.42E01E, mp4a.40.2"' : 'video/mp4; codecs="avc1.42E01E"');
-  }
-  for (const m of candidates) {
-    try { if (MediaSource.isTypeSupported(m)) return m; } catch {}
-  }
+  // Only the probed string is trusted: it describes exactly the tracks lib/segment.mjs muxes into every
+  // segment. Substituting a hard-coded avc1/mp4a string for a stream the file does not carry makes
+  // isTypeSupported() answer for the wrong stream, and the first append then kills the SourceBuffer
+  // for good (black player + a segment request every 450 ms). Anything else falls through to Path C.
+  const declared = String(vMeta?.mse_mime || '');
+  if (!declared) return '';
+  try { if (MediaSource.isTypeSupported(declared)) return declared; } catch {}
   return '';
 }
 
@@ -759,7 +794,8 @@ function seekOnMetadata(el, state, restoreTime) {
   if (restoreTime === null || !(restoreTime > 0)) return;
   el.addEventListener('loadedmetadata', () => {
     if (!state.disposed) {
-      try { el.currentTime = Math.min(el.duration || restoreTime, restoreTime); } catch {}
+      // restoreTime is a timeline time (annotation domain); the element wants it plus its origin.
+      try { el.currentTime = Math.min(el.duration || restoreTime, restoreTime) + (state.origin || 0); } catch {}
       if (el === player) updateTimelineVisual();
     }
   }, { once: true });
@@ -773,8 +809,20 @@ function seekOnMetadata(el, state, restoreTime) {
 async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = null, forceBust = 0 } = {}) {
   resetPlayerStream(el);
 
+  // Every media URL carries the file's identity (size + mtime): /api/video-chunk and
+  // /api/video-segment answer with a max-age and their URLs are otherwise identical across
+  // activations of the same session, so a video that was re-rendered in place could be served —
+  // or partly served — from the HTTP cache.
+  const vKey = videoKey(vMeta, forceBust);
+  const vParam = `&v=${encodeURIComponent(vKey)}`;
+
   const totalBytes = Number(vMeta?.size_bytes) || 0;
   const dur = Number(vMeta?.duration) || 0;
+  // Where this element's currentTime sits relative to the timeline every annotation time lives on
+  // (zero at the container's format.start_time — what ffmpeg's -ss, the segments, the waveform and
+  // the exporter use). Chrome reports the file's raw pts for a Blob / Range source, so the origin
+  // is the container start there and 0 on the MSE path, whose segments are already rebased.
+  const containerStart = Number(vMeta?.start_time) || 0;
   const ctrl = new AbortController();
   const state = {
     disposed: false,
@@ -786,6 +834,7 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
     timer: null,
     onSeeking: null,
     onWaiting: null,
+    origin: containerStart,
   };
   videoControllers.set(el, state);
 
@@ -799,7 +848,7 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
         if (state.disposed) return;
         const len = Math.min(chunkStep, totalBytes - off);
         const { res, ab } = await apiFetchBuffer(
-          `/api/video-chunk?sid=${encodeURIComponent(sid)}&start=${off}&len=${len}`,
+          `/api/video-chunk?sid=${encodeURIComponent(sid)}&start=${off}&len=${len}${vParam}`,
           { signal: ctrl.signal, timeoutMs: 15000 }
         );
         if (state.disposed) return;
@@ -827,6 +876,9 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
     const blobUrl = URL.createObjectURL(ms);
     state.mediaSource = ms;
     state.blobUrl = blobUrl;
+    // The segmenter seeks with -ss and reports the first packet's offset on the same timeline, so
+    // the appended timestamps are already relative to the container start.
+    state.origin = 0;
 
     ms.addEventListener('sourceopen', () => {
       if (state.disposed || ms.readyState !== 'open') return;
@@ -839,6 +891,13 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
         let busy = false;
         let pendingSeek = null;
         let eofCalled = false;
+        let stalls = 0; // consecutive appends that did not move the buffered range forward
+        let failures = 0; // consecutive requests that did not return a usable segment
+        // A segment that never advances the buffer (or a request that never succeeds) is retried by the
+        // 450 ms pump, and each retry costs the server an ffprobe + ffmpeg pair. Give up on MSE after a
+        // couple of them and hand the element to the Range stream instead of looping forever.
+        const MAX_SEGMENT_STALLS = 2;
+        const MAX_SEGMENT_FAILURES = 3;
 
         const waitSbIdle = () =>
           sb.updating
@@ -883,8 +942,23 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
           }
         };
 
+        // 413 = this segment can never be served (byte cap on a wide GOP, a seek past the end of the
+        // data, or a stream ffmpeg cannot remux into fMP4): stop the pump and hand the element to the
+        // Path C Range stream instead of re-requesting the same segment forever.
+        const switchToRangeStream = () => {
+          if (state.disposed || state.mseFailed) return;
+          state.mseFailed = true; // every later pump/seek/fetch must stay out of the dead MediaSource
+          // The Range stream is a plain src= again, so currentTime goes back to the file's raw pts.
+          state.origin = containerStart;
+          if (state.timer) { clearInterval(state.timer); state.timer = null; }
+          if (state.onSeeking) el.removeEventListener('seeking', state.onSeeking);
+          if (state.onWaiting) el.removeEventListener('waiting', state.onWaiting);
+          seekOnMetadata(el, state, restoreTime);
+          el.src = buildVideoStreamUrl(sid, videoKey(vMeta, forceBust), slot);
+        };
+
         const fetchAndAppend = async (targetT, isSeek = false) => {
-          if (state.disposed || ms.readyState === 'closed') return;
+          if (state.disposed || state.mseFailed || ms.readyState === 'closed') return;
           if (busy) {
             if (isSeek) pendingSeek = targetT;
             return;
@@ -905,43 +979,65 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
 
           busy = true;
           let appended = false;
+          let advanced = false;
+          let segCtrl = null;
           try {
             const fetchT = !isSeek && curEnd >= 0 ? Math.min(dur - 0.1, curEnd + 0.02) : safeT;
-            const segCtrl = new AbortController();
+            segCtrl = new AbortController();
             state.segAbort = segCtrl;
             const { res, ab } = await apiFetchBuffer(
-              `/api/video-segment?sid=${encodeURIComponent(sid)}&slot=${encodeURIComponent(slot)}&t=${fetchT.toFixed(3)}&dur=6`,
+              `/api/video-segment?sid=${encodeURIComponent(sid)}&slot=${encodeURIComponent(slot)}&t=${fetchT.toFixed(3)}&dur=6${vParam}`,
               { signal: segCtrl.signal, timeoutMs: 25000 }
             );
             if (state.disposed || ms.readyState === 'closed') return;
-            if (!res.ok) return;
+            if (!res.ok) {
+              if (res.status === 413 || ++failures >= MAX_SEGMENT_FAILURES) switchToRangeStream();
+              return;
+            }
+            failures = 0;
             const segOffset = parseFloat(res.headers.get('X-Seg-Offset') || '0');
             const segEnd = parseFloat(res.headers.get('X-Seg-End') || '0');
-            if (!ab || !ab.byteLength) return;
+            if (!ab || !ab.byteLength) {
+              if (++failures >= MAX_SEGMENT_FAILURES) switchToRangeStream();
+              return;
+            }
 
             await evictDistant(el.currentTime || safeT);
             if (state.disposed || ms.readyState === 'closed') return;
             await waitSbIdle();
             if (state.disposed || ms.readyState === 'closed') return;
 
+            const before = getBufferedEndAround(fetchT);
             sb.appendWindowStart = 0;
             sb.timestampOffset = Number.isFinite(segOffset) ? segOffset : 0;
             sb.appendBuffer(ab);
             await waitSbIdle();
             if (state.disposed) return;
             appended = true;
+            // A segment with no media appends without error and leaves the buffered range untouched;
+            // chaining it would re-request it at full speed, so never chain on an append that did not
+            // move the buffer forward.
+            advanced = getBufferedEndAround(fetchT) > before + 0.05;
+            if (advanced) stalls = 0;
+            else if (++stalls >= MAX_SEGMENT_STALLS) {
+              switchToRangeStream();
+              return;
+            }
 
-            if (segEnd >= dur - 0.25 && !eofCalled && ms.readyState === 'open') {
+            if (advanced && segEnd >= dur - 0.25 && !eofCalled && ms.readyState === 'open') {
               try { ms.endOfStream(); eofCalled = true; } catch {}
             }
-          } catch {} finally {
+          } catch {
+            // An abort we asked for (a seek cancelled this request) is not a failure; anything else is.
+            if (segCtrl && !segCtrl.signal.aborted && ++failures >= MAX_SEGMENT_FAILURES) switchToRangeStream();
+          } finally {
             busy = false;
             state.segAbort = null;
             if (!state.disposed && pendingSeek !== null) {
               const nextSeek = pendingSeek;
               pendingSeek = null;
               fetchAndAppend(nextSeek, true);
-            } else if (appended && !eofCalled) {
+            } else if (appended && advanced && !eofCalled) {
               pump(); // chain the next segment right away; failures retry via the 450ms interval
             }
           }
@@ -949,7 +1045,7 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
 
         // Keep ~12s buffered ahead of the playhead (seek-fetch if the playhead is outside any buffered range).
         const pump = () => {
-          if (state.disposed) return;
+          if (state.disposed || state.mseFailed) return;
           const ct = el.currentTime || 0;
           const bEnd = getBufferedEndAround(ct);
           if (bEnd < 0 || (bEnd - ct < 12 && bEnd < dur - 0.25)) {
@@ -961,7 +1057,12 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
           if (state.disposed) return;
           const ct = el.currentTime || 0;
           if (getBufferedEndAround(ct) < 0) {
-            if (state.segAbort) { try { state.segAbort.abort(); } catch {} }
+            // A seek made while the pointer is down on the timeline is a scrub: the target keeps
+            // moving, and aborting the in-flight fetch on every pointermove meant no fetch ever
+            // finished — the sidecar spawned one ffmpeg per pointer event (60+/s, 120 in compare
+            // mode) and threw every result away. Let the fetch in flight finish; fetchAndAppend()
+            // collapses the moves into a single pending seek at the newest position.
+            if (state.segAbort && !scrubbing) { try { state.segAbort.abort(); } catch {} }
             fetchAndAppend(ct, true);
           }
         };
@@ -974,7 +1075,7 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
 
         const initT = restoreTime !== null && restoreTime > 0 ? Math.min(dur - 0.1, restoreTime) : 0;
         fetchAndAppend(initT, true).then(() => {
-          if (state.disposed) return;
+          if (state.disposed || state.mseFailed) return;
           if (initT > 0) {
             try { el.currentTime = initT; } catch {}
           } else if (sb.buffered.length > 0 && sb.buffered.start(0) > 0 && sb.buffered.start(0) < 0.5) {
@@ -985,6 +1086,8 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
       } catch {
         // Fallback if MediaSource setup fails
         if (!state.disposed) {
+          state.mseFailed = true; // the element is on a plain src= now: raw pts, and no more pumping
+          state.origin = containerStart;
           el.src = buildVideoStreamUrl(sid, videoKey(vMeta, forceBust), slot);
         }
       }
@@ -1077,8 +1180,145 @@ function fmtTime(sec) {
   return h > 0 ? `${p2(h)}:${p2(m)}:${p2(s)}.${p3(ms)}` : `${p2(m)}:${p2(s)}.${p3(ms)}`;
 }
 
+// ── Timeline origin & frame index ──────────────────────────────────
+// One timeline for everything: zero at the container's format.start_time (what ffmpeg's -ss, the
+// MSE segments, the waveform and the exporter use) and frame N of the video track at
+// start_offset + N / fps. Chrome's <video> on a Blob / Range source reports the file's raw pts
+// instead — the first frame of a file whose container starts at 2.0 sits at currentTime 2.0 while
+// duration is still the span — so every read of the playhead goes through playheadTime() and every
+// write through seekPlayhead(), and neither ever mixes the two domains.
+function timelineOrigin(el) {
+  const st = videoControllers.get(el);
+  return st && Number.isFinite(st.origin) ? st.origin : 0;
+}
+
+function playheadTime(el = player) {
+  return Math.max(0, (el.currentTime || 0) - timelineOrigin(el));
+}
+
+function seekPlayhead(el, t) {
+  try { el.currentTime = t + timelineOrigin(el); } catch {}
+}
+
+// Seconds between the timeline zero and the video track's first frame (0 on an ordinary file,
+// positive when the audio leads the picture: an MPEG-TS remux, an audio pre-roll).
+function videoStartOffset() {
+  return Math.max(0, Number(meta.start_offset) || 0);
+}
+
+// The index of the frame whose display interval contains timeline time t — the frame on screen.
+function frameIndexAt(t) {
+  return Math.max(0, Math.floor((t - videoStartOffset()) * (meta.fps || 30) + 1e-6));
+}
+
+// The file's REAL frame boundaries on the timeline (every video packet's pts minus the container
+// start), fetched lazily from the sidecar once a session is active. `null` until they arrive,
+// whenever ffprobe cannot list them, and for a constant-rate file — there the list is exactly the
+// grid frameIndexAt() computes, so the grid is the file's own frame number and nothing below
+// changes behaviour. What is left is a variable-rate file (a screen recording with a freeze or
+// dropped frames, a phone clip): there the grid index is a time-slot number of width 1/avgFps, so
+// stepping by it sticks and skips, a box is drawn only for the slot it was made in (92% of the
+// time its own picture is on screen it is hidden) and seeking by it lands on another picture.
+let framePts = null;
+let framePtsAbort = null;
+
+// True when the real frame list is the average-fps grid: every frame at start_offset + N / fps.
+function isUniformFramePts(pts) {
+  const fps = meta.fps || 30;
+  const step = 1 / fps;
+  if (Math.abs(pts[0] - videoStartOffset()) > step) return false;
+  for (let i = 1; i < pts.length; i++) {
+    if (Math.abs(pts[i] - pts[i - 1] - step) > 0.25 * step) return false;
+  }
+  return true;
+}
+
+// The index of the picture really on screen at timeline time t: the last frame whose pts is not
+// after it (0 before the first frame, where the player holds the first picture).
+function realFrameAt(t) {
+  const pts = framePts;
+  if (!pts || !pts.length) return -1;
+  let lo = 0;
+  let hi = pts.length - 1;
+  let idx = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid] <= t + 1e-6) { idx = mid; lo = mid + 1; } else { hi = mid - 1; }
+  }
+  return idx < 0 ? 0 : idx;
+}
+
+// The timeline time that shows picture `idx`: just inside its own display interval, the way
+// seekToFrame parks 0.05 frame past a grid slot — and never as far as the next picture's pts.
+function realFrameSeekTime(idx) {
+  const pts = framePts;
+  const fps = meta.fps || 30;
+  const i = Math.min(Math.max(0, idx), pts.length - 1);
+  const gap = i + 1 < pts.length ? pts[i + 1] - pts[i] : 1 / fps;
+  return pts[i] + Math.min(0.05 / fps, gap / 2);
+}
+
+// Whether picture `picIdx` is one this annotation covers, on a variable-rate file: the annotation
+// belongs to the picture that was on screen at its own `time` (and, for a span, through the picture
+// at `end_time`) — not to the grid slot its stored `frame` happens to name.
+function isPictureInAnn(a, picIdx) {
+  const dur = Number(player.duration || meta.duration || 0);
+  const t = Number(a.time) || 0;
+  if (dur > 0 && t > dur + 1e-3) return false; // a time past the end of the timeline is stale
+  const s = realFrameAt(t);
+  if (a.end_time && a.end_time > a.time) return picIdx >= s && picIdx <= realFrameAt(a.end_time);
+  return picIdx === s;
+}
+
+function resetFramePts() {
+  if (framePtsAbort) { framePtsAbort.abort(); framePtsAbort = null; }
+  framePts = null;
+}
+
+// The index of the last frame the file really has. duration * fps is the frame COUNT, not the last
+// index, so End, → at the last frame and a scrub to the far right all used to park the playhead on
+// a frame that does not exist (the annotation was stored as frame N, the exporter labelled the last
+// picture N, and its box stayed hidden for the whole last frame).
+function lastFrameIndex() {
+  const total = Math.trunc(Number(meta.total_frames) || 0);
+  if (total > 0) return total - 1;
+  const dur = Number(player.duration || meta.duration || 0);
+  if (!(dur > 0)) return Infinity;
+  return Math.max(0, Math.floor(Math.max(0, dur - videoStartOffset()) * (meta.fps || 30) + 1e-6) - 1);
+}
+
 function currentFrameIndex() {
-  return Math.round((player.currentTime || 0) * (meta.fps || 30));
+  // The frame that CONTAINS the playhead (the one on screen). Math.round() reported the next frame
+  // whenever the playhead sat in the second half of a frame, so boxes, badges and the stored
+  // annotation.frame pointed one frame past what the user was looking at. A playhead at the very
+  // end of the timeline (t == duration) still shows the last frame, so the index stops there too.
+  return Math.min(frameIndexAt(playheadTime()), lastFrameIndex());
+}
+
+// The millisecond-rounded time to store for an annotation that belongs to `frame`. Rounding can
+// carry a playhead across the frame boundary it sits within half a millisecond of, and then
+// `time` and `frame` name two different frames: the card's seek and the overlay's frame match
+// (both frameIndexAt(time)) show the neighbour, and the exporter's pts lookup (time + 0.5 ms)
+// hands the agent the neighbour's picture under the annotated frame's name. Keep the rounded
+// time inside `frame`'s own display interval — at least 0.5 ms above its start, so the exporter's
+// tolerance reaches that frame's pts, and at least 1.5 ms below the next frame's start, so
+// rounding to the millisecond cannot cross it either.
+function annTimeForFrame(t, fps, frame) {
+  const rounded = Number(t.toFixed(3));
+  if (frameIndexAt(rounded) === frame) return rounded;
+  const off = videoStartOffset();
+  const lo = off + frame / fps + 0.0005;
+  const hi = off + (frame + 1) / fps - 0.0015;
+  // Past 500 fps a millisecond no longer fits inside one frame's interval; the midpoint is then
+  // the closest a millisecond-rounded time can get to the frame the annotation is on.
+  const inside = hi > lo ? Math.min(Math.max(t, lo), hi) : off + (frame + 0.5) / fps;
+  return Number(inside.toFixed(3));
+}
+
+// The (time, frame) pair for an annotation boundary at timeline time `t`, always self-consistent.
+function annTimePair(t, fps) {
+  const frame = Math.min(frameIndexAt(t), lastFrameIndex());
+  return { time: annTimeForFrame(t, fps, frame), frame };
 }
 
 function hasDirtyDraft() {
@@ -1108,7 +1348,7 @@ function togglePlayPause() {
   }
   if (player.paused || player.ended) {
     if (player.ended) {
-      try { player.currentTime = 0; } catch {}
+      seekPlayhead(player, 0);
     }
     player.play().catch(() => syncTransportUI());
   } else {
@@ -1125,27 +1365,38 @@ function setPlaybackSpeed(rate, updateBase = true) {
   btnSpeedCycle.textContent = `${rate}×`;
 }
 
+// `sec` is a timeline time: clamped to the timeline and converted to the element's own domain.
 function seekToTime(sec) {
   const dur = player.duration || meta.duration || 0;
   const clamped = dur > 0 ? Math.min(dur, Math.max(0, sec)) : Math.max(0, sec);
-  try { player.currentTime = clamped; } catch {}
+  seekPlayhead(player, clamped);
   syncCompareTime(true);
   updateTimelineVisual();
 }
 
+// Parks the playhead 0.05 frame into `frameIdx` (the frame is at start_offset + frameIdx / fps),
+// and never past the last frame the file has.
 function seekToFrame(frameIdx) {
   player.pause();
   const fps = meta.fps || 30;
-  seekToTime((Math.max(0, frameIdx) + 0.05) / fps);
+  const target = Math.min(Math.max(0, frameIdx), lastFrameIndex());
+  seekToTime(videoStartOffset() + (target + 0.05) / fps);
 }
 
 function stepFrame(delta) {
+  // A variable-rate file steps by real pictures: the grid index can name a slot that holds no new
+  // picture (the picture then does not change for several presses) or two (frames are skipped).
+  if (framePts) {
+    player.pause();
+    seekToTime(realFrameSeekTime(realFrameAt(playheadTime()) + delta));
+    return;
+  }
   seekToFrame(Math.max(0, currentFrameIndex() + delta));
 }
 
 function stepSeconds(deltaSec) {
   player.pause();
-  seekToTime((player.currentTime || 0) + deltaSec);
+  seekToTime(playheadTime() + deltaSec);
 }
 
 function startRafLoop() {
@@ -1166,12 +1417,18 @@ function startRafLoop() {
 player.addEventListener('error', () => {
   syncTransportUI();
   if (!sessionId || !player.src) return;
-  const tNow = Number(player.currentTime || 0);
+  const tNow = playheadTime();
   const dur = Number(player.duration || meta.duration || 0);
   const retryKey = `${sessionId}:${Math.floor(tNow)}`;
-  if (dur > 0 && tNow > 0 && tNow < dur - 0.5 && mediaAutoRetryKey !== retryKey) {
+  // Playhead 0 is where a video that fails to load at all dies, and the `tNow > 0` guard used to
+  // decline exactly that case: the player stayed dead and nothing was said. Reconnect there too.
+  if (dur > 0 && tNow < dur - 0.5 && mediaAutoRetryKey !== retryKey) {
     mediaAutoRetryKey = retryKey;
     attachVideoMedia(player, sessionId, meta, { slot: 'main', restoreTime: tNow, forceBust: Date.now() });
+  } else if (mediaAutoRetryKey === retryKey) {
+    // The reconnect for this position already ran and the element errored again: say so, instead
+    // of leaving a dead player with no message.
+    showToast('视频加载失败，请点 ↻ 刷新重试');
   }
 });
 
@@ -1239,16 +1496,24 @@ function updateCompareClip() {
 
 function syncCompareTime(force = false) {
   if (!compareSid || comparePlayer.style.display === 'none') return;
-  const target = player.currentTime || 0;
+  // Both players are compared on the shared timeline, so each side is converted from its own domain.
+  const target = playheadTime();
   if (Number.isFinite(comparePlayer.duration) && comparePlayer.duration > 0 && target >= comparePlayer.duration) {
     if (!comparePlayer.paused) comparePlayer.pause();
     return;
   }
-  const drift = Math.abs((comparePlayer.currentTime || 0) - target);
+  const drift = Math.abs(playheadTime(comparePlayer) - target);
   const now = performance.now();
-  if (force || (drift > 0.22 && now - lastCompareSeekAt >= 250)) {
+  // A drift correction is a seek, and a seek outside B's buffered range makes B's `seeking` handler
+  // abort the segment request that is still in flight for exactly that range (state.onSeeking), so
+  // a request slower than the 250 ms gate below was re-aborted for ever: B never appended a byte and
+  // the sidecar spawned two ffmpeg processes every 250 ms. Let the fetch land (state.segAbort lives
+  // for the whole fetch+append) and the seek finish first; the next frame corrects inside the buffer.
+  const cmpState = videoControllers.get(comparePlayer);
+  const fetching = comparePlayer.seeking || Boolean(cmpState && cmpState.segAbort);
+  if (force || (!fetching && drift > 0.22 && now - lastCompareSeekAt >= 250)) {
     lastCompareSeekAt = now;
-    try { comparePlayer.currentTime = target; } catch {}
+    seekPlayhead(comparePlayer, target);
   }
   if (!player.paused && comparePlayer.paused) {
     comparePlayer.play().catch(() => {});
@@ -1270,7 +1535,7 @@ function activateCompareVideo(sid, name, vMeta = {}) {
     syncCompareTime(true);
     if (!player.paused) comparePlayer.play().catch(() => {});
   };
-  attachVideoMedia(comparePlayer, sid, vMeta, { slot: 'compare', restoreTime: player.currentTime || 0 });
+  attachVideoMedia(comparePlayer, sid, vMeta, { slot: 'compare', restoreTime: playheadTime() });
 }
 
 function exitCompareMode() {
@@ -1421,7 +1686,7 @@ function drawWaveform(force = false) {
     return;
   }
   const dur = player.duration || meta.duration || 1;
-  const ratio = dur > 0 ? Math.min(1, Math.max(0, (player.currentTime || 0) / dur)) : 0;
+  const ratio = dur > 0 ? Math.min(1, Math.max(0, playheadTime() / dur)) : 0;
   const splitPx = Math.round(ratio * cw);
   if (!rebuilt && splitPx === lastWfSplitPx) return;
   lastWfSplitPx = splitPx;
@@ -1500,24 +1765,33 @@ function drawArrow(arrow, stroke, label) {
 }
 
 function isFrameInAnn(a, frameIdx) {
-  const fps = meta.fps || 30;
-  const s = typeof a.frame === 'number' ? a.frame : Math.round((a.time || 0) * fps);
+  const s = typeof a.frame === 'number' ? a.frame : frameIndexAt(a.time || 0);
   if (a.end_time && a.end_time > a.time) {
-    const e = typeof a.end_frame === 'number' ? a.end_frame : Math.round(a.end_time * fps);
+    const e = typeof a.end_frame === 'number' ? a.end_frame : frameIndexAt(a.end_time);
     return frameIdx >= s && frameIdx <= e;
   }
-  return frameIdx === s;
+  if (frameIdx === s) return true;
+  // An annotation the old End key parked one frame past the end (frame N of an N-frame file, made
+  // at t == duration) is really on the last frame, and the playhead can no longer reach frame N:
+  // keep it visible there instead of hiding its box for good. A time past the end of the timeline
+  // is a different thing — a stale annotation — and stays hidden.
+  const last = lastFrameIndex();
+  const dur = Number(player.duration || meta.duration || 0);
+  return Number.isFinite(last) && frameIdx === last && s > last && dur > 0 && (a.time || 0) <= dur + 1e-3;
 }
 
 function drawOverlay(force = false) {
   if ((window.devicePixelRatio || 1) !== lastDpr) { resizeCanvas(); return; }
   const fIdx = currentFrameIndex();
-  const key = `${fIdx}|${overlay.width}x${overlay.height}|${activeId || ''}|${editingId || ''}|${spanStart ?? ''}|${draftBox ? 1 : 0}|${draftArrow ? 1 : 0}|${annotations.length}`;
+  // A variable-rate file with a known frame list matches annotations against the picture really on
+  // screen; everything else (constant-rate, or no list yet) keeps matching the grid index.
+  const picIdx = framePts ? realFrameAt(playheadTime()) : -1;
+  const key = `${picIdx >= 0 ? `p${picIdx}` : fIdx}|${overlay.width}x${overlay.height}|${activeId || ''}|${editingId || ''}|${spanStart ?? ''}|${draftBox ? 1 : 0}|${draftArrow ? 1 : 0}|${annotations.length}`;
   if (!force && !boxDragging && key === lastOverlayKey) return;
   lastOverlayKey = key;
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   for (const a of annotations) {
-    if (a.id === editingId || (!a.box && !a.arrow) || !isFrameInAnn(a, fIdx)) continue;
+    if (a.id === editingId || (!a.box && !a.arrow) || !(picIdx >= 0 ? isPictureInAnn(a, picIdx) : isFrameInAnn(a, fIdx))) continue;
     const sel = a.id === activeId;
     const stroke = sel ? '#f43f5e' : a.status === 'resolved' ? '#22c55e' : '#f59e0b';
     const fill = sel ? 'rgba(244,63,94,0.14)' : a.status === 'resolved' ? 'rgba(34,197,94,0.10)' : 'rgba(245,158,11,0.12)';
@@ -1534,7 +1808,7 @@ function drawOverlay(force = false) {
 
 function updateTimelineVisual() {
   const dur = player.duration || meta.duration || 1;
-  const tNow = Math.min(dur, Math.max(0, player.currentTime || 0));
+  const tNow = Math.min(dur, Math.max(0, playheadTime()));
   const ratio = dur > 0 ? tNow / dur : 0;
   trackFill.style.transform = `scaleX(${ratio})`;
   playhead.style.transform = `translateX(${ratio * (layoutCache.tlW || 1)}px)`;
@@ -1645,6 +1919,17 @@ function clearStaleDraftOnNavigate() {
   if (changed) updateComposerControls();
 }
 
+// The frame a draft shape was drawn on when that frame is outside [lo, hi] — the annotation's own
+// frame range — else null. The draft is drawn on every frame while a span is open or an annotation
+// is being edited, so a shape can be redrawn on a picture the annotation does not cover, and
+// storing it there would attach a box to a frame it was never drawn on.
+function draftShapeFrameOutside(lo, hi) {
+  const frames = [];
+  if (draftBox && draftBoxFrame !== null) frames.push(draftBoxFrame);
+  if (draftArrow && draftArrowFrame !== null) frames.push(draftArrowFrame);
+  return frames.find((f) => f < lo || f > hi) ?? null;
+}
+
 function updateComposerControls() {
   const locked = Boolean(sidecarCorruptMsg) || !sessionId;
   commentInput.disabled = locked;
@@ -1720,12 +2005,12 @@ function renderPins() {
 function renderComments() {
   const openCount = annotations.filter((a) => a.status !== 'resolved').length;
   countPill.textContent = String(annotations.length);
-  btnSendToAI.disabled = Boolean(sidecarCorruptMsg) || openCount === 0;
-  sendAILabel.textContent = openCount > 0 ? `发送给 AI (${openCount})` : '发送给 AI';
+  btnSendToAI.disabled = aiSendInFlight || Boolean(sidecarCorruptMsg) || openCount === 0;
+  sendAILabel.textContent = aiSendInFlight ? '发送中…' : (openCount > 0 ? `发送给 AI (${openCount})` : '发送给 AI');
 
   if (sidecarCorruptMsg) {
     corruptBanner.classList.add('visible');
-    corruptBanner.textContent = `批注 JSON 文件损坏（已锁定写入保护原文件）：${sidecarCorruptMsg}`;
+    corruptBanner.textContent = `批注 JSON 文件损坏（已锁定写入保护原文件）：${sidecarCorruptMsg}。修复或还原该文件后即可继续编辑（必要时点 ↻ 刷新）`;
   } else {
     corruptBanner.classList.remove('visible');
   }
@@ -1796,6 +2081,7 @@ function renderComments() {
       e.stopPropagation();
       a.status = a.status === 'resolved' ? 'open' : 'resolved';
       a.updated_at = new Date().toISOString();
+      markStatusOverride(a.id);
       persistAnnotations();
       renderAll();
     };
@@ -1818,6 +2104,9 @@ function renderComments() {
       annotations = annotations.filter((x) => x.id !== a.id);
       if (activeId === a.id) activeId = null;
       if (editingId === a.id) cancelEdit();
+      // Remember the deletion until a save really carries it: a save that fails leaves the item in
+      // the server's document, and ↻ must retry the delete instead of resurrecting it.
+      locallyDeletedIds.add(a.id);
       persistAnnotations();
       renderAll();
     };
@@ -1858,23 +2147,73 @@ function attachCommentChip(item) {
 }
 
 async function persistAnnotations() {
-  if (!sessionId || sidecarCorruptMsg) return false;
+  // The list was just mutated: any rev poll already in flight holds a document from before this
+  // save and must not adopt it (see saveGen).
+  saveGen++;
+  if (!sessionId || sidecarCorruptMsg) { unsavedLocal = true; return false; }
   if (persistInFlight) { persistPending = true; return true; }
   persistInFlight = true;
   setLiveDot('saving');
   const targetSid = sessionId;
   const snapshot = annotations.map((a) => ({ ...a }));
+  const statusOverrides = Array.from(statusOverrideIds);
+  // The ids this save declares as deleted. An id the server has that is in neither the payload nor
+  // this list was added by another window while this pane's list was stale (a pane that is editing
+  // an annotation, or hidden in the background, does not run its rev poll), so the server keeps it
+  // instead of deleting the only copy of it.
+  const deletedSent = Array.from(locallyDeletedIds);
   try {
     const res = await apiFetch('/api/session-annotations', {
       method: 'POST',
-      body: JSON.stringify({ sid: targetSid, conversationId: currentConvId, annotations: snapshot }),
+      body: JSON.stringify({
+        sid: targetSid,
+        conversationId: currentConvId,
+        annotations: snapshot,
+        status_overrides: statusOverrides,
+        deleted_ids: deletedSent,
+      }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = await res.json();
-    if (body.rev) lastKnownRev = body.rev;
+    // A response that lands after the pane switched videos describes the session it was posted
+    // for, not the one now on screen: its rev baselines the previous video's sidecar stamp (and
+    // whatever the save's conversation bind did), and clearing unsavedLocal would drop the new
+    // session's own pending state. Adopt nothing for a session this pane has already left.
+    if (targetSid === sessionId) {
+      if (body.rev) lastKnownRev = body.rev;
+      // Adopt the merged document: the server keeps the agent's concurrent status/notes, so
+      // this array (and lastKnownRev) would otherwise stay diverged from disk with no later
+      // rev poll to correct it. Never adopt while another local change is queued — that save
+      // must post the array it just mutated, and its own response will adopt the merged truth.
+      if (!persistPending && body.document && Array.isArray(body.document.annotations)) {
+        annotations = body.document.annotations;
+        statusOverrideIds.clear();
+        renderAll();
+      }
+      // Every id this save declared as deleted is gone from disk now, so it must not suppress
+      // anything the server gains later. Only the ids it really carried: a delete that happened
+      // while it was in flight is still queued (persistPending) and has to stay a tombstone, or the
+      // retry would post an array that merely lacks the id and the server would keep it.
+      for (const id of deletedSent) locallyDeletedIds.delete(id);
+      unsavedLocal = false;
+    }
     setLiveDot('ok');
     return true;
   } catch {
+    if (targetSid !== sessionId) {
+      // The pane moved to another video while this save was in flight, so `annotations` no longer
+      // holds what was posted: marking the session now on screen unsaved would freeze its rev poll
+      // and make ↻ re-save the wrong document, while the previous video's annotation is already
+      // gone from this page. Report it against the video it belongs to instead of silently
+      // corrupting the new session's state. (activateSession settles an in-flight save before it
+      // switches, so this only covers a save that outlived that wait or a second activation.)
+      setLiveDot('offline');
+      showToast('上一个视频的批注保存失败，未写入磁盘');
+      return false;
+    }
+    // The local array is now ahead of the server. Keep it that way (see unsavedLocal) instead of
+    // letting the next rev poll or a reload adopt a document that does not contain these items.
+    unsavedLocal = true;
     setLiveDot('offline');
     showToast('保存失败，请点 ↻ 刷新重试');
     return false;
@@ -1887,12 +2226,26 @@ async function persistAnnotations() {
   }
 }
 
+// Seek to the frame the annotation names rather than to its millisecond-rounded time. A pair stored
+// before submitComment kept `time` and `frame` consistent can still round across a frame boundary,
+// and then the playhead lands on the neighbouring frame: the HUD disagrees with the card and the
+// annotation's own box/arrow never renders.
+function seekToAnnotation(a) {
+  // On a variable-rate file `frame` is a time-slot number, not the picture's own index, so seeking
+  // by it parks the playhead on a different picture than the one that was marked — and the overlay
+  // then draws the box there, which reads as a misplaced box. The stored `time` is the playhead the
+  // annotation was made at, so going back to it shows the marked picture again.
+  if (framePts && Number.isFinite(Number(a.time))) { seekToTime(a.time); return; }
+  if (Number.isFinite(a.frame)) seekToFrame(a.frame);
+  else seekToTime(a.time);
+}
+
 function jumpToAnnotation(id) {
   const a = annotations.find((x) => x.id === id);
   if (!a) return;
   activeId = id;
   player.pause();
-  seekToTime(a.time);
+  seekToAnnotation(a);
   renderAll();
 }
 
@@ -1903,7 +2256,7 @@ function jumpAnnotationRelative(dir) {
   let nextIdx;
   if (curIdx !== -1) nextIdx = (curIdx + dir + visible.length) % visible.length;
   else {
-    const t = player.currentTime || 0;
+    const t = playheadTime();
     nextIdx = dir > 0
       ? visible.findIndex((a) => a.time > t + 0.02)
       : visible.findLastIndex((a) => a.time < t - 0.02);
@@ -1912,13 +2265,18 @@ function jumpAnnotationRelative(dir) {
   jumpToAnnotation(visible[nextIdx].id);
 }
 
+// What the composer is pre-filled with when an annotation is opened for editing.
+function editPrefill(a, reopen) {
+  return reopen && a.text && !a.text.includes('[追评]') ? `${a.text}\n[追评] ` : a.text || '';
+}
+
 function startEdit(a, reopen = false) {
   editingId = a.id;
   reopenOnSubmit = reopen;
   activeId = a.id;
   player.pause();
-  seekToTime(a.time);
-  commentInput.value = reopen && a.text && !a.text.includes('[追评]') ? `${a.text}\n[追评] ` : a.text || '';
+  seekToAnnotation(a);
+  commentInput.value = editPrefill(a, reopen);
   draftBox = a.box ? { ...a.box } : null;
   draftBoxFrame = a.box ? a.frame : null;
   draftArrow = a.arrow ? { ...a.arrow } : null;
@@ -1954,31 +2312,75 @@ async function submitComment() {
   const fps = meta.fps || 30;
   const now = new Date().toISOString();
   let created = null;
+  let notice = '';
+
+  // Pin the stored range to the frames the annotation is really about: the in-point (or the
+  // annotation's own start) through the out-point, widened onto a shape's frame when the shape was
+  // drawn outside it. A shape belongs to the picture it was drawn on, and the draft stays visible
+  // on every frame while a span is open or an annotation is being edited, so without this a box
+  // redrawn after scrubbing is stored on a frame it was never drawn on and a moved in-point is
+  // dropped without a word.
+  const settleRange = (startPair, endPair, ownFrame, ownTime) => {
+    const shapeFrame = draftShapeFrameOutside(startPair.frame, endPair ? endPair.frame : startPair.frame);
+    if (shapeFrame === null) return { start: startPair, end: endPair, pinned: null, droppedEnd: false };
+    // Keep the annotation's own timestamp when the shape pins it back onto its original frame (a
+    // text-only edit must not rewrite the timing); a shape on any other frame parks the playhead
+    // 0.05 frame past that frame's pts, the same convention frame stepping uses.
+    const start = shapeFrame === ownFrame
+      ? { time: ownTime, frame: ownFrame }
+      : annTimePair(videoStartOffset() + (shapeFrame + 0.05) / fps, fps);
+    const end = endPair && endPair.time > start.time ? endPair : null;
+    return { start, end, pinned: shapeFrame, droppedEnd: Boolean(endPair) && !end };
+  };
 
   if (editingId) {
     const idx = annotations.findIndex((x) => x.id === editingId);
     if (idx >= 0) {
       const prev = annotations[idx];
       const nextStatus = reopenOnSubmit ? 'open' : prev.status;
+      // An untouched in/out point keeps its stored pair verbatim; only what the user moved is
+      // recomputed, so editing the text alone never rewrites the timing.
+      const inMoved = spanStart !== null && spanStart !== prev.time;
+      const tOut = spanStart !== null && spanEnd !== null ? spanEnd : null;
+      const outMoved = tOut !== null && tOut !== prev.end_time;
+      const startPair = inMoved ? annTimePair(spanStart, fps) : { time: prev.time, frame: prev.frame };
+      const endPair = tOut === null
+        ? null
+        : outMoved
+          ? (tOut > startPair.time ? annTimePair(tOut, fps) : null)
+          : { time: prev.end_time, frame: prev.end_frame ?? null };
+      const settled = settleRange(startPair, endPair, prev.frame, prev.time);
+      if (settled.pinned !== null) {
+        if (inMoved && settled.start.frame !== startPair.frame) notice = `入点未生效：形状属于第 ${settled.pinned} 帧，批注保留在该帧`;
+        else if (settled.droppedEnd) notice = `形状画在第 ${settled.pinned} 帧，批注已移到该帧并清除时间段`;
+        else if (settled.start.frame !== prev.frame) notice = `形状画在第 ${settled.pinned} 帧，批注已移到该帧`;
+      }
       annotations[idx] = {
         ...prev, text,
+        time: settled.start.time, frame: settled.start.frame,
         box: draftBox ? { ...draftBox } : null,
         arrow: draftArrow ? { ...draftArrow } : null,
-        end_time: spanStart !== null && spanEnd !== null && spanEnd > prev.time ? Number(spanEnd.toFixed(3)) : null,
-        end_frame: spanStart !== null && spanEnd !== null && spanEnd > prev.time ? Math.round(spanEnd * fps) : null,
+        end_time: settled.end ? settled.end.time : null,
+        end_frame: settled.end ? settled.end.frame : null,
         status: nextStatus, updated_at: now,
       };
-      if (reopenOnSubmit) created = annotations[idx];
+      if (reopenOnSubmit) { created = annotations[idx]; markStatusOverride(annotations[idx].id); }
     }
   } else {
-    const t0 = spanStart !== null ? spanStart : player.currentTime || 0;
-    const tEnd = spanStart !== null && spanEnd !== null && spanEnd > t0 ? spanEnd : null;
+    const tIn = spanStart !== null ? spanStart : playheadTime();
+    const tOut = spanStart !== null && spanEnd !== null && spanEnd > tIn ? spanEnd : null;
+    const startPair = annTimePair(tIn, fps);
+    const settled = settleRange(startPair, tOut !== null ? annTimePair(tOut, fps) : null, null, 0);
+    if (settled.pinned !== null) {
+      if (settled.droppedEnd) notice = `形状画在第 ${settled.pinned} 帧，批注已移到该帧并清除时间段`;
+      else if (settled.start.frame !== startPair.frame) notice = `形状画在第 ${settled.pinned} 帧，批注已移到该帧`;
+    }
     const item = {
       id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      time: Number(t0.toFixed(3)),
-      frame: Math.round(t0 * fps),
-      end_time: tEnd !== null ? Number(tEnd.toFixed(3)) : null,
-      end_frame: tEnd !== null ? Math.round(tEnd * fps) : null,
+      time: settled.start.time,
+      frame: settled.start.frame,
+      end_time: settled.end ? settled.end.time : null,
+      end_frame: settled.end ? settled.end.frame : null,
       tag: '',
       text: text || (draftBox && draftArrow ? '(画面红框+箭头标注)' : draftArrow ? '(画面箭头标注)' : '(画面区域标注)'),
       box: draftBox ? { ...draftBox } : null,
@@ -1992,18 +2394,29 @@ async function submitComment() {
   }
   cancelEdit();
   renderAll();
+  if (notice) showToast(notice);
   const ok = await persistAnnotations();
   if (ok && created) attachCommentChip(created);
 }
 
 async function sendBatchToAI() {
-  const openItems = annotations.filter((a) => a.status !== 'resolved');
-  if (!openItems.length || !sessionId) return;
+  if (!annotations.some((a) => a.status !== 'resolved') || !sessionId || aiSendInFlight) return;
+  aiSendInFlight = true;
   btnSendToAI.disabled = true;
   sendAILabel.textContent = '发送中…';
   try {
     const saved = await persistAnnotations();
     if (!saved) throw new Error('persist failed');
+    // Build the batch from the document this save adopted, not from the list the page held before
+    // it. The server keeps the agent's concurrent status for every id the user did not override,
+    // so an annotation the agent resolved while this pane's list was stale (the rev poll does not
+    // run while an annotation is being edited) would otherwise still be listed as open: the agent
+    // would be told to process an item `list_annotations` no longer returns, and the header count
+    // would stop matching the disk's open count — which is exactly what the PreInvocation hook's
+    // "this message already carries the list" shortcut compares, so the hook would announce the
+    // batch a second time in the same turn.
+    const openItems = annotations.filter((a) => a.status !== 'resolved');
+    if (!openItems.length) { showToast('没有待处理的批注'); return; }
     const res = await apiFetch('/api/session-submit', {
       method: 'POST',
       body: JSON.stringify({ sid: sessionId, conversationId: currentConvId }),
@@ -2025,7 +2438,17 @@ async function sendBatchToAI() {
         await agentApi.sendMessage(msg, currentConvId);
       } else if (typeof agentApi.startConversation === 'function') {
         await agentApi.startConversation(msg, `Video Annotations: ${meta.name}`);
+      } else {
+        // No way to hand the list to the agent: reporting success here would claim a delivery
+        // that never happened and (with the state already recorded) silence the hook for good.
+        throw new Error('agent API unavailable');
       }
+      // Only now is the list really in the agent's hands. Record it so the PreInvocation hook
+      // does not re-announce the same state; a failed send must leave nothing recorded so the
+      // next chat turn still injects the annotations. Record exactly the ids this message
+      // carried: an annotation added while the send was in flight was never submitted and must
+      // still be announced by the hook.
+      await markHookDelivered(openItems.map((a) => a.id));
     } else if (navigator.clipboard) {
       await navigator.clipboard.writeText(msg);
     }
@@ -2033,11 +2456,55 @@ async function sendBatchToAI() {
   } catch {
     showToast('发送失败，请点 ↻ 刷新重试');
   } finally {
+    aiSendInFlight = false;
     renderComments();
   }
 }
 
+// Best-effort: a failure here only means the hook announces the same block once more next turn,
+// so it must never turn a successful send into a "发送失败" toast. `ids` are the annotations the
+// batch message really carried; without them the server records the whole open state it finds.
+async function markHookDelivered(ids = null) {
+  try {
+    await apiFetch('/api/session-delivered', {
+      method: 'POST',
+      body: JSON.stringify({
+        sid: sessionId,
+        conversationId: currentConvId,
+        ...(Array.isArray(ids) ? { ids } : {}),
+      }),
+    });
+  } catch {}
+}
+
 // ── Single-Roundtrip Session Activation & Waveform Fetch ────────────
+// The file's real frame boundaries, for frame stepping and overlay visibility on a variable-rate
+// file. Best effort and lazy: until (or unless) they arrive the average-fps grid keeps driving both,
+// exactly as before, so a failure here costs nothing but the sharper stepping.
+async function fetchFramePts(sid) {
+  if (!sid) return;
+  const ctrl = new AbortController();
+  framePtsAbort = ctrl;
+  try {
+    const res = await apiFetch(`/api/session-pts?sid=${encodeURIComponent(sid)}`, {
+      signal: ctrl.signal,
+      // The server lists every video packet (a 60 s budget of its own), so the client waits longer.
+      timeoutMs: 90000,
+    });
+    if (!res.ok || sid !== sessionId || framePtsAbort !== ctrl) return;
+    const data = await res.json();
+    if (sid !== sessionId || framePtsAbort !== ctrl) return;
+    const pts = Array.isArray(data.pts) ? data.pts.map(Number).filter(Number.isFinite) : null;
+    if (!pts || pts.length < 2) return;
+    pts.sort((a, b) => a - b);
+    framePts = isUniformFramePts(pts) ? null : pts;
+    lastOverlayKey = '';
+    drawOverlay(true);
+  } catch {} finally {
+    if (framePtsAbort === ctrl) framePtsAbort = null;
+  }
+}
+
 async function fetchColdWaveform(sid) {
   if (waveformAbort) waveformAbort.abort();
   const ctrl = new AbortController();
@@ -2045,11 +2512,16 @@ async function fetchColdWaveform(sid) {
   try {
     const res = await apiFetch(`/api/session-waveform?sid=${encodeURIComponent(sid)}`, {
       signal: ctrl.signal,
-      timeoutMs: 45000,
+      // Must stay above the server's largest extraction budget (lib/waveform.mjs scales it with the
+      // file size up to 10 min): at 45 s the client gave up on a pass the server was still running,
+      // and every large file on slower storage came back with an empty track.
+      timeoutMs: 630000,
     });
     if (!res.ok || sid !== sessionId) return;
     const data = await res.json();
-    if (sid !== sessionId || data.aborted) return;
+    // `failed` means ffmpeg errored (not "no audio"): keep the track empty and let the
+    // next activation retry instead of latching a blank waveform forever.
+    if (sid !== sessionId || data.aborted || data.failed) return;
     waveformPeaks = Array.isArray(data.peaks) ? data.peaks : [];
     drawWaveform(true);
   } catch {} finally {
@@ -2085,15 +2557,38 @@ async function activateSession({
     }
   }
 
+  // A save for the video being left must settle before this switch. The server binds the
+  // conversation on every save, so a save that landed afterwards would take the binding back to
+  // the previous video — and this pane's rev poll would follow it straight back — while a save that
+  // failed would set unsavedLocal for the video now on screen, after the list it carried was
+  // already replaced, with no prompt: the guard below only ever sees a settled save. Bounded, so a
+  // hung request cannot hold the switch hostage (persistAnnotations handles a late answer itself).
+  for (let waited = 0; (persistInFlight || persistPending) && waited < 9000; waited += 50) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+
+  // Annotations that exist only in this page (their save failed) would be replaced by another
+  // session's document without a trace, so ask before switching away from them. Reloading the
+  // current session is not a switch: recoverWorkbench keeps and re-saves them itself.
+  const unsavedAtStart = unsavedLocal;
+  const dirtyAtStart = hasDirtyDraft();
+  if (unsavedLocal && !forCompare && sid !== sessionId
+    && !window.confirm('有批注尚未保存成功，切换视频将丢失它们。确认切换？')) {
+    return false;
+  }
+
   if (activateAbort) activateAbort.abort();
   if (waveformAbort) { waveformAbort.abort(); waveformAbort = null; }
-  if (compareSid) exitCompareMode();
-  resetPlayerStream(player);
+  // The current stream is deliberately NOT torn down here: a request that fails (bad path, 401,
+  // timeout, a session whose file is gone) must leave the video that is already loaded playing.
+  // Tearing down first left a black player with no source while sessionId/meta/annotations still
+  // described the video, and the 'error' self-heal below cannot recover it (it needs player.src).
 
   const ctrl = new AbortController();
   activateAbort = ctrl;
   const mySeq = ++activateSeq;
   lastActivateStatus = 0;
+  lastActivateGone = false;
 
   let res;
   try {
@@ -2106,11 +2601,21 @@ async function activateSession({
         forceReload,
       }),
       signal: ctrl.signal,
-      timeoutMs: 12000,
+      // Must outlast the server's own budget for this request: ffprobe (30 s) plus the whole-file
+      // packet scan it falls back to for a file that reports no duration (15 s) plus the registry
+      // lock (8 s). A shorter client budget abandons the request while the server is still
+      // probing — and nothing in /api/activate observes the disconnect, so the server goes on to
+      // claim latest_session_id and this conversation for a video the pane never adopted (the
+      // hook then injects that video's annotations into a pane showing another one), while the
+      // pane itself showed nothing at all.
+      timeoutMs: 60000,
     });
   } catch (err) {
     if (mySeq !== activateSeq) return false;
     setLiveDot('offline');
+    // The picker is already closed (selectVideoFromPicker closes it before activating and only
+    // toasts on success), so without this a timed-out activation looked like the click did nothing.
+    showToast('加载视频失败或超时，请重试');
     return false;
   } finally {
     if (activateAbort === ctrl) activateAbort = null;
@@ -2126,7 +2631,50 @@ async function activateSession({
   const data = await res.json();
   if (mySeq !== activateSeq) return false;
   if (!res.ok || data.error) {
-    showToast(data.error || '加载视频失败');
+    // 410: the video file behind the session this pane asked for is gone (deleted, renamed,
+    // external drive unmounted). The server refuses to substitute another video, so nothing may
+    // change here — the pane keeps its list, including annotations whose save failed.
+    if (res.status === 410) lastActivateGone = true;
+    showToast(res.status === 410 ? '该视频会话已不可用：文件可能已被删除或移动' : (data.error || '加载视频失败'));
+    return false;
+  }
+
+  // Belt and braces for the same contract: an explicitly requested session must come back as
+  // itself. Adopting a different one would make every later save (including ↻'s retry of the
+  // unsaved annotations) write this video's notes into the other video's sidecar.
+  if (sid && data.session_id !== sid) {
+    lastActivateGone = true;
+    showToast('该视频会话已不可用，请重新选择视频');
+    return false;
+  }
+
+  // The guard above only covers what existed before the request went out. The picker is closed and
+  // the pane keeps showing the old video for the whole flight (a probe on an external drive takes
+  // seconds), so the composer stays live: a save started in that window can fail and a draft can be
+  // typed. Adopting the new document now would replace the annotation that only exists in this page
+  // (and clear unsavedLocal, so ↻ would re-save the new video's list instead) and cancelEdit() would
+  // throw the draft away — both with no prompt at all. Ask the same question again, but only for
+  // what appeared during the flight: a draft or a failed save the caller already confirmed above
+  // must not be asked about twice. Refusing leaves the pane on the video the user is looking at,
+  // with everything still in it.
+  const newUnsaved = unsavedLocal && !unsavedAtStart;
+  const newDraft = hasDirtyDraft() && !dirtyAtStart;
+  if (sid !== sessionId && (newUnsaved || newDraft)
+    && !window.confirm('切换期间有未保存的批注或草稿，切换视频将丢失它们。确认切换？')) {
+    // /api/activate binds this conversation to the session it was asked for *inside* the request —
+    // before this answer existed. Leaving it bound there would make the PreInvocation hook inject
+    // the declined video's annotations into this conversation, and the rev poll would switch the
+    // pane to that video later, the moment the draft is gone. Put the binding back to the video
+    // that is still on screen. Best effort: a failure only leaves the state the server already has.
+    if (sessionId && currentConvId) {
+      try {
+        await apiFetch('/api/session-bind', {
+          method: 'POST',
+          body: JSON.stringify({ sid: sessionId, conversationId: currentConvId }),
+          timeoutMs: 3000,
+        });
+      } catch {}
+    }
     return false;
   }
 
@@ -2134,8 +2682,14 @@ async function activateSession({
   lastKnownRev = data.rev || '';
 
   if (!data.session_id || !data.meta) {
+    // Nothing to play: now (and only now) drop the stream and the compare pane.
+    if (compareSid) exitCompareMode();
+    resetPlayerStream(player);
     sessionId = null;
+    resetFramePts();
     annotations = [];
+    unsavedLocal = false; // the list above is the server's (empty) document, nothing is pending now
+    locallyDeletedIds.clear();
     waveformPeaks = [];
     drawWaveform(true);
     renderAll();
@@ -2143,22 +2697,32 @@ async function activateSession({
     return true;
   }
 
+  if (compareSid) exitCompareMode();
   sessionId = data.session_id;
   meta = data.meta;
+  // The previous video's frame list describes nothing on screen now; the new one is fetched below.
+  resetFramePts();
   sidecarCorruptMsg = data.corrupt_error || '';
   annotations = Array.isArray(data.annotations_doc?.annotations) ? data.annotations_doc.annotations : [];
+  // The list now is the server's document (both guards above confirmed the switch if it had to
+  // drop unsaved items or a draft), so there is nothing left that only exists in this page.
+  unsavedLocal = false;
+  statusOverrideIds.clear();
+  locallyDeletedIds.clear();
   activeId = null;
   mediaAutoRetryKey = '';
   cancelEdit();
   document.title = `${meta.name} — Video Annotator`;
 
+  // attachVideoMedia() resets the stream itself, so the old media is dropped only here — after the
+  // server confirmed the new target.
   attachVideoMedia(player, sessionId, meta, {
     slot: 'main',
     restoreTime,
     forceBust: forceReload ? Date.now() : 0,
   });
 
-  if (data.waveform && Array.isArray(data.waveform.peaks)) {
+  if (data.waveform && !data.waveform.failed && Array.isArray(data.waveform.peaks)) {
     waveformPeaks = data.waveform.peaks;
     drawWaveform(true);
   } else {
@@ -2166,10 +2730,31 @@ async function activateSession({
     drawWaveform(true);
     fetchColdWaveform(sessionId);
   }
+  // Not awaited: stepping and the overlay keep working on the grid until (and unless) this lands.
+  fetchFramePts(sessionId);
 
   setLiveDot('ok');
   renderAll();
   startRevSyncLoop();
+
+  // Every save binds this conversation to the session it saves, and the pane stays live for the
+  // whole flight of a switch (an ffprobe on an external drive takes seconds), so a save the user
+  // made on the video being left — 已改, 删除, Enter on a comment — can bind the conversation back
+  // to it. That bind takes a newer claim than the one this switch captured *before* its probe, so
+  // the registry can be left naming the video this pane just left: the PreInvocation hook would
+  // inject the old video's open annotations into this conversation, and the rev poll would yank the
+  // pane back to it. The pane is on data.session_id now, so make the registry agree. Only an
+  // activation that was asked for a specific session or video binds at all — a pane that merely
+  // booted onto the global latest must keep claiming nothing until its first save.
+  if (currentConvId && (sid || videoPath)) {
+    try {
+      await apiFetch('/api/session-bind', {
+        method: 'POST',
+        body: JSON.stringify({ sid: data.session_id, conversationId: currentConvId }),
+        timeoutMs: 3000,
+      });
+    } catch {}
+  }
   return true;
 }
 
@@ -2183,15 +2768,31 @@ function captureDraft() {
     draftArrowFrame,
     spanStart,
     spanEnd,
+    editingId,
+    reopenOnSubmit,
   };
 }
 
 function restoreDraft(d) {
-  if (!d || !(d.draftText || d.draftBox || d.draftArrow || d.spanStart !== null)) return;
+  if (!d || !(d.editingId || d.draftText || d.draftBox || d.draftArrow || d.spanStart !== null)) return;
   commentInput.value = d.draftText;
   draftBox = d.draftBox; draftBoxFrame = d.draftBoxFrame;
   draftArrow = d.draftArrow; draftArrowFrame = d.draftArrowFrame;
   spanStart = d.spanStart; spanEnd = d.spanEnd;
+  // activateSession leaves edit mode on every successful activation, so a ↻ pressed while an
+  // annotation was being edited used to come back with the text, the shapes and the span but no
+  // edit mode: 保存修改 then created a second annotation instead of updating the one being edited.
+  // Re-enter edit mode when that annotation is still in the reloaded list; otherwise this stays a
+  // plain draft, which is all a draft can honestly be.
+  const target = d.editingId ? annotations.find((a) => a.id === d.editingId) : null;
+  if (target) {
+    editingId = target.id;
+    reopenOnSubmit = Boolean(d.reopenOnSubmit);
+    activeId = target.id;
+    submitLabel.textContent = '保存修改';
+    btnCancelEdit.style.display = 'inline-flex';
+    composerTc.textContent = target.end_time ? `${fmtTime(target.time)} → ${fmtTime(target.end_time)}` : fmtTime(target.time);
+  }
   updateComposerControls();
   drawOverlay(true);
 }
@@ -2199,14 +2800,31 @@ function restoreDraft(d) {
 async function recoverWorkbench() {
   btnRefresh.classList.add('spinning');
   closePicker();
-  shortcutsBackdrop.classList.remove('open');
+  setModalOpen(shortcutsBackdrop, false);
 
-  const rawTime = Number(player.currentTime || 0);
+  // Settle a save that is still in flight before anything is snapshotted: a save that fails here
+  // is exactly what ↻ exists to retry, and its annotations only exist in this page. Without this
+  // the reload below would race the save and adopt a document that never received them.
+  for (let waited = 0; (persistInFlight || persistPending) && waited < 9000; waited += 50) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+
+  const rawTime = playheadTime();
   const dur = Number(player.duration || meta.duration || 0);
   const wasAtEndOrErrored = Boolean(player.ended || player.error || (dur > 0 && rawTime >= Math.max(0, dur - 0.5)));
   const sidSnap = sessionId || '';
   const timeSnap = wasAtEndOrErrored ? 0 : rawTime;
   const draftSnap = captureDraft();
+  // A failed save left annotations that exist only in this page. The reload below replaces the
+  // list with the server's document, so keep them — and the status changes this client made but
+  // could not deliver — to put back and save again. That is the retry the failure toast promises;
+  // reloading alone would silently drop the user's work.
+  const unsavedSnap = unsavedLocal ? annotations.map((a) => ({ ...a })) : null;
+  const unsavedOverrides = unsavedLocal ? Array.from(statusOverrideIds) : null;
+  // Deletes whose save failed: the annotation is still in the server's document, so the merge below
+  // must drop it instead of treating it as something gained in the meantime — that would undo the
+  // very deletion this refresh is meant to retry, and the retry would then write it back to disk.
+  const deletedSnap = unsavedLocal ? new Set(locallyDeletedIds) : null;
 
   try {
     let ok = false;
@@ -2216,11 +2834,46 @@ async function recoverWorkbench() {
         forceReload: true,
         restoreTime: timeSnap,
       });
-      if (ok || lastActivateStatus === 401) break;
+      // A refused session (gone video / substituted session) will fail the same way every time:
+      // retrying only delays the message, and the unsaved list must stay untouched.
+      if (ok || lastActivateStatus === 401 || lastActivateGone) break;
       await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
     }
+    let unsavedRetryFailed = false;
+    // Only merge and re-save when the pane really came back to the same session: the server never
+    // substitutes another video for a stale sid any more, and if one ever did again these
+    // annotations would be written into that other video's sidecar.
+    if (ok && unsavedSnap && sessionId === sidSnap) {
+      // Keep anything the server gained in the meantime (another window's annotations) and let
+      // replaceAll's merge keep the agent's concurrent status changes on the shared ids — except
+      // the ids this page deleted and could not save: those are pending deletes, not gains.
+      const known = new Set(unsavedSnap.map((a) => a.id));
+      annotations = [
+        ...unsavedSnap,
+        ...annotations.filter((a) => !known.has(a.id) && !(deletedSnap && deletedSnap.has(a.id))),
+      ].sort((a, b) => a.time - b.time);
+      statusOverrideIds.clear();
+      for (const id of unsavedOverrides) statusOverrideIds.add(id);
+      // activateSession dropped the tombstones along with the old list, but the server still has
+      // those annotations: the retry below has to declare the same deletes again, or it would post
+      // an array that merely lacks them and the server would keep them.
+      for (const id of deletedSnap || []) locallyDeletedIds.add(id);
+      renderAll();
+      unsavedRetryFailed = !(await persistAnnotations());
+    }
     restoreDraft(draftSnap);
-    if (ok) {
+    if (unsavedRetryFailed) {
+      // Must win over the "recovered" toast: the pane is back, the annotation is still not on disk.
+      // A sidecar the server still cannot read is the other reason a retry fails — blaming the
+      // directory's permissions then sent the user hunting in the wrong place.
+      showToast(sidecarCorruptMsg
+        ? '批注 JSON 文件仍损坏，无法保存；请先修复或还原该文件后再点 ↻'
+        : '批注仍未保存成功，请检查视频所在目录是否可写');
+    } else if (lastActivateGone) {
+      // The video behind this pane is gone. Nothing was written anywhere; the annotations that
+      // failed to save are still in the list below for the user to copy out.
+      showToast('该视频会话已不可用，未保存的批注仍保留在列表中，请先复制出来');
+    } else if (ok) {
       showToast('已刷新恢复');
     } else if (lastActivateStatus !== 401) {
       setLiveDot('offline');
@@ -2236,34 +2889,92 @@ async function recoverWorkbench() {
 
 btnRefresh.onclick = recoverWorkbench;
 
+// A dropdown chosen with the mouse keeps keyboard focus, and a focused <select> swallows every
+// single-key shortcut (and Space reopens it). Remember that the choice came from a pointer so the
+// change handler can hand focus back; a keyboard user (Tab / arrow keys) never sets the flag and
+// keeps the focus they navigated to.
+let selectPointerDown = false;
+sessionSelect.addEventListener('pointerdown', () => { selectPointerDown = true; });
+sessionSelect.addEventListener('keydown', () => { selectPointerDown = false; });
 sessionSelect.onchange = async () => {
-  const next = sessionSelect.value;
-  if (!next || next === sessionId) return;
-  if (hasDirtyDraft() && !window.confirm('当前有未保存草稿，确认切换视频？')) {
-    sessionSelect.value = sessionId || '';
-    return;
+  const byPointer = selectPointerDown;
+  selectPointerDown = false;
+  try {
+    const next = sessionSelect.value;
+    if (!next || next === sessionId) return;
+    if (hasDirtyDraft() && !window.confirm('当前有未保存草稿，确认切换视频？')) {
+      sessionSelect.value = sessionId || '';
+      return;
+    }
+    // A refused or failed activation leaves the pane on the current session, so put the dropdown back.
+    if (!(await activateSession({ sid: next }))) sessionSelect.value = sessionId || '';
+  } finally {
+    if (byPointer) sessionSelect.blur();
   }
-  await activateSession({ sid: next });
 };
 
+// A button clicked with the mouse keeps keyboard focus too, so the next Space re-activates it
+// (clearing the in/out span, reopening the picker…) instead of playing. Keyboard activation
+// (Enter/Space on a focused button) reports detail 0 and keeps its focus, so Tab navigation is
+// unaffected.
+document.addEventListener('click', (e) => {
+  if (!(e.detail > 0)) return;
+  const btn = e.target?.closest?.('button');
+  if (btn && document.activeElement === btn) btn.blur();
+});
+
 // ── Lightweight /api/rev External Sync Loop ─────────────────────────
+/**
+ * True when the registry's view of this session's video no longer matches the file the player
+ * loaded — i.e. it was re-rendered in place and the agent ran SKILL.md's
+ * `open_video_annotator(video_path)` refresh. /api/rev only carries the registry and annotation
+ * stamps, so a rev change on its own says nothing about the media.
+ */
+function videoMetaChanged(fresh) {
+  if (!fresh || !meta) return false;
+  const differs = (a, b) => Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && Number(a) !== Number(b);
+  return differs(fresh.size_bytes, meta.size_bytes)
+    || differs(fresh.width, meta.width)
+    || differs(fresh.height, meta.height)
+    || differs(fresh.fps, meta.fps)
+    || differs(fresh.duration, meta.duration);
+}
+
 async function checkExternalRev() {
-  if (revCheckInFlight || document.hidden || persistInFlight || persistPending || activateAbort || editingId !== null) {
+  if (revCheckInFlight || document.hidden || persistInFlight || persistPending || unsavedLocal || activateAbort || editingId !== null) {
     return;
   }
   revCheckInFlight = true;
   const sidAtStart = sessionId;
+  const genAtStart = saveGen;
   try {
     const qs = `?sid=${encodeURIComponent(sidAtStart || '')}&conversationId=${encodeURIComponent(currentConvId)}`;
     const res = await apiFetch(`/api/rev${qs}`, { timeoutMs: 3000 });
-    if (sessionId !== sidAtStart || activateAbort) return;
+    if (sessionId !== sidAtStart || activateAbort || genAtStart !== saveGen) return;
     if (res.status === 401) { setLiveDot('offline'); return; }
     if (!res.ok) return;
     const st = await res.json();
-    if (sessionId !== sidAtStart || activateAbort) return;
+    if (sessionId !== sidAtStart || activateAbort || genAtStart !== saveGen) return;
     setLiveDot('ok');
     if (!lastKnownRev) { lastKnownRev = st.rev || ''; return; }
-    if (st.rev === lastKnownRev) return;
+    if (st.rev === lastKnownRev) {
+      // Nothing new on the wire — unless a re-render was seen while a draft blocked its reload.
+      // Re-check the registry alone as soon as the composer is clear; the annotation document has
+      // not changed (its stamp is part of the rev), so there is nothing to adopt here.
+      if (!metaStale || hasDirtyDraft()) return;
+      const sessRes = await apiFetch(`/api/sessions?conversationId=${encodeURIComponent(currentConvId)}`, { timeoutMs: 3000 });
+      if (sessionId !== sidAtStart || activateAbort || genAtStart !== saveGen) return;
+      if (!sessRes.ok) return;
+      const sData = await sessRes.json();
+      if (sessionId !== sidAtStart || activateAbort || genAtStart !== saveGen) return;
+      sessionsList = Array.isArray(sData.sessions) ? sData.sessions : sessionsList;
+      const pending = sessionsList.find((s) => s.session_id === sidAtStart);
+      metaStale = false;
+      if (pending && videoMetaChanged(pending)) {
+        await activateSession({ sid: sidAtStart, forceReload: true, restoreTime: playheadTime() });
+      }
+      return;
+    }
 
     // External change detected (e.g. AI resolved annotations or opened a new video)
     if (currentConvId && st.conversation_session_id && st.conversation_session_id !== sidAtStart && !hasDirtyDraft()) {
@@ -2278,16 +2989,44 @@ async function checkExternalRev() {
         apiFetch(`/api/sessions?conversationId=${encodeURIComponent(currentConvId)}`, { timeoutMs: 3000 }),
         apiFetch(`/api/session-annotations?sid=${encodeURIComponent(sidAtStart)}`, { timeoutMs: 3000 }),
       ]);
-      if (sessionId !== sidAtStart || activateAbort) return;
+      if (sessionId !== sidAtStart || activateAbort || genAtStart !== saveGen) return;
       if (sessRes.ok) {
         const sData = await sessRes.json();
-        if (sessionId !== sidAtStart || activateAbort) return;
+        if (sessionId !== sidAtStart || activateAbort || genAtStart !== saveGen) return;
         sessionsList = Array.isArray(sData.sessions) ? sData.sessions : sessionsList;
+        // The file behind this session was replaced on disk. Re-activate so the pane shows the new
+        // bytes and the new meta: the player otherwise keeps the pre-edit file (Path A holds it in
+        // a Blob, Path B keeps its buffer) and meta.fps/width/height keep driving frame stepping,
+        // the overlay's frame matching and the `frame` stored for every new annotation — half the
+        // true index on a file re-rendered at twice the frame rate.
+        const fresh = sessionsList.find((s) => s.session_id === sidAtStart);
+        if (fresh && videoMetaChanged(fresh)) {
+          if (!hasDirtyDraft()) {
+            metaStale = false;
+            await activateSession({ sid: sidAtStart, forceReload: true, restoreTime: playheadTime() });
+            return;
+          }
+          // A draft in the composer must not be thrown away, so the reload waits — but it must not
+          // be forgotten either: remember it and retry on a later poll (see metaStale).
+          metaStale = true;
+        } else {
+          metaStale = false;
+        }
       }
       if (annRes.ok) {
         const doc = await annRes.json();
-        if (sessionId !== sidAtStart || activateAbort) return;
-        annotations = Array.isArray(doc.annotations) ? doc.annotations : [];
+        if (sessionId !== sidAtStart || activateAbort || genAtStart !== saveGen) return;
+        const docReadable = Array.isArray(doc.annotations);
+        annotations = docReadable ? doc.annotations : [];
+        statusOverrideIds.clear();
+        locallyDeletedIds.clear();
+        // The sidecar answered with a document, so whatever made it unreadable at activation (a
+        // corrupt JSON, or one that belongs to a same-stem sibling video) is gone — the user moved
+        // the file aside or repaired it, which is exactly what the banner and the 409 message tell
+        // them to do. The write lock has to go with it, or the pane keeps refusing to draw and to
+        // send until the user guesses to press ↻. A sidecar that is still unreadable answers 422
+        // and never reaches this branch.
+        if (docReadable && sidecarCorruptMsg) sidecarCorruptMsg = '';
         const nowResolved = annotations.filter((a) => a.status === 'resolved').length;
         renderAll();
         if (nowResolved > prevResolved) {
@@ -2350,13 +3089,17 @@ function appendPickerRow(title, sub, onClick, color = '') {
 function closePicker() {
   if (pickerAbort) { pickerAbort.abort(); pickerAbort = null; }
   pickerTarget = 'main';
-  pickerBackdrop.classList.remove('open');
+  setModalOpen(pickerBackdrop, false);
 }
 
 async function selectVideoFromPicker(vpath) {
   const clean = (vpath || '').trim().replace(/^['"]+|['"]+$/g, '');
   if (!clean) return;
   const isCompare = pickerTarget === 'compare';
+  // Every successful activation runs cancelEdit(), which throws the composer's text, shapes and
+  // in/out points away — so ask exactly like the session dropdown does before switching videos.
+  // (Comparing a B version does not touch the composer, hence !isCompare.)
+  if (!isCompare && hasDirtyDraft() && !window.confirm('当前有未保存草稿，确认切换视频？')) return;
   closePicker();
   const ok = await activateSession({ videoPath: clean, forCompare: isCompare });
   if (ok && !isCompare) showToast(meta.name || clean);
@@ -2383,8 +3126,12 @@ async function loadRecentVideosList() {
     if (ctrl.signal.aborted) return;
     const data = await res.json();
     const videos = Array.isArray(data.videos) ? data.videos : [];
+    const partial = data.truncated === true;
+    if (partial) pickerSubhead.textContent = '当前工作区与已打开目录中的最近视频（目录较多，仅扫描了部分）';
     if (!videos.length) {
-      setPickerMessage('未找到最近视频，请切到「浏览本地文件夹」或点击右上角「系统文件弹窗」。');
+      setPickerMessage(partial
+        ? '仅扫描了部分目录，未找到视频，请切到「浏览本地文件夹」或点击右上角「系统文件弹窗」。'
+        : '未找到最近视频，请切到「浏览本地文件夹」或点击右上角「系统文件弹窗」。');
       return;
     }
     pickerList.replaceChildren();
@@ -2440,6 +3187,14 @@ async function loadFolderBrowser(targetDir = '') {
     for (const d of data.dirs || []) {
       appendPickerRow(`📁 ${d.name}`, '', () => loadFolderBrowser(d.path));
     }
+    if (data.truncated) {
+      // The sidecar stat'ed at most BROWSE_MAX_ENTRIES entries per kind: say the listing is
+      // partial instead of letting the user believe this folder holds nothing else.
+      const note = document.createElement('div');
+      note.style.cssText = 'padding:10px 14px;color:#fbbf24;font-size:12px;';
+      note.textContent = `目录过大（共 ${Number(data.total_entries) || 0} 项），列表不完整，请进入子文件夹逐个查看`;
+      pickerList.appendChild(note);
+    }
     if (!(data.videos || []).length && !(data.dirs || []).length) {
       setPickerMessage('该目录下没有视频文件或子文件夹');
     }
@@ -2454,6 +3209,10 @@ async function browseNativeDialog() {
     finderAbort.abort();
     finderAbort = null;
     browseNativeLabel.textContent = '系统文件弹窗';
+    // The dialog belongs to the OS (a Finder sheet on macOS), not to this request: aborting the
+    // fetch stops the sidecar waiting and discards whatever the user picks, but it cannot close a
+    // sheet that is already on screen. Say so instead of pretending it was cancelled.
+    showToast('已停止等待；若系统弹窗仍在屏幕上，请在弹窗中取消');
     return;
   }
   const isCompare = pickerTarget === 'compare';
@@ -2471,14 +3230,19 @@ async function browseNativeDialog() {
     const data = await res.json();
     if (data.cancelled) return;
     if (!res.ok || data.error) { showToast(data.error || '无法打开该视频'); return; }
+    // Same rule as the dropdown and the picker rows: a draft in the composer is about to be
+    // thrown away by the activation below, so ask first. (The dialog may have been open while the
+    // user typed, which is why this is checked after it returns rather than before it opens.)
+    if (!isCompare && hasDirtyDraft() && !window.confirm('当前有未保存草稿，确认切换视频？')) return;
     closePicker();
     if (isCompare) {
       if (myCmpSeq !== compareSeq) return;
       activateCompareVideo(data.session_id, data.meta?.name || 'B', data.meta || {});
       showToast(`对比 B: ${data.meta?.name || 'B'}`);
     } else {
-      await activateSession({ sid: data.session_id });
-      showToast(meta.name || '已加载视频');
+      // Only on success: a failed activation now says so itself, and `meta` still describes the
+      // video that is on screen — toasting its name here would replace that message with a lie.
+      if (await activateSession({ sid: data.session_id })) showToast(meta.name || '已加载视频');
     }
   } catch (err) {
     if (err?.name !== 'AbortError') showToast('无法打开系统弹窗');
@@ -2490,7 +3254,7 @@ async function browseNativeDialog() {
 
 function openVideoPicker() {
   pickerTitleText.textContent = pickerTarget === 'compare' ? '选择用于同帧分屏对比的视频（B 版）' : '选择要批注的本地视频';
-  pickerBackdrop.classList.add('open');
+  setModalOpen(pickerBackdrop, true);
   if (pickerMode === 'folders') loadFolderBrowser(currentBrowseDir);
   else loadRecentVideosList();
 }
@@ -2511,7 +3275,11 @@ btnLoadPath.onclick = () => {
 };
 pickerPathInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); btnLoadPath.click(); }
-  else if (e.key === 'Escape') closePicker();
+  // Escape here means "close the picker" and nothing else: the same keydown still bubbles to the
+  // window handler, whose ladder would then find the picker already closed and carry on down to the
+  // draft shapes, the in/out span, the edit in progress and the compare pane — wiping the user's
+  // work in the keypress that was only meant to back out of the dialog. Consume the key.
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePicker(); }
 });
 
 // ── Composer Controls & Shortcuts Modal ─────────────────────────────
@@ -2526,7 +3294,7 @@ document.getElementById('filterTabs').addEventListener('click', (e) => {
 btnToolBox.onclick = () => { drawTool = 'box'; updateComposerControls(); };
 btnToolArrow.onclick = () => { drawTool = 'arrow'; updateComposerControls(); };
 btnSpanToggle.onclick = () => {
-  const tNow = player.currentTime || 0;
+  const tNow = playheadTime();
   if (spanStart === null) { spanStart = tNow; spanEnd = null; }
   else if (spanEnd === null) {
     if (tNow <= spanStart) { spanEnd = spanStart; spanStart = tNow; }
@@ -2561,9 +3329,9 @@ function renderShortcutsModal() {
     shortcutsGrid.appendChild(row);
   }
 }
-btnShortcuts.onclick = () => { renderShortcutsModal(); shortcutsBackdrop.classList.toggle('open'); };
-btnCloseShortcuts.onclick = () => shortcutsBackdrop.classList.remove('open');
-shortcutsBackdrop.addEventListener('click', (e) => { if (e.target === shortcutsBackdrop) shortcutsBackdrop.classList.remove('open'); });
+btnShortcuts.onclick = () => { renderShortcutsModal(); setModalOpen(shortcutsBackdrop, !shortcutsBackdrop.classList.contains('open')); };
+btnCloseShortcuts.onclick = () => setModalOpen(shortcutsBackdrop, false);
+shortcutsBackdrop.addEventListener('click', (e) => { if (e.target === shortcutsBackdrop) setModalOpen(shortcutsBackdrop, false); });
 btnToggleSingleKeys.onclick = () => {
   singleKeyShortcutsEnabled = !singleKeyShortcutsEnabled;
   try { localStorage.setItem('va_single_keys', singleKeyShortcutsEnabled ? '1' : '0'); } catch {}
@@ -2571,8 +3339,58 @@ btnToggleSingleKeys.onclick = () => {
   showToast(singleKeyShortcutsEnabled ? '单键快捷键：已开启' : '单键快捷键：已关闭');
 };
 
+// A dialog that declares aria-modal has to behave modally: with only the class toggled, Tab walked
+// straight into the header, timeline and composer behind the backdrop, and Enter/Space on a button
+// there acted on a page the user could not see. `inert` takes the rest of the page out of the tab
+// order and the accessibility tree while a dialog is open; focus starts inside the dialog and goes
+// back to whatever opened it on close. Browsers without `inert` just keep the old behaviour.
+const MODAL_INERT_TARGETS = [document.querySelector('header'), document.querySelector('.workspace')];
+let modalReturnFocus = null;
+function setModalOpen(backdrop, open) {
+  backdrop.classList.toggle('open', open);
+  const anyOpen = shortcutsBackdrop.classList.contains('open') || pickerBackdrop.classList.contains('open');
+  if (open && !document.body.classList.contains('modal-open')) {
+    modalReturnFocus = document.activeElement;
+    for (const el of MODAL_INERT_TARGETS) if (el) el.inert = true;
+    document.body.classList.add('modal-open');
+  } else if (!anyOpen && document.body.classList.contains('modal-open')) {
+    for (const el of MODAL_INERT_TARGETS) if (el) el.inert = false;
+    document.body.classList.remove('modal-open');
+    const back = modalReturnFocus;
+    modalReturnFocus = null;
+    if (back && back !== document.body && document.contains(back) && typeof back.focus === 'function') back.focus();
+  }
+  if (open) {
+    const first = backdrop.querySelector('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+    if (first) first.focus();
+  }
+}
+// `inert` keeps Tab out of the page behind, but past the dialog's last control the browser still
+// hands focus to its own chrome (or to nothing) before coming back in. Wrap it, so a keyboard user
+// never has to tab through the address bar to get from 关闭 back to the first control.
+function installModalFocusTrap(backdrop) {
+  backdrop.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || !backdrop.classList.contains('open')) return;
+    const focusables = Array.from(
+      backdrop.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+    ).filter((el) => el.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !backdrop.contains(document.activeElement))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || !backdrop.contains(document.activeElement))) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+}
+installModalFocusTrap(shortcutsBackdrop);
+installModalFocusTrap(pickerBackdrop);
+
 function handleEscapeAction() {
-  if (shortcutsBackdrop.classList.contains('open')) { shortcutsBackdrop.classList.remove('open'); return true; }
+  if (shortcutsBackdrop.classList.contains('open')) { setModalOpen(shortcutsBackdrop, false); return true; }
   if (pickerBackdrop.classList.contains('open')) {
     closePicker();
     return true;
@@ -2595,7 +3413,16 @@ function handleEscapeAction() {
     showToast('已清除当前选区 (Esc)');
     return true;
   }
-  if (editingId !== null) { cancelEdit(); return true; }
+  if (editingId !== null) {
+    // Cancelling an edit throws the retyped text away; when there is any, say so instead of
+    // leaving the composer empty with no word (Esc is documented as "cancel selection / close
+    // dialog", which reads as harmless).
+    const prev = annotations.find((a) => a.id === editingId);
+    const retyped = Boolean(prev) && commentInput.value !== editPrefill(prev, reopenOnSubmit);
+    cancelEdit();
+    if (retyped) showToast('已取消编辑，修改未保存 (Esc)');
+    return true;
+  }
   if (document.activeElement === commentInput) { commentInput.blur(); return true; }
   if (compareSid !== null) { exitCompareMode(); return true; }
   return false;
@@ -2615,7 +3442,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '?' || e.key === '？') {
     e.preventDefault();
     renderShortcutsModal();
-    shortcutsBackdrop.classList.toggle('open');
+    setModalOpen(shortcutsBackdrop, !shortcutsBackdrop.classList.contains('open'));
     return;
   }
   if (shortcutsBackdrop.classList.contains('open') || !singleKeyShortcutsEnabled) return;
@@ -2628,7 +3455,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') { e.preventDefault(); stepFrame(e.shiftKey ? -5 : -1); return; }
   if (e.key === 'ArrowRight') { e.preventDefault(); stepFrame(e.shiftKey ? 5 : 1); return; }
   if (e.key === 'Home') { e.preventDefault(); seekToFrame(0); return; }
-  if (e.key === 'End') { e.preventDefault(); seekToFrame(Math.floor((player.duration || meta.duration || 1) * (meta.fps || 30))); return; }
+  if (e.key === 'End') { e.preventDefault(); seekToFrame(lastFrameIndex()); return; }
   if (e.key === ',' || e.key === '，') { e.preventDefault(); stepFrame(-1); return; }
   if (e.key === '.' || e.key === '。') { e.preventDefault(); stepFrame(1); return; }
   if (e.key === '[' || e.key === '【') { e.preventDefault(); jumpAnnotationRelative(-1); return; }
@@ -2642,7 +3469,7 @@ window.addEventListener('keydown', (e) => {
   } else if (k === 'l') {
     e.preventDefault();
     if (player.paused || player.ended) {
-      if (player.ended) { try { player.currentTime = 0; } catch {} }
+      if (player.ended) seekPlayhead(player, 0);
       setPlaybackSpeed(selectedBaseRate, false);
       player.play().catch(() => syncTransportUI());
     } else {
@@ -2655,14 +3482,14 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault(); stepSeconds(-1);
   } else if (k === 'i') {
     e.preventDefault(); player.pause();
-    const t = player.currentTime || 0;
+    const t = playheadTime();
     spanStart = t;
     if (spanEnd !== null && spanEnd <= t) spanEnd = null;
     updateComposerControls(); updateTimelineVisual();
     showToast(`入点 In: ${fmtTime(t)}`);
   } else if (k === 'o') {
     e.preventDefault(); player.pause();
-    const t = player.currentTime || 0;
+    const t = playheadTime();
     const fps = meta.fps || 30;
     if (spanStart === null) { spanStart = Math.max(0, t - 1 / fps); spanEnd = t; }
     else if (t < spanStart) { spanEnd = spanStart; spanStart = t; }

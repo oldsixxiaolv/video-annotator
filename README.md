@@ -25,7 +25,8 @@ agy plugin install https://github.com/oldsixxiaolv/video-annotator
 
 | 按键 | 功能 |
 | :--- | :--- |
-| `Space` / `K` | 播放 / 暂停 |
+| `Space` | 播放 / 暂停 |
+| `K` | 暂停（配合 `J` / `L`） |
 | `J` / `L` | 后退 1 秒 / 连按加速播放 (`1× → 4×`) |
 | `←` `→` 或 `,` `.` | 逐帧进退（按住 `Shift` 快进退 5 帧） |
 | `I` / `O` / `X` | 设时间段起点 / 终点 / 清除时间段 |

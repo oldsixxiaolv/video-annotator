@@ -12,21 +12,21 @@ import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
+import { probeFramePts } from '../../lib/exporter.mjs';
 import { safeRegularFileStat } from '../../lib/fs_atomic.mjs';
 import { probeVideo } from '../../lib/probe.mjs';
 import {
-  browseDirectorySync,
+  browseDirectory,
   clearHookDelivered,
-  computeOpenFingerprint,
   discoverVideos,
   pickNativeVideoFile,
-  recordHookDelivered,
+  recordHookDeliveredItems,
   resolveDataDir,
   SharedSessionRegistry,
 } from '../../lib/registry.mjs';
 import { extractMseSegment } from '../../lib/segment.mjs';
 import { AnnotationStore, CorruptAnnotationsError } from '../../lib/store.mjs';
-import { extractWaveformPeaks, getCachedWaveformSync } from '../../lib/waveform.mjs';
+import { extractWaveformPeaks, getCachedWaveformSync, waveformTimeoutMs } from '../../lib/waveform.mjs';
 
 const __dirname = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -40,12 +40,27 @@ const waveformCacheDir = () => join(resolveDataDir(), 'waveforms');
 
 let activeWaveformAbort = null;
 let activePickerAbort = null;
+// Handed from the request wrapper to the /api/pick-file handler: `{ ctrl, alive }` for the request
+// currently being served. `alive` flips to false the moment that request's socket goes away.
+let pendingPicker = null;
 const activeSegmentAborts = new Map(); // slot -> AbortController
+// Request order of the activations (/api/activate, /api/pick-file) this process has started. A
+// client that aborts an activation only closes its socket: nothing in the route observes that, so a
+// superseded request keeps probing and still reaches buildActivatedState — where it must no longer
+// touch the work of the session the pane has since moved to.
+let latestActivationSeq = 0;
 
 function cancelActiveWaveform() {
   if (activeWaveformAbort) {
     activeWaveformAbort.abort();
     activeWaveformAbort = null;
+  }
+}
+
+function cancelActivePicker() {
+  if (activePickerAbort) {
+    try { activePickerAbort.abort(); } catch {}
+    activePickerAbort = null;
   }
 }
 
@@ -96,6 +111,27 @@ function sendJson(res, status, payload) {
   if (res.headersSent || res.destroyed) return;
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(payload));
+}
+
+// How long an over-sized request's socket is kept open after its 413 so the client can read it.
+const OVERSIZED_BODY_GRACE_MS = 1500;
+
+/**
+ * Refuse a request body over MAX_BODY_BYTES — and make sure the client actually gets the 413.
+ * Destroying the request right after res.end() resets the connection while the response is still
+ * unread in the client's socket buffer, and the client then reports a network error instead of the
+ * reason (measured with a raw-socket client that keeps uploading or is not reading at that moment:
+ * 0 bytes received). So: answer, stop reading the body (the upload stalls instead of filling
+ * memory), give the client a moment to read the answer, then close.
+ */
+function rejectOversizedBody(req, res) {
+  if (res.headersSent || res.writableEnded || res.destroyed) return;
+  sendJson(res, 413, { error: 'Payload too large' });
+  try { req.pause(); } catch {}
+  const timer = setTimeout(() => {
+    try { req.destroy(); } catch {}
+  }, OVERSIZED_BODY_GRACE_MS);
+  if (typeof timer.unref === 'function') timer.unref();
 }
 
 function requireVideoEntry(sid, res) {
@@ -213,7 +249,10 @@ async function serveVideoSegment(req, res, url) {
     const seg = await extractMseSegment(entry.video_path, {
       startSec,
       durSec,
-      hasAudio: entry.meta?.has_audio !== false,
+      // The codecs parameter must describe every track in the segment: mux audio only when the
+      // probed MSE MIME actually declares an audio codec (a legacy meta may have a video-only MIME
+      // while has_audio is true, and an undeclared track makes Chrome kill the SourceBuffer).
+      hasAudio: entry.meta?.has_audio !== false && /codecs="[^"]+,/.test(String(entry.meta?.mse_mime || '')),
       totalDuration: Number(entry.meta?.duration) || 0,
       sizeBytes: st.size,
       signal: ctrl.signal,
@@ -230,7 +269,13 @@ async function serveVideoSegment(req, res, url) {
     res.end(seg.buffer);
   } catch (err) {
     const aborted = ctrl.signal.aborted || err?.name === 'AbortError';
-    sendJson(res, aborted ? 499 : 500, { error: String(err?.message || err) });
+    // A segment that can never be served is not a transient failure: answer 413 so the client stops
+    // re-requesting it and uses the Range stream. That covers a span that can never fit the child's
+    // stdout cap (wide GOP on a high-bitrate file) and a segment with no media at all (seek past the
+    // end of a truncated file), which the client would otherwise re-request in a tight loop.
+    const terminal =
+      err?.code === 'SEG_TOO_LARGE' || err?.code === 'SEG_EMPTY' || err?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+    sendJson(res, aborted ? 499 : terminal ? 413 : 500, { error: String(err?.message || err) });
   } finally {
     res.off('close', onAbort);
     if (activeSegmentAborts.get(slot) === ctrl) activeSegmentAborts.delete(slot);
@@ -330,46 +375,108 @@ async function buildActivatedState({
   conversationId = '',
   forCompare = false,
   forceReload = false,
+  deferBind = false,
+  mySeq = 0,
 } = {}) {
-  if (!forCompare) {
-    cancelActiveWaveform();
-    cancelActiveSegments(null);
-  } else {
-    cancelActiveSegments('compare');
+  const convId = String(conversationId || '').trim();
+  const wantedSid = String(sid || '').trim();
+  const hasVideoPath = Boolean(String(videoPath || '').trim());
+
+  // An explicitly requested session is authoritative. `listSessionsSync` drops every entry whose
+  // video file is gone (deleted, renamed, external drive unmounted), so a stale sid would otherwise
+  // fall through to the conversation binding and then to the *global* latest session — handing the
+  // caller another video (possibly another conversation's) and rebinding this conversation to it.
+  // The client's ↻ recovery then merges this video's unsaved annotations into that substitute and
+  // saves them under its session id, writing them into the wrong video's sidecar. Refuse instead:
+  // no fallback, no bind, no state change.
+  if (wantedSid && !hasVideoPath) {
+    const listed = registry.listSessionsSync(convId);
+    if (!listed.sessions.some((s) => s.session_id === wantedSid)) {
+      const err = new Error(`Video session is no longer available: ${wantedSid}`);
+      err.status = 410;
+      throw err;
+    }
   }
 
-  const convId = String(conversationId || '').trim();
   let probedFresh = false;
   let targetEntry = null;
-  if (videoPath && String(videoPath).trim()) {
+  if (hasVideoPath) {
     targetEntry = await registry.registerVideo(videoPath, {
-      conversationId: forCompare ? null : convId || null,
+      conversationId: forCompare || deferBind ? null : convId || null,
       forCompare,
       forceProbe: forceReload,
+      // The native file dialog only *offered* this video: the client still has to decide whether it
+      // switches (it asks about an unsaved draft after the dialog returns), so nothing may claim
+      // the conversation — or latest_session_id — here. The follow-up /api/activate by sid binds.
+      deferClaim: deferBind,
     });
     probedFresh = forceReload;
   } else {
     const listBefore = registry.listSessionsSync(convId);
+    // The same rule for a conversation that asked for nothing in particular (the pane's boot posts
+    // `sid: ''`): its own recorded binding is read from the registry document, because
+    // `listSessionsSync` drops a binding whose video file is gone, and a conversation that IS bound
+    // would then look unbound and silently fall through to another conversation's video — which
+    // this pane would adopt and bind, so the PreInvocation hook would inject that other video's
+    // annotations into this conversation. Refuse, exactly like the MCP's no-argument open.
+    if (!wantedSid && !forCompare && convId) {
+      const recorded = String(registry.readSync().conversations?.[convId] || '').trim();
+      if (recorded && !listBefore.sessions.some((s) => s.session_id === recorded)) {
+        const err = new Error(`This conversation's video session is no longer available: ${recorded}`);
+        err.status = 410;
+        throw err;
+      }
+    }
     const chosenSid =
-      (sid && listBefore.sessions.some((s) => s.session_id === sid) ? sid : '') ||
+      (wantedSid && listBefore.sessions.some((s) => s.session_id === wantedSid) ? wantedSid : '') ||
       listBefore.conversation_session_id ||
       listBefore.latest_session_id ||
       (listBefore.sessions.length ? listBefore.sessions[listBefore.sessions.length - 1].session_id : '');
+    // Only a session the caller explicitly asked for may claim this conversation. The
+    // latest/last-session fallback below lets a fresh conversation's pane *show* the most recent
+    // video, but a conversation must not adopt another conversation's video: the hook would hand
+    // that video's open annotations to this conversation's agent, which SKILL.md tells to edit it
+    // and mark its items resolved. The first save or 发送给 AI in this conversation binds it.
+    const explicit = Boolean(wantedSid) && chosenSid === wantedSid;
     if (chosenSid) {
-      if (!forCompare && convId && listBefore.conversation_session_id !== chosenSid) {
+      if (explicit && !forCompare && convId && listBefore.conversation_session_id !== chosenSid) {
         await registry.bindConversation(convId, chosenSid);
       }
       targetEntry = registry.getSessionSync(chosenSid);
-      const needsMseUpgrade = targetEntry && (!targetEntry.meta || !('mse_mime' in targetEntry.meta));
-      if (targetEntry && (forceReload || needsMseUpgrade)) {
+      // A meta written by an older build has neither the probed MSE MIME nor the timeline origin
+      // (start_offset), and a frame number derived without the origin names a different picture.
+      const needsMetaUpgrade =
+        targetEntry && (!targetEntry.meta || !('mse_mime' in targetEntry.meta) || !('start_offset' in targetEntry.meta));
+      if (targetEntry && (forceReload || needsMetaUpgrade)) {
         targetEntry = await registry.registerVideo(targetEntry.video_path, {
           sessionId: chosenSid,
-          conversationId: forCompare ? null : convId || null,
+          conversationId: forCompare || !explicit ? null : convId || null,
           forCompare,
           forceProbe: true,
         });
         probedFresh = true;
       }
+    }
+  }
+
+  // Only now that the new target is known to exist: stop the previous session's in-flight work.
+  // A request that fails (bad path, unsupported extension) must leave the current video's
+  // waveform/segment extraction running instead of killing it for a switch that never happens.
+  //
+  // And only the activation the client still cares about may stop anything. A request the client
+  // aborted (the user picked another video while this one's ffprobe was still running on a slow
+  // drive) closes its socket and nothing else: it keeps probing and reaches this block when its
+  // probe finally finishes — by which time the pane is on the *new* video, whose cold waveform
+  // extraction and segment fetches this would kill, leaving a blank track and a segment failure
+  // the client counts against itself. `deferBind` (the native dialog) must not cancel at all: the
+  // client may still decline that switch, so its follow-up /api/activate {sid} is what cancels.
+  const isCurrent = mySeq === 0 || mySeq === latestActivationSeq;
+  if (isCurrent && !deferBind) {
+    if (!forCompare) {
+      cancelActiveWaveform();
+      cancelActiveSegments(null);
+    } else {
+      cancelActiveSegments('compare');
     }
   }
 
@@ -392,7 +499,7 @@ async function buildActivatedState({
 
   const liveEntry = registry.getSessionSync(targetEntry.session_id) || targetEntry;
   const meta =
-    !probedFresh && (!liveEntry.meta || !('mse_mime' in liveEntry.meta))
+    !probedFresh && (!liveEntry.meta || !('mse_mime' in liveEntry.meta) || !('start_offset' in liveEntry.meta))
       ? await probeVideo(liveEntry.video_path, { force: forceReload })
       : liveEntry.meta;
 
@@ -405,7 +512,7 @@ async function buildActivatedState({
     };
   }
 
-  const store = new AnnotationStore(liveEntry.video_path, meta.fps || 30);
+  const store = new AnnotationStore(liveEntry.video_path, meta.fps || 30, meta.start_offset);
   let annotationsDoc = null;
   let corruptError = null;
   try {
@@ -449,6 +556,7 @@ const app = new SidecarApp();
 app.page('/', () => new Response(renderSidecarHtml(), { contentType: 'text/html; charset=utf-8' }));
 
 app.api('/api/activate', async (data) => {
+  const mySeq = ++latestActivationSeq;
   try {
     const convId = String(data.conversationId ?? app.config?.conversationId ?? '');
     return await buildActivatedState({
@@ -457,6 +565,7 @@ app.api('/api/activate', async (data) => {
       conversationId: convId,
       forCompare: Boolean(data.forCompare),
       forceReload: Boolean(data.forceReload),
+      mySeq,
     });
   } catch (err) {
     return jsonError(String(err?.message || err), err?.status || 400);
@@ -480,20 +589,35 @@ app.api('/api/discover', async (data) => {
 
 app.api('/api/browse-dir', async (data) => {
   const workspaceUris = Array.isArray(data.workspaceUris) ? data.workspaceUris : [];
-  const res = browseDirectorySync(data.dir || '', workspaceUris, registry);
-  if (res.error) return jsonError(res.error, res.status || 400);
-  return res;
+  try {
+    // The async driver: a huge directory must never freeze the sidecar's event loop (the rev poll,
+    // video-chunk/segment fetches and the picker all share this thread).
+    const res = await browseDirectory(data.dir || '', workspaceUris, registry);
+    if (res.error) return jsonError(res.error, res.status || 400);
+    return res;
+  } catch (err) {
+    return jsonError(String(err?.message || err), err?.status || 500);
+  }
 }, 'POST');
 
 app.api('/api/pick-file', async (data) => {
-  if (activePickerAbort) {
-    activePickerAbort.abort();
-  }
-  const ctrl = new AbortController();
+  const mySeq = ++latestActivationSeq;
+  const mine = pendingPicker;
+  pendingPicker = null;
+  // The client already went away before this body was even parsed: never open a dialog for it.
+  if (mine && !mine.alive) return { cancelled: true };
+  // A newer request supersedes the dialog that is still open.
+  cancelActivePicker();
+  const ctrl = mine ? mine.ctrl : new AbortController();
   activePickerAbort = ctrl;
   try {
-    const chosen = await pickNativeVideoFile(ctrl.signal);
-    if (!chosen) return { cancelled: true };
+    const picked = await pickNativeVideoFile(ctrl.signal);
+    // An abandoned request (the client aborted its fetch while the dialog was open) must be a
+    // no-op: registering the video the user eventually picks would move latest_session_id, rebind
+    // the conversation and make the pane switch to a video the user believes they cancelled.
+    if (ctrl.signal.aborted || picked.status === 'cancelled') return { cancelled: true };
+    if (picked.status !== 'picked') return jsonError(picked.error || '系统文件弹窗不可用', 500);
+    const chosen = picked.path;
     const forCompare = Boolean(data.forCompare);
     const convId = forCompare ? '' : String(data.conversationId || app.config?.conversationId || '');
     const state = await buildActivatedState({
@@ -501,6 +625,16 @@ app.api('/api/pick-file', async (data) => {
       conversationId: convId,
       forCompare,
       forceReload: false,
+      // Register the picked video, but do not bind this conversation to it yet: the client only
+      // learns what was picked when this response lands and may still decline the switch (an
+      // unsaved draft in the composer). Binding here would leave sessions.json pointing at a video
+      // the pane never shows — the PreInvocation hook would then inject *that* video's annotations
+      // into this conversation, and the rev poll would switch the pane to it later. The client's
+      // follow-up `POST /api/activate {sid}` binds it once the user really switched, and (with
+      // `deferBind`) is also what stops the current session's waveform/segment work — a dialog the
+      // user declines must leave the video on screen untouched.
+      deferBind: true,
+      mySeq,
     });
     return { cancelled: false, ...state };
   } catch (err) {
@@ -532,10 +666,43 @@ app.api('/api/session-waveform', async (data) => {
       duration: entry.meta?.duration || 0,
       cacheDir: waveformCacheDir(),
       signal: ctrl.signal,
+      // The pass reads the whole file, so a fixed 45 s budget killed it for every large file on
+      // slower storage and cached nothing — each later activation re-read the file for another
+      // 45 s. Budget it by size (lib/waveform.mjs); the client's fetch waits longer than the cap.
+      timeoutMs: waveformTimeoutMs(safeRegularFileStat(entry.video_path)?.size ?? entry.meta?.size_bytes),
     });
   } finally {
     if (activeWaveformAbort === ctrl) activeWaveformAbort = null;
   }
+}, 'GET');
+
+// The file's real frame boundaries on the timeline (every video packet's pts minus the container
+// start), which the UI uses for frame stepping and overlay visibility on a variable-rate file.
+// Cached per file identity: the list is the same for the same bytes and listing it reads the file.
+const framePtsCache = new Map();
+const MAX_FRAME_PTS = 200000;
+
+app.api('/api/session-pts', async (data) => {
+  const sid = String(data.sid || '');
+  const entry = registry.getSessionSync(sid);
+  if (!entry) return jsonError('Session not found', 404);
+  const st = safeRegularFileStat(entry.video_path);
+  const key = st ? `${entry.video_path}:${st.size}:${st.mtimeMs}` : null;
+  if (key && framePtsCache.has(key)) return { pts: framePtsCache.get(key), cached: true };
+  let pts = null;
+  try {
+    const info = await probeFramePts(entry.video_path);
+    // Timeline seconds, the domain every annotation `time` and the player's playhead live in. A
+    // file too long to list within the client's patience gets no list and keeps the fps grid.
+    if (info && info.pts.length <= MAX_FRAME_PTS) {
+      pts = info.pts.map((p) => Math.round((p - info.startTime) * 1e6) / 1e6);
+    }
+  } catch {}
+  if (key) {
+    if (framePtsCache.size >= 32) framePtsCache.delete(framePtsCache.keys().next().value);
+    framePtsCache.set(key, pts);
+  }
+  return { pts };
 }, 'GET');
 
 app.api('/api/session-annotations', async (data) => {
@@ -543,7 +710,7 @@ app.api('/api/session-annotations', async (data) => {
   const entry = registry.getSessionSync(sid);
   if (!entry) return jsonError('Session not found', 404);
   try {
-    const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
+    const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30, entry.meta?.start_offset);
     return store.loadDocumentSync();
   } catch (err) {
     return jsonError(String(err?.message || err), err?.status || 422);
@@ -559,12 +726,22 @@ app.api('/api/session-annotations', async (data) => {
     if (!Array.isArray(data.annotations)) return jsonError("'annotations' must be a JSON array", 400);
     if (convId) await registry.bindConversation(convId, entry.session_id);
 
-    const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
-    const doc = await store.replaceAll(data.annotations);
+    const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30, entry.meta?.start_offset);
+    // A full-document save must not revert what the MCP process wrote in the meantime; the
+    // client's deliberate status changes (重开 / 已改 / 追评) arrive as status_overrides, and the ids
+    // its user deleted arrive as deleted_ids so an id it never had (another window's annotation,
+    // added while this pane's list was stale) is kept instead of being deleted by omission.
+    const doc = await store.replaceAll(data.annotations, {
+      statusOverrides: data.status_overrides,
+      deletedIds: Array.isArray(data.deleted_ids) ? data.deleted_ids : null,
+    });
     if (convId) {
       const openItems = doc.annotations.filter((a) => a.status !== 'resolved');
       if (openItems.length === 0) {
-        await clearHookDelivered(convId);
+        // The save is already on disk. Tidying the hook's "delivered" record is best effort: an
+        // unwritable or full data directory used to turn a committed save into a failed one, and
+        // the pane then kept the annotations as unsaved and retried a save that had succeeded.
+        try { await clearHookDelivered(convId); } catch {}
       }
     }
     const revState = registry.getRevStateSync(entry.session_id, convId);
@@ -582,19 +759,59 @@ app.api('/api/session-submit', async (data) => {
     if (!entry) return jsonError('Session not found', 404);
     if (convId) await registry.bindConversation(convId, entry.session_id);
 
-    const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
+    const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30, entry.meta?.start_offset);
     const { submitInfo, document: doc } = await store.markSubmitted();
-    if (convId) {
-      const openItems = doc.annotations.filter((a) => a.status !== 'resolved');
-      if (openItems.length > 0) {
-        const fp = computeOpenFingerprint(entry.session_id, openItems);
-        await recordHookDelivered(convId, fp);
-      } else {
-        await clearHookDelivered(convId);
-      }
-    }
+    // Deliberately NOT recording the "already delivered" fingerprint here: the client calls this
+    // endpoint *before* it hands the message to the agent, and a send that then fails must
+    // leave the state unrecorded so the PreInvocation hook still announces it. The client
+    // records it through /api/session-delivered once the send really succeeded.
     const revState = registry.getRevStateSync(entry.session_id, convId);
     return { ok: true, last_submit: submitInfo, document: doc, rev: revState.rev };
+  } catch (err) {
+    return jsonError(String(err?.message || err), err?.status || 400);
+  }
+}, 'POST');
+
+// Called by the client after it refused a switch the server already performed: /api/activate binds
+// the conversation inside the request, so a pane that stays on its current video must put the
+// binding back, or the hook would inject the declined video's annotations into this conversation.
+app.api('/api/session-bind', async (data) => {
+  try {
+    const sid = String(data.sid || '').trim();
+    const convId = String(data.conversationId || app.config?.conversationId || '').trim();
+    if (!sid || !convId) return jsonError("'sid' and 'conversationId' are required", 400);
+    const bound = await registry.bindConversation(convId, sid);
+    return { ok: true, bound };
+  } catch (err) {
+    return jsonError(String(err?.message || err), err?.status || 400);
+  }
+}, 'POST');
+
+// Called by the client only after the batch message really reached the agent: records the open
+// state as delivered so the PreInvocation hook does not re-announce the very same annotations
+// on the next turn. Nothing here runs for a send that failed.
+app.api('/api/session-delivered', async (data) => {
+  try {
+    const sid = String(data.sid || '');
+    const convId = String(data.conversationId || app.config?.conversationId || '').trim();
+    const entry = registry.getSessionSync(sid);
+    if (!entry) return jsonError('Session not found', 404);
+    if (!convId) return { ok: true, recorded: false };
+
+    const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30, entry.meta?.start_offset);
+    const doc = store.loadDocumentSync();
+    const openItems = doc.annotations.filter((a) => a.status !== 'resolved');
+    // Record what was handed over, not whatever is on disk when this request lands: the pane stays
+    // live for the whole send, so an annotation added after the message reached the agent is not
+    // part of the batch and must stay unrecorded, or the hook would never announce it.
+    const ids = Array.isArray(data.ids) ? new Set(data.ids.map((v) => String(v))) : null;
+    const delivered = ids ? openItems.filter((a) => ids.has(String(a.id))) : openItems;
+    if (delivered.length > 0) {
+      await recordHookDeliveredItems(convId, entry.session_id, delivered);
+    } else if (!ids) {
+      await clearHookDelivered(convId);
+    }
+    return { ok: true, recorded: delivered.length > 0 };
   } catch (err) {
     return jsonError(String(err?.message || err), err?.status || 400);
   }
@@ -632,6 +849,21 @@ server.on('request', async (req, res) => {
       return;
     }
 
+    // The 「取消等待弹窗」 button only aborts the browser fetch; the native dialog belongs to the
+    // OS, not to this request. Without observing the disconnect the abandoned handler would keep
+    // its osascript/zenity child alive for PICKER_TIMEOUT_MS and still register whatever the user
+    // eventually picks. Hand this request its own controller so a close can only ever abort the
+    // picker of the request that actually went away.
+    if (url.pathname === '/api/pick-file' && req.method === 'POST') {
+      const rec = { ctrl: new AbortController(), alive: true };
+      pendingPicker = rec;
+      res.on('close', () => {
+        if (res.writableEnded) return;
+        rec.alive = false;
+        try { rec.ctrl.abort(); } catch {}
+      });
+    }
+
     const videoMatch = /^\/api\/session\/([a-f0-9]{16,64})\/video$/.exec(url.pathname);
     if (videoMatch && (req.method === 'GET' || req.method === 'HEAD')) {
       if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: true })) return;
@@ -651,18 +883,24 @@ server.on('request', async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       const contentLen = parseInt(String(req.headers['content-length'] || '0'), 10);
       if (Number.isFinite(contentLen) && contentLen > MAX_BODY_BYTES) {
-        sendJson(res, 413, { error: 'Payload too large' });
-        req.destroy();
+        rejectOversizedBody(req, res);
         return;
       }
       // Decode UTF-8 cleanly across chunk boundaries before SDK's `body += chunk`
       req.setEncoding('utf8');
       let received = 0;
+      let rejected = false;
       req.on('data', (chunk) => {
+        if (rejected) return;
         received += typeof chunk === 'string' ? Buffer.byteLength(chunk, 'utf8') : chunk.length;
         if (received > MAX_BODY_BYTES) {
-          sendJson(res, 413, { error: 'Payload too large' });
-          req.destroy();
+          rejected = true;
+          // The SDK's own body reader is already attached and would answer this request a second
+          // time, with the headers already sent, once the body ends. Take the request away from it
+          // first; rejectOversizedBody() then keeps the socket open only long enough for the 413.
+          req.removeAllListeners('data');
+          req.removeAllListeners('end');
+          rejectOversizedBody(req, res);
         }
       });
     }
