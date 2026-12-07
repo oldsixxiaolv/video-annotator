@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.1
+### English
+- Faster update discovery: shortened automatic update check throttle from 24 hours to 6 hours, auto-recheck in the background after 6 hours without restarting the Sidecar, and trigger a non-blocking forced check (`?force=1`) whenever clicking **Refresh**.
+
+### 中文
+- 更快发现新版本：自动检查更新间隔从 24 小时缩短至 6 小时，缓存超 6 小时后打开面板自动在后台静默复查（无需重启 Sidecar），点击顶栏 **↻ 刷新** 时同步触发一次非阻塞强制查更新。
+
 ## v0.6.0
 ### English
 - Faster first-frame startup & lower memory on medium videos: lowered the in-RAM Blob threshold from `96 MiB` to `16 MiB` so videos larger than `16 MiB` stream immediately via stateless 6-second keyframe fMP4 MSE segments instead of downloading the entire file into RAM first.
