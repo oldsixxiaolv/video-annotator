@@ -1,12 +1,12 @@
 /**
- * Full-stack native Node.js test suite for Video Annotator v0.5.7.
+ * Full-stack native Node.js test suite for Video Annotator v0.5.8.
  * Zero external dependencies — uses built-in `node:test` and `node:assert/strict`.
  */
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
@@ -30,7 +30,7 @@ import {
   formatSrtTime,
   formatTimecode,
 } from '../lib/exporter.mjs';
-import { AUGMENTED_ENV, whichBin } from '../lib/fs_atomic.mjs';
+import { AUGMENTED_ENV, resolveManagedBinDir, whichBin, withFileLock } from '../lib/fs_atomic.mjs';
 import { normalizeVideoMetadata, parseFps, parseFpsWithFlag, probeVideo } from '../lib/probe.mjs';
 import {
   browseDirectorySync,
@@ -185,11 +185,23 @@ test('3. AnnotationStore CRUD, box/arrow normalization, corrupt JSON protection,
 
 test('4. SharedSessionRegistry per-window isolation, compare isolation, and symlink confinement', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-reg-'));
+  // On Windows, os.tmpdir() lives inside AppData\Local\Temp which is intentionally blocked by SKIP_DIRS.
+  // Pick a non-AppData external parent (e.g. RUNNER_TEMP on GH Actions or ~/Documents locally) to test real external browsing.
+  let extTempRoot = null;
+  let outside = join(dir, 'outside');
+  if (process.platform === 'win32') {
+    const winCandidates = [process.env.RUNNER_TEMP, join(homedir(), 'Documents'), join(homedir(), 'Videos')].filter(
+      (p) => p && existsSync(p)
+    );
+    if (winCandidates.length > 0) {
+      extTempRoot = mkdtempSync(join(winCandidates[0], 'va-ext-'));
+      outside = join(extTempRoot, 'outside');
+    }
+  }
   const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
   process.env.VIDEO_ANNOTATOR_DATA_DIR = join(dir, 'data');
   try {
     const ws = join(dir, 'workspace');
-    const outside = join(dir, 'outside');
     rmSync(ws, { recursive: true, force: true });
     const vidA = join(ws, 'a.mp4');
     const vidB = join(ws, 'b.mp4');
@@ -221,7 +233,7 @@ test('4. SharedSessionRegistry per-window isolation, compare isolation, and syml
     assert.ok(!defaultBrowse.videos.some((v) => v.name === 'escape.mp4'));
 
     const externalBrowse = browseDirectorySync(outside, [ws], reg);
-    assert.ok(!externalBrowse.error);
+    assert.ok(!externalBrowse.error, `externalBrowse failed: ${externalBrowse.error}`);
     assert.ok(externalBrowse.videos.some((v) => v.name === 'secret.mp4'));
 
     const hiddenDir = join(dir, '.secret_dir');
@@ -235,6 +247,7 @@ test('4. SharedSessionRegistry per-window isolation, compare isolation, and syml
     if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
     else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
     rmSync(dir, { recursive: true, force: true });
+    if (extTempRoot) rmSync(extTempRoot, { recursive: true, force: true });
   }
 });
 
@@ -336,7 +349,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.5.7');
+    assert.equal(expectedVersion, '0.5.8');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
@@ -1089,13 +1102,15 @@ test('17. Atomic applyUpdate: upgrade, manifest prune, user-file preserve, SHA/t
     assert.equal(readFileSync(join(pluginRoot, 'user_custom.txt'), 'utf8'), 'keep me!');
     assert.equal(readFileSync(join(dataDir, 'keep_annotations.json'), 'utf8'), '{"safe":true}');
 
-    // 6. Rollback restores v0.5.0 cleanly and removes newly added file
+    // 6. Rollback restores v0.5.0 cleanly, removes newly added file, and consumes backup dir
     const rb = await applyUpdate({ rollback: true, pluginRoot, dataDir });
     assert.equal(rb.ok, true);
     assert.equal(rb.to_version, '0.5.0');
     assert.equal(JSON.parse(readFileSync(join(pluginRoot, 'plugin.json'), 'utf8')).version, '0.5.0');
     assert.ok(existsSync(join(pluginRoot, 'lib', 'obsolete.mjs')), 'rollback restores deleted old file');
     assert.ok(!existsSync(join(pluginRoot, 'lib', 'new_feature.mjs')), 'rollback removes added new file');
+    const stAfterRb = getCachedUpdateStatusSync({ dataDir, pluginRoot, bootVersion: '0.5.0' });
+    assert.equal(stAfterRb.backup_version, '', 'must not offer rolling back to current version');
   } finally {
     srv.close();
     rmSync(dir, { recursive: true, force: true });
@@ -1163,6 +1178,174 @@ test('18. P3 hook notifies on bound video conversation with 0 annotations & P5 b
     } finally {
       if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
       else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('19. Hardening: AppleDouble/LongLink tar filter, GitHub API digest fallback, live-PID lock safety, script exec bit, and PLUGIN_DATA bin dir', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-harden-'));
+  try {
+    // 1. AppleDouble `._*` + `__MACOSX/` + GNU tar LongLink (`'L'`) handling
+    const longPath = `deep/${'segment_'.repeat(16)}file.mjs`;
+    assert.ok(longPath.length > 100);
+    const makeTarEntry = (name, content, typeFlag = 0x30) => {
+      const body = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf-8');
+      const hdr = Buffer.alloc(512, 0);
+      Buffer.from(name, 'utf-8').copy(hdr, 0, 0, Math.min(100, Buffer.byteLength(name)));
+      Buffer.from('0000644\0').copy(hdr, 100);
+      Buffer.from(body.length.toString(8).padStart(11, '0') + '\0').copy(hdr, 124);
+      hdr[156] = typeFlag;
+      Buffer.from('ustar\0').copy(hdr, 257);
+      const pad = (512 - (body.length % 512)) % 512;
+      return Buffer.concat([hdr, body, Buffer.alloc(pad, 0)]);
+    };
+    const tgzBuf = gzipSync(
+      Buffer.concat([
+        makeTarEntry('./._.', 'appledouble root junk'),
+        makeTarEntry('./rules/._AGENTS.md', 'appledouble rule junk'),
+        makeTarEntry('./__MACOSX/plugin.json', 'junk'),
+        makeTarEntry('./plugin.json', JSON.stringify({ name: 'video-annotator', version: '0.6.1' })),
+        makeTarEntry('./scripts/hook.mjs', '#!/usr/bin/env node\nconsole.log(1);\n'),
+        makeTarEntry('././@LongLink', `${longPath}\0`, 0x4c),
+        makeTarEntry(longPath.slice(0, 99), 'export const LONG = true;\n', 0x30),
+        Buffer.alloc(1024, 0),
+      ])
+    );
+    const extracted = extractAllFromTgzBuffer(tgzBuf);
+    assert.ok(extracted.has('plugin.json'));
+    assert.ok(extracted.has('scripts/hook.mjs'));
+    assert.ok(extracted.has(longPath), 'GNU tar LongLink >100-byte path must be decoded intact');
+    assert.equal(extracted.get(longPath).toString('utf8'), 'export const LONG = true;\n');
+    for (const k of extracted.keys()) {
+      assert.ok(!k.includes('._') && !k.includes('__MACOSX'), `AppleDouble junk leaked: ${k}`);
+    }
+
+    // 2. GitHub Releases API fallback extracts asset.digest (`sha256:...`) so can_apply stays true,
+    //    plus applyUpdate preserves 0o755 on shebang scripts and cleans up backup on mid-install failure
+    const shaHex = sha256Hex(tgzBuf);
+    const srv = http.createServer((req, res) => {
+      if (req.url === '/api-latest') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            tag_name: 'v0.6.1',
+            published_at: '2026-12-07T00:00:00Z',
+            body: 'Fallback API release notes',
+            assets: [
+              {
+                name: 'video-annotator-v0.6.1.tgz',
+                digest: `sha256:${shaHex}`,
+                browser_download_url: `http://127.0.0.1:${srv.address().port}/rel.tgz`,
+              },
+            ],
+          })
+        );
+        return;
+      }
+      if (req.url === '/rel.tgz') {
+        res.writeHead(200, { 'Content-Type': 'application/gzip' });
+        res.end(tgzBuf);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    try {
+      const base = `http://127.0.0.1:${srv.address().port}`;
+      const dataDir = join(dir, 'data');
+      const pluginRoot = join(dir, 'plugin');
+      mkdirSync(pluginRoot, { recursive: true });
+      writeFileSync(join(pluginRoot, 'plugin.json'), JSON.stringify({ name: 'video-annotator', version: '0.5.7' }));
+
+      const checked = await checkForUpdate({
+        force: true,
+        endpoints: [`${base}/missing-latest-json`, `${base}/api-latest`],
+        dataDir,
+        pluginRoot,
+        allowLocalhostForTest: true,
+      });
+      assert.equal(checked.latest, '0.6.1');
+      assert.equal(checked.tgz_sha256, shaHex);
+      assert.equal(checked.can_apply, true);
+
+      // Failed mid-install must NOT leave leaked backup-* directories behind
+      let writes = 0;
+      const failRes = await applyUpdate({
+        pluginRoot,
+        dataDir,
+        endpoints: [`${base}/api-latest`],
+        allowLocalhostForTest: true,
+        writeFileHook: (dst, buf) => {
+          writes++;
+          if (writes === 2) throw new Error('disk full');
+          mkdirSync(dirname(dst), { recursive: true });
+          writeFileSync(dst, buf);
+        },
+      });
+      assert.equal(failRes.ok, false);
+      assert.equal(failRes.restored, true);
+      const leftoverBackups = readdirSync(join(dataDir, 'updates')).filter((n) => n.startsWith('backup-'));
+      assert.equal(leftoverBackups.length, 0, 'failed upgrade must clean up its backup dir');
+
+      // Real upgrade succeeds and sets +x on shebang scripts on POSIX
+      const okRes = await applyUpdate({
+        pluginRoot,
+        dataDir,
+        endpoints: [`${base}/api-latest`],
+        allowLocalhostForTest: true,
+      });
+      assert.equal(okRes.ok, true);
+      assert.ok(existsSync(join(pluginRoot, longPath)));
+      if (process.platform !== 'win32') {
+        const hookMode = statSync(join(pluginRoot, 'scripts', 'hook.mjs')).mode & 0o777;
+        assert.equal(hookMode & 0o111, 0o111, 'shebang script should retain executable bits');
+      }
+    } finally {
+      srv.close();
+    }
+
+    // 3. withFileLock NEVER steals a lock held by a live external PID even when mtime is old,
+    //    and immediately evicts a lock owned by a dead PID
+    const lockPath = join(dir, 'live.lock');
+    const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });
+    try {
+      writeFileSync(lockPath, `${holder.pid}:${Date.now() - 60000}\n`);
+      const oldTime = new Date(Date.now() - 60000);
+      utimesSync(lockPath, oldTime, oldTime);
+      await assert.rejects(
+        () => withFileLock(lockPath, async () => 'stolen', 250),
+        /Timed out acquiring lock/,
+        'must NEVER evict a lock owned by a live PID even if mtime > 6s'
+      );
+    } finally {
+      try { holder.kill('SIGKILL'); } catch {}
+      await new Promise((r) => holder.on('close', r));
+    }
+    // Now that holder exited (dead PID), withFileLock evicts immediately and acquires
+    const acquiredAfterDeath = await withFileLock(lockPath, async () => 'acquired', 1000);
+    assert.equal(acquiredAfterDeath, 'acquired');
+
+    // 4. resolveManagedBinDir honors PLUGIN_DATA and ANTIGRAVITY_APP_DATA_DIR
+    const savedEnv = {
+      VIDEO_ANNOTATOR_DATA_DIR: process.env.VIDEO_ANNOTATOR_DATA_DIR,
+      PLUGIN_DATA: process.env.PLUGIN_DATA,
+      ANTIGRAVITY_APP_DATA_DIR: process.env.ANTIGRAVITY_APP_DATA_DIR,
+    };
+    try {
+      delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+      process.env.PLUGIN_DATA = join(dir, 'custom_plugin_data');
+      assert.equal(resolveManagedBinDir(), join(resolve(dir, 'custom_plugin_data'), 'bin'));
+      delete process.env.PLUGIN_DATA;
+      process.env.ANTIGRAVITY_APP_DATA_DIR = join(dir, 'custom_agy');
+      assert.equal(resolveManagedBinDir(), join(resolve(dir, 'custom_agy'), 'plugin_data', 'video-annotator', 'bin'));
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

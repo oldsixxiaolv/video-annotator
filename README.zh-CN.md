@@ -14,7 +14,7 @@
 - **全编码格式流畅播放（零黑屏、零长连接）** — 标准 H.264/WebM 零转码开销；遇到 **HEVC / `hev1`、Apple ProRes `.mov`、10-bit、`.mkv`、AC3/EAC3/DTS/PCM** 或奇数分辨率时，自动通过无状态 MSE fMP4 切片按需极速转码播放。
 - **逐帧画框箭头 + Premiere 式缩放细条** — 画面直接拖拽画红框（`▭ 框选`）与方向箭头（`↗ 箭头`）；底部内置 PR 式时间轴缩放细条（拖两端伸缩、拖中间平移、最高放大至一屏约 30 帧），支持鼠标滚轮与触控板双指捏合平滑缩放、点击时间码/帧号直跳以及 `30` 步 `Cmd/Ctrl + Z` 撤销重做。
 - **`v1 ↔ v2` 新旧版本关联与分屏验收闭环** — AI 修改完成后标为「**待验收 (`needs_review`)**」并关联新旧文件（`parent_video_path`）；在工作台一键同帧分屏对比新旧画面，点「**✓ 通过**」归档，不满意点「**↩ 打回到新版**」继续迭代。
-- **内置双语工作台 + MCP 工具** — 右侧内置审片工作台支持 `EN / 中文` 一键切换，配合 5 个 MCP 工具（`open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`export_annotations`）闭环协作。
+- **内置双语工作台 + MCP 工具** — 右侧内置审片工作台支持 `EN / 中文` 一键切换，配合 7 个 MCP 工具（`open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`export_annotations`、`check_for_updates`、`apply_update`）闭环协作。
 
 ---
 
@@ -27,7 +27,7 @@
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
-*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.5.7.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
+*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.5.8.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
 
 ---
 
@@ -55,7 +55,7 @@ agy plugin install https://github.com/oldsixxiaolv/video-annotator
 
 ## 🔄 版本更新
 
-- **面板一键更新与回滚** — 插件每 24 小时后台静默检查一次 `latest.json`（3 秒超时、离线零报错）。有新版时点击顶部横幅「**立即更新**」自动下载、校验 SHA-256 并逐文件原子替换（Windows/macOS/Linux 均无需关终端或用 git），装完点「**重启面板**」生效，展开「更新内容」可一键回滚上一版。
+- **面板一键更新与回滚** — 插件每 24 小时后台静默检查一次 `latest.json`（5 秒超时、离线零报错）。有新版时点击顶部横幅「**立即更新**」自动下载、校验 SHA-256 并逐文件原子替换（Windows/macOS/Linux 均无需开终端或用 git），装完关闭并重新打开面板生效，展开「更新内容」可一键回滚上一版。
 - **对话更新** — 也可直接对 Antigravity 说「更新一下视频批注插件」（调用 `check_for_updates` → `apply_update`）。所有批注、缓存与 FFmpeg 均存放在 `<plugin_data>` 目录，更新绝不丢数据。
 
 ## License

@@ -655,11 +655,6 @@ app.api('/api/update-apply', async (data) => {
 
 app.api('/api/update-progress', async () => updateProgress, 'GET');
 
-app.api('/api/update-restart', async () => {
-  setTimeout(() => process.exit(0), 150);
-  return { restarting: true };
-}, 'POST');
-
 app.api('/api/parent-review-action', async (data) => {
   try {
     const parentSid = String(data.parent_sid || '');

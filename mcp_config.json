@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "video-annotator": {
+    "va": {
       "command": "node",
       "args": [
         "mcp_server/server.mjs"

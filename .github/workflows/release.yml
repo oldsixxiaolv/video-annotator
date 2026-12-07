@@ -82,7 +82,12 @@ jobs:
             fs.writeFileSync("stage/.va-manifest.json", JSON.stringify({ manifest_version: 1, version: process.argv[1], files }, null, 2) + "\n");
           ' "$VERSION"
           (cd stage && zip -qr "../dist/${ZIP_NAME}" .)
-          tar -czf "dist/${TGZ_NAME}" -C stage .
+          COPYFILE_DISABLE=1 tar --format=ustar --exclude='._*' --exclude='__MACOSX' -czf "dist/${TGZ_NAME}" -C stage .
+          # Sanity guard: reject any macOS AppleDouble `._*` junk in release archives
+          if tar -tzf "dist/${TGZ_NAME}" | grep -E '(^|/)\._'; then
+            echo "ERROR: AppleDouble ._* entry found in ${TGZ_NAME}" >&2
+            exit 1
+          fi
           ZIP_SHA=$(sha256sum "dist/${ZIP_NAME}" | awk '{print $1}')
           TGZ_SHA=$(sha256sum "dist/${TGZ_NAME}" | awk '{print $1}')
           node -e '

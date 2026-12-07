@@ -746,9 +746,9 @@ const I18N = {
     updatePhaseDownload: (pct) => `正在下载更新包 (${pct}%)…`,
     updatePhaseVerify: '正在校验 SHA-256 与完整性…',
     updatePhaseInstall: '正在原子替换安装…',
-    updateNeedsRestart: (ver) => `✅ 已安装 v${ver} · 重新打开面板生效`,
-    updateRestartBtn: '重启面板',
-    updateRestartingToast: '正在重启工作台，请稍候片刻或点击 ↻ 刷新…',
+    updateNeedsRestart: (ver) => `✅ 已安装 v${ver} · 请关闭并重新打开右侧面板生效`,
+    updateOpenReleaseBtn: '复制发布页',
+    updateCopiedReleaseToast: '已复制 GitHub Release 链接',
     updateJustUpdated: (ver) => `✅ 已更新到 v${ver}`,
     updateFailed: (msg) => `更新失败：${msg}`,
     updateAskAiBtn: '让 AI 帮我看看',
@@ -913,9 +913,9 @@ const I18N = {
     updatePhaseDownload: (pct) => `Downloading update (${pct}%)…`,
     updatePhaseVerify: 'Verifying SHA-256 checksum…',
     updatePhaseInstall: 'Installing atomically…',
-    updateNeedsRestart: (ver) => `✅ Installed v${ver} · Reopen panel to apply`,
-    updateRestartBtn: 'Restart Panel',
-    updateRestartingToast: 'Restarting workbench — click ↻ Refresh in 2s if needed…',
+    updateNeedsRestart: (ver) => `✅ Installed v${ver} · Close & reopen the panel to apply`,
+    updateOpenReleaseBtn: 'Copy Release URL',
+    updateCopiedReleaseToast: 'Copied GitHub Release URL',
     updateJustUpdated: (ver) => `✅ Updated to v${ver}`,
     updateFailed: (msg) => `Update failed: ${msg}`,
     updateAskAiBtn: 'Ask AI',
@@ -2923,12 +2923,6 @@ async function startOneClickUpdate(rollback = false) {
   }
 }
 
-async function triggerPanelRestart() {
-  showToast(t('updateRestartingToast'));
-  apiFetch('/api/update-restart', { method: 'POST', timeoutMs: 1500 }).catch(() => {});
-  setTimeout(() => recoverWorkbench(), 1800);
-}
-
 function renderUpdateBanner() {
   const st = updateStatusCache;
   const run = updateRunState;
@@ -2999,9 +2993,16 @@ function renderUpdateBanner() {
   if (needsRestart) {
     const ver = run?.result?.to_version || st?.installed_version || st?.disk_version || st?.latest || '';
     title.textContent = t('updateNeedsRestart', ver);
-    btns.append(mkBtn(t('updateRestartBtn'), 'btn-primary', triggerPanelRestart));
+    btns.append(mkBtn(t('updateNotesBtn'), 'btn-subtle', () => { updateNotesExpanded = !updateNotesExpanded; renderUpdateBanner(); }));
     row.append(title, btns);
     updateBanner.appendChild(row);
+    if (updateNotesExpanded && st) {
+      const body = document.createElement('div');
+      body.className = 'update-notes';
+      const text = (lang === 'en' ? st.notes?.en : st.notes?.zh) || st.notes?.en || st.notes?.zh || t('updateNoNotes');
+      body.textContent = text;
+      updateBanner.appendChild(body);
+    }
     return;
   }
 
@@ -3027,6 +3028,11 @@ function renderUpdateBanner() {
       }));
     } else if (st.can_apply) {
       btns.append(mkBtn(t('updateNowBtn'), 'btn-primary', () => startOneClickUpdate(false)));
+    } else if (st.release_url) {
+      btns.append(mkBtn(t('updateOpenReleaseBtn'), 'btn-primary', () => {
+        navigator.clipboard?.writeText(st.release_url);
+        showToast(t('updateCopiedReleaseToast'));
+      }));
     }
     btns.append(mkBtn(t('updateLaterBtn'), 'btn-subtle', () => {
       updateStatusCache = null;
@@ -3051,7 +3057,7 @@ function renderUpdateBanner() {
     const text = (lang === 'en' ? st.notes?.en : st.notes?.zh) || st.notes?.en || st.notes?.zh || t('updateNoNotes');
     body.textContent = text;
     updateBanner.appendChild(body);
-    if (st.backup_version && !st.is_git_repo) {
+    if (st.backup_version && st.backup_version !== st.current && !st.is_git_repo) {
       const rbRow = document.createElement('div');
       rbRow.style.cssText = 'display:flex;justify-content:flex-end;';
       rbRow.appendChild(mkBtn(t('updateRollbackBtn', st.backup_version), 'btn-subtle', () => startOneClickUpdate(true)));
@@ -3822,6 +3828,7 @@ async function recoverWorkbench() {
     restoreDraft(draftSnap);
     if (ok) {
       showToast(t('refreshed'));
+      pollUpdateStatusOnce();
     } else if (lastActivateStatus !== 401) {
       setLiveDot('offline');
       showToast(t('offlineMsg'));

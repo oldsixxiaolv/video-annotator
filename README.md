@@ -14,7 +14,7 @@ Frame-accurate video annotation, visual markup, and `v1 ↔ v2` A/B acceptance w
 - **Universal Codec Playback (`0` Black Screens, `0` Long Sockets)** — Plays standard H.264/WebM at `0%` CPU overhead, and seamlessly transcodes non-browser codecs (**HEVC / `hev1`, Apple ProRes `.mov`, 10-bit, `.mkv`, AC3/EAC3/DTS/PCM**, odd dimensions) on demand via stateless MSE fMP4 segments.
 - **Frame-Accurate Canvas & Premiere-Style Zoombar** — Draw bounding boxes (`▭ Box`) and directional arrows (`↗ Arrow`) on exact frames, resize/pan the timeline with the Premiere-style zoombar (zoom up to ~30 frames on screen), smooth scroll/pinch zoom, click timecode/frame to jump directly, and `Cmd/Ctrl + Z` (`30`-step) undo/redo.
 - **Closed-Loop `v1 ↔ v2` A/B Acceptance (`Needs Review → Approved`)** — Agents mark fixed items **`Needs Review`** and link newly rendered `v2` outputs back to `v1` (`parent_video_path`). One click opens frame-locked A/B split compare: click **`✓ Approve`** to close or **`↩ Carry to v2`** to keep iterating.
-- **Built-In Workbench + MCP Tools** — Integrated right-pane review workbench with bilingual (`EN / 中文`) UI and 5 MCP tools (`open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `export_annotations`).
+- **Built-In Workbench + MCP Tools** — Integrated right-pane review workbench with bilingual (`EN / 中文`) UI and 7 MCP tools (`open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `export_annotations`, `check_for_updates`, `apply_update`).
 
 ---
 
@@ -27,7 +27,7 @@ Frame-accurate video annotation, visual markup, and `v1 ↔ v2` A/B acceptance w
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
-*(Or download `video-annotator-v0.5.7.zip` from [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) and extract to `~/.gemini/config/plugins/video-annotator/` on macOS/Linux, or `%USERPROFILE%\.gemini\config\plugins\video-annotator\` on Windows.)*
+*(Or download `video-annotator-v0.5.8.zip` from [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) and extract to `~/.gemini/config/plugins/video-annotator/` on macOS/Linux, or `%USERPROFILE%\.gemini\config\plugins\video-annotator\` on Windows.)*
 
 ---
 
@@ -55,7 +55,7 @@ agy plugin install https://github.com/oldsixxiaolv/video-annotator
 
 ## 🔄 Updates
 
-- **One-Click In-Panel Update** — Video Annotator checks `latest.json` at most once every 24h in the background (3 s timeout, silent offline). Click **Update Now** in the banner to download, verify SHA-256, atomically update files (safe on Windows/macOS/Linux), and click **Restart Panel** — with one-click **Rollback** inside Release Notes.
+- **One-Click In-Panel Update** — Video Annotator checks `latest.json` at most once every 24h in the background (5 s timeout, silent offline). Click **Update Now** in the banner to download, verify SHA-256, atomically update files (safe on Windows/macOS/Linux), and close & reopen the panel to apply — with one-click **Rollback** inside Release Notes.
 - **Ask AI to Update** — Tell your Antigravity agent *"Update Video Annotator"* (`check_for_updates` → `apply_update`). Your annotations, caches, and FFmpeg live in `<plugin_data>` and are never modified.
 
 ## License

@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.5.8
+### English
+- Fix Windows CI & folder browsing: prevent cross-drive `relative()` bypasses, list non-system Windows drives (`D:`–`Z:`) in shortcuts, and fix Windows temp-path test confinement.
+- Harden self-updater & release archives: filter macOS AppleDouble (`._*`) / `__MACOSX` / `PaxHeaders` entries, support GNU tar LongLink (`L`) >100-byte paths, extract `asset.digest` SHA-256 on GitHub Releases API fallback, verify redirect target URLs, preserve executable bits (`0o755`) on shebang scripts, and clean up backup folders on rollback or mid-install failure.
+- Fix `withFileLock` live-PID safety so long downloads (FFmpeg / self-update) are never stolen after 6 seconds, and align `resolveManagedBinDir()` with `PLUGIN_DATA` / `ANTIGRAVITY_APP_DATA_DIR`.
+- Remove the unverified `process.exit(0)` restart button in favor of a clear close-and-reopen prompt, and shorten the MCP server key (`va`) so `agy plugin validate --strict` passes with zero warnings.
+
+### 中文
+- 修复 Windows CI 与本地文件夹浏览：修复跨盘符 `relative()` 越权判断，为 Windows 快捷入口补齐非系统盘（`D:`–`Z:`），修复 Windows 临时目录测试失败。
+- 强化一键更新与发布归档：自动过滤 macOS AppleDouble（`._*`）/`__MACOSX`/`PaxHeaders` 垃圾文件、支持 GNU tar 超 100 字节长路径（`L`）、GitHub Releases API 降级路径自动解析 `asset.digest` SHA-256、复核 302 重定向域名、保留脚本可执行位（`0o755`）、回滚与失败时自动清理残留备份目录。
+- 修复 `withFileLock` 活锁保护，避免长耗时下载（FFmpeg 安装 / 插件更新）超 6 秒被并发抢锁；统一 `resolveManagedBinDir()` 对 `PLUGIN_DATA` / `ANTIGRAVITY_APP_DATA_DIR` 的支持。
+- 移除未经宿主验证的 `process.exit(0)` 强制重启按钮，改为明确提示关闭并重新打开面板生效；缩短 MCP 服务名为 `va`，`agy plugin validate --strict` 零警告通过。
+
 ## v0.5.7
 ### English
 - One-click in-panel self-update (`Update Now`) & chat-driven `apply_update` MCP tool: downloads `.tgz` release, verifies SHA-256, extracts with path-traversal/symlink protection, writes per-file atomically (safe on Windows), prunes obsolete manifest files without touching user files or `<plugin_data>`, auto-restores on mid-install errors, and supports 1-click rollback.
