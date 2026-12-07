@@ -20,6 +20,14 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import vm from 'node:vm';
+import { gzipSync } from 'node:zlib';
+
+import {
+  extractBinaryFromTgzBuffer,
+  getFfmpegStatusSync,
+  resolveInstallerPackages,
+} from '../lib/ffmpeg_installer.mjs';
 
 import {
   arrowToDrawboxFilters,
@@ -490,10 +498,12 @@ test('9. Safety & behavioral invariants: zero Python remnants, zero-long-socket 
   assert.ok(mainMjs.includes('extractMseSegment'));
   assert.ok(!mainMjs.includes('FALLBACK_GATEWAY_CHUNK'), 'must never truncate open-ended Range requests');
   assert.ok(!mainMjs.includes('MAX_VIDEO_RANGE_CHUNK'), 'must never truncate open-ended Range requests');
+  assert.ok(!mainMjs.includes('serveFallbackVideoStream'), 'zero persistent Range stream endpoints allowed');
 
   const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
   assert.ok(!html.includes('location.replace('), 'must never navigate iframe into ERR_CONNECTION_REFUSED');
   assert.ok(!html.includes('location.reload('), 'must never navigate iframe into ERR_CONNECTION_REFUSED');
+  assert.ok(!html.includes('buildVideoStreamUrl'), 'frontend must use stateless chunk/MSE routes only');
   assert.ok(html.includes('/api/video-chunk'));
   assert.ok(html.includes('/api/video-segment'));
 });
@@ -532,4 +542,225 @@ test('10. probeVideo mse_mime derivation and extractMseSegment keyframe-aligned 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('11. Cross-platform Auto-FFmpeg resolver (Win/Mac/Linux) and pure-Node .tgz binary extractor', () => {
+  const st = getFfmpegStatusSync();
+  assert.equal(st.ready, true);
+
+  const winX64 = resolveInstallerPackages('win32', 'x64');
+  assert.equal(winX64.ffmpegBinName, 'ffmpeg.exe');
+  assert.equal(winX64.ffprobeBinName, 'ffprobe.exe');
+  assert.equal(winX64.ffmpegPkg, '@ffmpeg-installer/win32-x64');
+
+  const winArm = resolveInstallerPackages('win32', 'arm64');
+  assert.equal(winArm.ffmpegPkg, '@ffmpeg-installer/win32-x64', 'Windows ARM64 falls back cleanly to x64 binary');
+
+  const macArm = resolveInstallerPackages('darwin', 'arm64');
+  assert.equal(macArm.ffmpegPkg, '@ffmpeg-installer/darwin-arm64');
+  assert.equal(macArm.ffmpegBinName, 'ffmpeg');
+
+  const linX64 = resolveInstallerPackages('linux', 'x64');
+  assert.equal(linX64.ffprobePkg, '@ffprobe-installer/linux-x64');
+
+  // Build minimal valid POSIX USTAR tar in memory -> gzip -> verify pure-Node extraction
+  const makeTarEntry = (name, payload) => {
+    const hdr = Buffer.alloc(512, 0);
+    hdr.write(name, 0, 'utf8');
+    hdr.write('0000755\0', 100, 'ascii');
+    hdr.write(`${payload.length.toString(8).padStart(11, '0')}\0`, 124, 'ascii');
+    hdr[156] = 48; // '0' regular file
+    hdr.write('        ', 148, 'ascii');
+    let sum = 0;
+    for (let i = 0; i < 512; i++) sum += hdr[i];
+    hdr.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
+    const pad = Buffer.alloc((512 - (payload.length % 512)) % 512, 0);
+    return Buffer.concat([hdr, payload, pad]);
+  };
+  const fakeExe = Buffer.concat([Buffer.from('MZ-WIN32-FFMPEG-STATIC-'), Buffer.alloc(2048, 0x5a)]);
+  const tarBuf = Buffer.concat([
+    makeTarEntry('package/package.json', Buffer.from('{"name":"test"}')),
+    makeTarEntry('package/stub/ffmpeg.exe', Buffer.from('tiny-stub-ignored')),
+    makeTarEntry('package/vendor/ffmpeg.exe', fakeExe),
+    Buffer.alloc(1024, 0),
+  ]);
+  const extracted = extractBinaryFromTgzBuffer(gzipSync(tarBuf), 'ffmpeg.exe');
+  assert.deepEqual(extracted, fakeExe);
+});
+
+test('12. Non-browser codec probing (browser_native=false) and ultrafast fMP4 MSE transcoding', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-transcode-'));
+  try {
+    const mov = join(dir, 'non_native_odd.mov');
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y', '-f', 'lavfi', '-i', 'testsrc=duration=1.6:size=321x181:rate=24',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.6',
+        '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', mov,
+      ],
+      { env: AUGMENTED_ENV, timeout: 30000 }
+    );
+    const meta = await probeVideo(mov);
+    assert.equal(meta.browser_native, false, 'mpeg4 + pcm_s16le odd-dim MOV must be flagged non-browser-native');
+
+    const seg = await extractMseSegment(mov, {
+      startSec: 0.4,
+      durSec: 1.0,
+      hasAudio: true,
+      totalDuration: meta.duration,
+      transcode: true,
+    });
+    assert.equal(seg.transcoded, true);
+    assert.equal(seg.kfPts, 0.4);
+    assert.ok(seg.buffer.length > 512);
+    assert.ok(seg.buffer.includes(Buffer.from('ftyp')));
+    assert.ok(seg.buffer.includes(Buffer.from('moof')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('13. needs_review status workflow, parent_video_path lineage, and hook skipping needs_review', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-lineage-'));
+  const dataDir = join(dir, 'data');
+  const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = dataDir;
+  try {
+    const v1 = join(dir, 'cut_v1.mp4');
+    const v2 = join(dir, 'cut_v2.mp4');
+    await makeTestVideo(v1, { duration: 1.0, size: '160x120', fps: 24 });
+    await makeTestVideo(v2, { duration: 1.0, size: '160x120', fps: 24 });
+
+    const mcp = new VideoAnnotatorMCP();
+    await mcp.handleRequest({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'open_video_annotator',
+        arguments: { video_path: v1 },
+        _meta: { 'antigravity.google/conversation_id': 'conv-v1v2' },
+      },
+    });
+
+    const s1 = new AnnotationStore(v1, 24);
+    await s1.replaceAll([{ id: 'fix-sub', time: 0.4, frame: 10, text: 'Raise subtitle' }]);
+
+    // AI marks item needs_review
+    const upd = await mcp.handleRequest({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'update_annotation_status',
+        arguments: {
+          video_path: v1,
+          annotation_id: 'fix-sub',
+          status: 'needs_review',
+          resolution_note: 'Shifted subtitle +32px',
+        },
+      },
+    });
+    assert.equal(upd.result.isError, false);
+    assert.equal(upd.result.structuredContent.annotation.status, 'needs_review');
+
+    // Hook must NOT inject needs_review items as open work
+    const hookOut = await new Promise((resolveOut, rejectOut) => {
+      const child = spawn(process.execPath, [join(REPO_ROOT, 'scripts', 'pre_invocation_hook.mjs')], {
+        env: { ...process.env, VIDEO_ANNOTATOR_DATA_DIR: dataDir },
+      });
+      let out = '';
+      child.stdout.on('data', (d) => { out += d.toString('utf-8'); });
+      child.on('error', rejectOut);
+      child.on('close', () => resolveOut(JSON.parse(out.trim() || '{}')));
+      child.stdin.end(JSON.stringify({ conversationId: 'conv-v1v2', lastUserInput: '继续' }));
+    });
+    assert.deepEqual(hookOut, {});
+
+    // AI opens v2 with parent_video_path -> records revision lineage cleanly
+    const openV2 = await mcp.handleRequest({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'open_video_annotator',
+        arguments: { video_path: v2, parent_video_path: v1 },
+        _meta: { 'antigravity.google/conversation_id': 'conv-v1v2' },
+      },
+    });
+    assert.equal(openV2.result.isError, false);
+    assert.ok(openV2.result.structuredContent.parent_video_path.endsWith('cut_v1.mp4'));
+
+    const s2 = new AnnotationStore(v2, 24);
+    assert.equal(s2.loadDocumentSync().parent_video, openV2.result.structuredContent.parent_video_path);
+
+    const listReview = await mcp.handleRequest({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'list_annotations', arguments: { video_path: v1, status: 'needs_review' } },
+    });
+    assert.equal(listReview.result.structuredContent.count, 1);
+  } finally {
+    if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('14. Premiere-style continuous zoom & zoombar pure math (10s short clip, 2h film, handle pinning, wheel normalization)', () => {
+  const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
+  assert.ok(html.includes('id="zoombar"') && html.includes('id="zoombarThumb"') && html.includes('id="zoombarMarks"'));
+
+  const block = html.match(/\/\/ @va-zoom-math-start([\s\S]*?)\/\/ @va-zoom-math-end/);
+  assert.ok(block, 'zoom math block must exist in web/index.html');
+  const ctx = vm.createContext({});
+  vm.runInContext(block[1], ctx);
+
+  // 10s @ 30fps -> minSpan = 1.0s (~30 frames), maxZoom = 10x
+  assert.equal(ctx.computeMinZoomSpan(10, 30), 1.0);
+  assert.equal(ctx.computeMaxZoom(10, 30), 10);
+
+  // 2-hour film (7200s) @ 60fps -> minSpan = max(0.5, 30/60) = 0.5s (~30 frames), maxZoom = 14400x
+  assert.equal(ctx.computeMinZoomSpan(7200, 60), 0.5);
+  assert.equal(ctx.computeMaxZoom(7200, 60), 14400);
+
+  // Sub-0.5s micro clip -> minSpan clamps to duration so maxZoom === 1
+  assert.equal(ctx.computeMaxZoom(0.3, 30), 1);
+
+  // Left handle resize keeps right edge strictly pinned and enforces minSpan
+  const pinnedRight = ctx.clampZoomWindow(9.8, 10.0, 10.0, 30, 'right');
+  assert.equal(pinnedRight.end, 10.0);
+  assert.equal(pinnedRight.start, 9.0, 'left handle must stop at end - minSpan');
+  assert.equal(pinnedRight.zoom, 10);
+
+  // Right handle resize keeps left edge strictly pinned and enforces minSpan
+  const pinnedLeft = ctx.clampZoomWindow(2.0, 2.1, 10.0, 30, 'left');
+  assert.equal(pinnedLeft.start, 2.0);
+  assert.equal(pinnedLeft.end, 3.0, 'right handle must stop at start + minSpan');
+
+  // Middle pan preserves span and stops cleanly at [0, dur] boundaries
+  const pannedLeft = ctx.clampZoomWindow(-3.0, -1.0, 10.0, 30, null);
+  assert.equal(pannedLeft.start, 0);
+  assert.equal(pannedLeft.end, 2.0);
+  const pannedRight = ctx.clampZoomWindow(9.5, 11.5, 10.0, 30, null);
+  assert.equal(pannedRight.start, 8.0);
+  assert.equal(pannedRight.end, 10.0);
+
+  // Anchor zoom keeps anchorTime stationary at anchorRatio
+  const anchored = ctx.windowFromZoomAnchor(4.0, 40.0, 0.25, 100.0, 30);
+  assert.equal(anchored.span, 25.0);
+  assert.ok(Math.abs((anchored.start + 0.25 * anchored.span) - 40.0) < 1e-6);
+
+  // Zoom formatting (<10 shows 1 decimal when fractional, >=10 rounds to integer)
+  assert.equal(ctx.formatZoomLabel(1), '1×');
+  assert.equal(ctx.formatZoomLabel(4.0), '4×');
+  assert.equal(ctx.formatZoomLabel(3.24), '3.2×');
+  assert.equal(ctx.formatZoomLabel(15.7), '16×');
+
+  // Wheel deltaMode normalization (pixel, line, page)
+  assert.equal(ctx.normalizeWheelPixels(-50, 0), -50);
+  assert.equal(ctx.normalizeWheelPixels(-3, 1), -60);
+  assert.equal(ctx.normalizeWheelPixels(1, 2), 240);
 });

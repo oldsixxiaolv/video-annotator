@@ -6,12 +6,12 @@
  * - Short-video media plane (`<=96 MiB`): stateless `2 MiB` `/api/video-chunk` fetches -> client `Blob` URL (`0` sockets during playback!).
  * - Giant-video media plane (`>96 MiB`, e.g. 2GB 4K): stateless `/api/video-segment` (`ffmpeg -c copy` 6s keyframe fMP4 in ~50ms) -> client `MediaSource` (MSE) rolling buffer (`0` persistent sockets!).
  */
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { open as fsOpen } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { pipeline } from 'node:stream';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
+import { ensureFfmpeg, getFfmpegStatusSync } from '../../lib/ffmpeg_installer.mjs';
 import { safeRegularFileStat } from '../../lib/fs_atomic.mjs';
 import { probeVideo } from '../../lib/probe.mjs';
 import {
@@ -198,6 +198,7 @@ async function serveVideoSegment(req, res, url) {
 
   const startSec = Math.max(0, Number(url.searchParams.get('t')) || 0);
   const durSec = Math.max(2, Math.min(10, Number(url.searchParams.get('dur')) || 6));
+  const transcode = url.searchParams.get('transcode') === '1';
 
   cancelActiveSegments(slot);
   const ctrl = new AbortController();
@@ -216,6 +217,7 @@ async function serveVideoSegment(req, res, url) {
       hasAudio: entry.meta?.has_audio !== false,
       totalDuration: Number(entry.meta?.duration) || 0,
       sizeBytes: st.size,
+      transcode,
       signal: ctrl.signal,
     });
     if (res.destroyed || ctrl.signal.aborted) return;
@@ -225,6 +227,7 @@ async function serveVideoSegment(req, res, url) {
       'X-Seg-Offset': seg.kfDts.toFixed(6),
       'X-Seg-Pts': seg.kfPts.toFixed(6),
       'X-Seg-End': seg.approxEnd.toFixed(6),
+      'X-Seg-Transcoded': seg.transcoded ? '1' : '0',
       'Cache-Control': 'private, max-age=60',
     });
     res.end(seg.buffer);
@@ -237,72 +240,24 @@ async function serveVideoSegment(req, res, url) {
   }
 }
 
-/** Last-resort fallback Range stream for exotic non-MSE huge files. */
-function serveFallbackVideoStream(req, res, sid) {
-  const found = requireVideoEntry(sid, res);
-  if (!found) return;
-  const { entry, st } = found;
-  const total = st.size;
-  const contentType = mimeForVideo(entry.video_path);
-  const etag = `"${total.toString(16)}-${Math.trunc(st.mtimeMs).toString(16)}"`;
-  const lastModified = st.mtime.toUTCString();
-  const baseHeaders = {
-    'Content-Type': contentType,
-    'Accept-Ranges': 'bytes',
-    ETag: etag,
-    'Last-Modified': lastModified,
-    'Cache-Control': 'private, max-age=3600',
-  };
-  const ifNoneMatch = String(req.headers['if-none-match'] || '').trim();
-  if (!req.headers.range && ifNoneMatch && ifNoneMatch === etag) {
-    res.writeHead(304, baseHeaders);
-    res.end();
-    return;
+async function buildParentReviewInfo(parentVideoPath) {
+  if (!parentVideoPath || !safeRegularFileStat(parentVideoPath)) return null;
+  try {
+    const parentEntry = await registry.registerVideo(parentVideoPath, { forCompare: true });
+    const pStore = new AnnotationStore(parentEntry.video_path, parentEntry.meta?.fps || 30);
+    const pDoc = pStore.loadDocumentSync();
+    const pending = pDoc.annotations.filter((a) => a.status === 'needs_review' || a.status === 'open');
+    return {
+      session_id: parentEntry.session_id,
+      video_path: parentEntry.video_path,
+      name: parentEntry.meta?.name || basename(parentEntry.video_path),
+      meta: { ...parentEntry.meta, mtime_ms: parentEntry.mtime_ms || 0 },
+      items: pending,
+      total_count: pDoc.annotations.length,
+    };
+  } catch {
+    return null;
   }
-  const ifRange = String(req.headers['if-range'] || '').trim();
-  const rangeAllowed = !ifRange || ifRange === etag || ifRange === lastModified;
-  const rangeHdr = rangeAllowed ? req.headers.range : undefined;
-  let start = 0;
-  let end = total - 1;
-  let status = 200;
-  if (rangeHdr) {
-    const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHdr.trim());
-    if (!m || (m[1] === '' && m[2] === '')) {
-      res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${total}` });
-      res.end();
-      return;
-    }
-    if (m[1] === '') {
-      const suffix = parseInt(m[2], 10);
-      if (!Number.isFinite(suffix) || suffix <= 0) {
-        res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${total}` });
-        res.end();
-        return;
-      }
-      start = Math.max(0, total - suffix);
-      end = total - 1;
-    } else {
-      start = parseInt(m[1], 10);
-      end = m[2] ? Math.min(total - 1, parseInt(m[2], 10)) : total - 1;
-    }
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= total || start > end) {
-      res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${total}` });
-      res.end();
-      return;
-    }
-    status = 206;
-  }
-  res.writeHead(status, {
-    ...baseHeaders,
-    'Content-Length': String(end - start + 1),
-    ...(status === 206 ? { 'Content-Range': `bytes ${start}-${end}/${total}` } : {}),
-  });
-  if (req.method === 'HEAD') { res.end(); return; }
-  const stream = createReadStream(entry.video_path, { start, end, highWaterMark: 256 * 1024 });
-  stream.on('error', () => {});
-  const cleanup = () => { if (!stream.destroyed) stream.destroy(); };
-  res.on('close', () => { if (!res.writableEnded) cleanup(); });
-  pipeline(stream, res, cleanup);
 }
 
 function jsonError(message, status = 400) {
@@ -360,8 +315,10 @@ async function buildActivatedState({
         await registry.bindConversation(convId, chosenSid);
       }
       targetEntry = registry.getSessionSync(chosenSid);
-      const needsMseUpgrade = targetEntry && (!targetEntry.meta || !('mse_mime' in targetEntry.meta));
-      if (targetEntry && (forceReload || needsMseUpgrade)) {
+      const needsMetaUpgrade =
+        targetEntry &&
+        (!targetEntry.meta || !('mse_mime' in targetEntry.meta) || !('browser_native' in targetEntry.meta));
+      if (targetEntry && (forceReload || needsMetaUpgrade)) {
         targetEntry = await registry.registerVideo(targetEntry.video_path, {
           sessionId: chosenSid,
           conversationId: forCompare ? null : convId || null,
@@ -379,6 +336,7 @@ async function buildActivatedState({
     return {
       ok: true,
       rev: revState.rev,
+      ffmpeg_status: getFfmpegStatusSync(),
       session_id: null,
       sessions: sessionsInfo.sessions,
       conversation_session_id: sessionsInfo.conversation_session_id,
@@ -387,12 +345,13 @@ async function buildActivatedState({
       annotations_doc: null,
       corrupt_error: null,
       waveform: null,
+      parent_review: null,
     };
   }
 
   const liveEntry = registry.getSessionSync(targetEntry.session_id) || targetEntry;
   const meta =
-    !probedFresh && (!liveEntry.meta || !('mse_mime' in liveEntry.meta))
+    !probedFresh && (!liveEntry.meta || !('mse_mime' in liveEntry.meta) || !('browser_native' in liveEntry.meta))
       ? await probeVideo(liveEntry.video_path, { force: forceReload })
       : liveEntry.meta;
 
@@ -429,10 +388,15 @@ async function buildActivatedState({
     });
   }
 
+  const parentReview = annotationsDoc?.parent_video
+    ? await buildParentReviewInfo(annotationsDoc.parent_video)
+    : null;
+
   const revState = registry.getRevStateSync(liveEntry.session_id, convId);
   return {
     ok: true,
     rev: revState.rev,
+    ffmpeg_status: getFfmpegStatusSync(),
     session_id: liveEntry.session_id,
     sessions: sessionsInfo.sessions,
     conversation_session_id: sessionsInfo.conversation_session_id,
@@ -441,6 +405,7 @@ async function buildActivatedState({
     annotations_doc: annotationsDoc,
     corrupt_error: corruptError,
     waveform,
+    parent_review: parentReview,
   };
 }
 
@@ -562,7 +527,7 @@ app.api('/api/session-annotations', async (data) => {
     const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
     const doc = await store.replaceAll(data.annotations);
     if (convId) {
-      const openItems = doc.annotations.filter((a) => a.status !== 'resolved');
+      const openItems = doc.annotations.filter((a) => a.status === 'open');
       if (openItems.length === 0) {
         await clearHookDelivered(convId);
       }
@@ -585,7 +550,7 @@ app.api('/api/session-submit', async (data) => {
     const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
     const { submitInfo, document: doc } = await store.markSubmitted();
     if (convId) {
-      const openItems = doc.annotations.filter((a) => a.status !== 'resolved');
+      const openItems = doc.annotations.filter((a) => a.status === 'open');
       if (openItems.length > 0) {
         const fp = computeOpenFingerprint(entry.session_id, openItems);
         await recordHookDelivered(convId, fp);
@@ -595,6 +560,49 @@ app.api('/api/session-submit', async (data) => {
     }
     const revState = registry.getRevStateSync(entry.session_id, convId);
     return { ok: true, last_submit: submitInfo, document: doc, rev: revState.rev };
+  } catch (err) {
+    return jsonError(String(err?.message || err), err?.status || 400);
+  }
+}, 'POST');
+
+app.api('/api/ensure-ffmpeg', async () => {
+  try {
+    const status = await ensureFfmpeg();
+    return { ok: true, ...status };
+  } catch (err) {
+    return jsonError(String(err?.message || err), 500);
+  }
+}, 'POST');
+
+app.api('/api/parent-review-action', async (data) => {
+  try {
+    const parentSid = String(data.parent_sid || '');
+    const annId = String(data.annotation_id || '');
+    const status = String(data.status || 'resolved');
+    const note = String(data.resolution_note || '');
+    const parentEntry = registry.getSessionSync(parentSid);
+    if (!parentEntry) return jsonError('Parent session not found', 404);
+    if (!annId) return jsonError('annotation_id is required', 400);
+
+    const pStore = new AnnotationStore(parentEntry.video_path, parentEntry.meta?.fps || 30);
+    await pStore.updateStatus(annId, status, note);
+    const parentReview = await buildParentReviewInfo(parentEntry.video_path);
+    return { ok: true, parent_review: parentReview };
+  } catch (err) {
+    return jsonError(String(err?.message || err), err?.status || 400);
+  }
+}, 'POST');
+
+app.api('/api/link-parent', async (data) => {
+  try {
+    const sid = String(data.sid || '');
+    const entry = registry.getSessionSync(sid);
+    if (!entry) return jsonError('Session not found', 404);
+    const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
+    const parentPath = data.parent_video_path ? String(data.parent_video_path).trim() : null;
+    await store.setParentVideo(parentPath);
+    const parentReview = parentPath ? await buildParentReviewInfo(parentPath) : null;
+    return { ok: true, parent_review: parentReview };
   } catch (err) {
     return jsonError(String(err?.message || err), err?.status || 400);
   }
@@ -629,13 +637,6 @@ server.on('request', async (req, res) => {
     if (url.pathname === '/api/video-segment' && req.method === 'GET') {
       if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) return;
       await serveVideoSegment(req, res, url);
-      return;
-    }
-
-    const videoMatch = /^\/api\/session\/([a-f0-9]{16,64})\/video$/.exec(url.pathname);
-    if (videoMatch && (req.method === 'GET' || req.method === 'HEAD')) {
-      if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: true })) return;
-      serveFallbackVideoStream(req, res, videoMatch[1]);
       return;
     }
 

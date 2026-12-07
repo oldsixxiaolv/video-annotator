@@ -37,19 +37,22 @@ export const TOOLS = [
   {
     name: 'open_video_annotator',
     description:
-      'Optional helper to pre-load a specific local video into the right-pane Video Annotator Sidecar when the user explicitly names a video in chat. Normally the user opens Plugins > Video Annotator directly in the right pane and selects any video themselves.',
+      'Optional helper to pre-load a specific local video into the right-pane Video Annotator Sidecar when the user explicitly names a video in chat or when opening a newly rendered revision (v2) derived from an annotated source video (v1).',
     inputSchema: objSchema({
-      video_path: strProp('Absolute path to a local video file (.mp4, .mov, .webm, etc.).'),
+      video_path: strProp('Absolute path to a local video file (.mp4, .mov, .webm, .mkv, etc.).'),
+      parent_video_path: strProp(
+        'Optional path to the previous annotated video version (e.g. v1.mp4) when video_path is a newly rendered revision (v2.mp4), enabling automatic side-by-side A/B acceptance review.'
+      ),
     }),
   },
   {
     name: 'list_annotations',
     description:
-      "Read structured frame-accurate annotations saved for a local video. Optionally filter by status ('open' or 'resolved').",
+      "Read structured frame-accurate annotations saved for a local video. Optionally filter by status ('open', 'needs_review', or 'resolved').",
     inputSchema: objSchema(
       {
         video_path: strProp('Absolute path to the annotated local video file.'),
-        status: strProp('Optional status filter.', { enum: ['open', 'resolved'] }),
+        status: strProp('Optional status filter.', { enum: ['open', 'needs_review', 'resolved'] }),
       },
       ['video_path']
     ),
@@ -67,7 +70,7 @@ export const TOOLS = [
           description: 'Optional subset of annotation IDs to extract; omit to extract open annotations.',
         },
         status: strProp("Which annotations to extract when annotation_ids is omitted (default: 'open').", {
-          enum: ['open', 'resolved', 'all'],
+          enum: ['open', 'needs_review', 'resolved', 'all'],
         }),
         output_dir: strProp("Optional directory path inside the video's parent directory to save PNG frames."),
       },
@@ -76,12 +79,15 @@ export const TOOLS = [
   },
   {
     name: 'update_annotation_status',
-    description: "Mark a specific video annotation as 'resolved' or 'open' and optionally attach a resolution note.",
+    description:
+      "Update a video annotation's status ('needs_review' when AI finishes an edit and awaits user verification, 'resolved' when verified/approved, or 'open' to reopen) and attach an optional note.",
     inputSchema: objSchema(
       {
         video_path: strProp('Absolute path to the local video file.'),
         annotation_id: strProp('ID of the annotation to update.'),
-        status: strProp('New annotation status.', { enum: ['open', 'resolved'] }),
+        status: strProp("New status: prefer 'needs_review' after applying an edit so the user can verify it.", {
+          enum: ['open', 'needs_review', 'resolved'],
+        }),
         resolution_note: strProp('Optional note summarizing what was fixed or decided.'),
       },
       ['video_path', 'annotation_id', 'status']
@@ -198,15 +204,27 @@ export class VideoAnnotatorMCP {
       }
       const entry = await reg.registerVideo(videoPath, { conversationId: convId });
       const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
-      const existing = store.listSync();
+      let parentSessionId = null;
+      let parentVideoResolved = null;
+      if (args.parent_video_path && String(args.parent_video_path).trim()) {
+        const parentEntry = await reg.registerVideo(String(args.parent_video_path).trim(), { forCompare: true });
+        if (parentEntry.video_path !== entry.video_path) {
+          parentSessionId = parentEntry.session_id;
+          parentVideoResolved = parentEntry.video_path;
+          await store.setParentVideo(parentEntry.video_path);
+        }
+      }
+      const doc = store.loadDocumentSync();
       return {
         sidecar_url: 'sidecar://video-annotator/workbench/',
         session_id: entry.session_id,
         shared_session_id: entry.session_id,
         video_path: entry.video_path,
         video: entry.meta,
+        parent_video_path: parentVideoResolved || doc.parent_video || null,
+        parent_session_id: parentSessionId,
         annotations_path: store.path,
-        existing_annotation_count: existing.length,
+        existing_annotation_count: doc.annotations.length,
       };
     }
 
@@ -253,7 +271,7 @@ export class VideoAnnotatorMCP {
         String(args.status),
         args.resolution_note ?? ''
       );
-      if (String(args.status) === 'resolved' && store.listSync('open').length === 0) {
+      if ((String(args.status) === 'resolved' || String(args.status) === 'needs_review') && store.listSync('open').length === 0) {
         const reg = new SharedSessionRegistry();
         for (const s of reg.listSessionsSync().sessions) {
           if (s.video_path === meta.path && s.session_id) {

@@ -193,11 +193,33 @@
   .compare-close:hover { color: #fff; }
   #overlay { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; z-index: 4; }
 
-  /* ── Transport + Timeline + Waveform ── */
+  /* ── Transport + Timeline + Waveform + Premiere Zoombar ── */
   .transport-panel {
     background: var(--surface-1); border-top: 1px solid var(--hairline);
-    padding: 8px 14px 10px; display: flex; flex-direction: column; gap: 7px; flex-shrink: 0;
+    padding: 8px 14px 10px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;
   }
+  .zoombar {
+    position: relative; height: 8px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08);
+    user-select: none; touch-action: none; cursor: pointer;
+    transition: height 120ms ease, background 120ms ease;
+  }
+  .zoombar:hover, .zoombar.dragging { height: 12px; background: rgba(255, 255, 255, 0.09); }
+  .zoombar-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: inherit; }
+  .zoombar-thumb {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 100%; min-width: 18px;
+    border-radius: 999px; background: rgba(148, 163, 184, 0.24); border: 1px solid rgba(148, 163, 184, 0.45);
+    cursor: grab; display: flex; justify-content: space-between; align-items: center;
+  }
+  .zoombar:hover .zoombar-thumb { border-color: rgba(148, 163, 184, 0.72); background: rgba(148, 163, 184, 0.30); }
+  .zoombar.dragging .zoombar-thumb { cursor: grabbing; background: rgba(59, 130, 246, 0.28); border-color: rgba(96, 165, 250, 0.78); }
+  .zb-handle {
+    width: 8px; height: 100%; cursor: ew-resize; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .zb-handle::after {
+    content: ''; width: 2px; height: 60%; border-radius: 1px; background: rgba(255, 255, 255, 0.52);
+  }
+  .zoombar:hover .zb-handle::after, .zoombar.dragging .zb-handle::after { background: #ffffff; }
   .timeline {
     position: relative; height: 32px; display: flex; align-items: center;
     cursor: pointer; user-select: none; touch-action: none;
@@ -226,6 +248,7 @@
     pointer-events: auto; cursor: pointer;
   }
   .pin.resolved { background: var(--ok); opacity: 0.72; }
+  .pin.review { background: #38bdf8; box-shadow: 0 0 0 2px var(--surface-1), 0 0 7px rgba(56, 189, 248, 0.55); }
   .pin.active { background: var(--box); transform: scale(1.3); z-index: 2; }
   .playhead {
     position: absolute; top: 3px; bottom: 3px; left: 0; width: 2px; background: #fff;
@@ -264,6 +287,23 @@
     color: #fecdd3; padding: 8px 12px; font-size: 11.5px; line-height: 1.45;
   }
   .corrupt-banner.visible { display: block; }
+  .ffmpeg-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    background: rgba(59, 130, 246, 0.14); border-bottom: 1px solid rgba(59, 130, 246, 0.36);
+    color: #dbeafe; padding: 7px 12px; font-size: 11.5px; line-height: 1.4; flex-shrink: 0;
+  }
+  .ffmpeg-banner.visible { display: flex; }
+  .ffmpeg-banner.err { background: rgba(245, 158, 11, 0.14); border-bottom-color: rgba(245, 158, 11, 0.38); color: #fef3c7; }
+  .parent-review-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 6px;
+    background: rgba(56, 189, 248, 0.12); border-bottom: 1px solid rgba(56, 189, 248, 0.34);
+    color: #bae6fd; padding: 7px 10px; font-size: 11.5px; flex-shrink: 0;
+  }
+  .parent-review-banner.visible { display: flex; }
+  .parent-section-label {
+    font-size: 10.5px; font-weight: 600; color: #7dd3fc; padding: 2px 4px 0;
+    display: flex; align-items: center; justify-content: space-between;
+  }
   .composer {
     padding: 10px 12px; border-bottom: 1px solid var(--hairline);
     display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
@@ -317,9 +357,12 @@
   }
   .comment-card:hover { border-color: var(--hairline-strong); }
   .comment-card.active { border-color: rgba(244, 63, 94, 0.55); background: rgba(244, 63, 94, 0.06); }
+  .comment-card.review { border-color: rgba(56, 189, 248, 0.42); background: rgba(56, 189, 248, 0.06); }
+  .comment-card.parent-card { border-style: dashed; border-color: rgba(56, 189, 248, 0.48); background: rgba(56, 189, 248, 0.05); }
   .comment-card.resolved { opacity: 0.64; }
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .card-tc { font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: #fcd34d; display: inline-flex; align-items: center; gap: 5px; }
+  .comment-card.review .card-tc, .comment-card.parent-card .card-tc { color: #7dd3fc; }
   .comment-card.resolved .card-tc { color: #86efac; }
   .card-badges { display: inline-flex; align-items: center; gap: 4px; }
   .mini-badge {
@@ -328,11 +371,15 @@
   }
   .mini-badge.box { color: #fda4af; background: rgba(244, 63, 94, 0.14); }
   .mini-badge.arrow { color: #93c5fd; background: rgba(59, 130, 246, 0.16); }
+  .mini-badge.review { color: #7dd3fc; background: rgba(56, 189, 248, 0.18); }
   .card-body { font-size: 12.5px; color: var(--text); white-space: pre-wrap; word-break: break-word; }
   .card-note { font-size: 11.5px; color: #86efac; border-left: 2px solid rgba(34, 197, 94, 0.45); padding-left: 7px; }
+  .comment-card.review .card-note { color: #bae6fd; border-left-color: rgba(56, 189, 248, 0.55); }
   .card-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
   .card-actions button { font-size: 11px; padding: 2px 7px; border-radius: 5px; color: var(--text-2); }
   .card-actions button:hover { background: var(--surface-3); color: var(--text); }
+  .card-actions button.approve { color: #86efac; background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.28); }
+  .card-actions button.approve:hover { background: rgba(34, 197, 94, 0.24); color: #dcfce7; }
   .card-actions button.danger:hover { background: rgba(244, 63, 94, 0.16); color: #fda4af; }
   .empty-state { margin: auto 0; padding: 24px 14px; text-align: center; color: var(--text-3); font-size: 12px; line-height: 1.6; }
   .empty-state strong { display: block; color: var(--text-2); font-weight: 500; margin-bottom: 4px; }
@@ -481,7 +528,7 @@
       </div>
     </div>
 
-    <div class="transport-panel">
+    <div class="transport-panel" id="transportPanel">
       <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="视频时间轴">
         <canvas class="waveform-canvas" id="waveformCanvas"></canvas>
         <div class="track-bg">
@@ -490,6 +537,14 @@
         </div>
         <div class="pins-layer" id="pinsLayer"></div>
         <div class="playhead" id="playhead"></div>
+      </div>
+
+      <div class="zoombar" id="zoombar" role="slider" tabindex="0" aria-label="时间轴缩放与视野导航条">
+        <canvas class="zoombar-marks" id="zoombarMarks"></canvas>
+        <div class="zoombar-thumb" id="zoombarThumb">
+          <span class="zb-handle l"></span>
+          <span class="zb-handle r"></span>
+        </div>
       </div>
 
       <div class="transport-row">
@@ -520,7 +575,9 @@
   </section>
 
   <aside class="rail">
+    <div class="ffmpeg-banner" id="ffmpegBanner"></div>
     <div class="corrupt-banner" id="corruptBanner"></div>
+    <div class="parent-review-banner" id="parentReviewBanner"></div>
 
     <div class="composer">
       <div class="composer-top">
@@ -559,6 +616,7 @@
       <div class="filter-tabs" id="filterTabs">
         <button data-filter="all" class="active">全部</button>
         <button data-filter="open">待改</button>
+        <button data-filter="needs_review">待验收</button>
         <button data-filter="resolved">已改</button>
       </div>
     </div>
@@ -611,7 +669,7 @@ const I18N = {
     nextFrameTitle: '下一帧 (→ / .)',
     timeJumpTitle: '点击输入时间码跳转（如 1:23.5 或 75）',
     frameJumpTitle: '点击输入帧号跳转',
-    zoomTitle: '时间轴缩放（滚轮缩放，点击切换/复位）',
+    zoomTitle: '时间轴缩放（滚轮/捏合平滑缩放，拖细条两端伸缩，点击切换 1×/4×）',
     speedTitle: '点击切换播放倍速 (L 键连按加速)',
     frameLabel: (f) => `帧 ${f}`,
     frameShort: (f) => `帧${f}`,
@@ -637,7 +695,24 @@ const I18N = {
     annotationsTitle: '批注',
     filterAll: '全部',
     filterOpen: '待改',
-    filterResolved: '已改',
+    filterReview: '待验收',
+    filterResolved: '已通过',
+    badgeReview: '待验收',
+    approve: '✓ 通过',
+    reject: '↩ 打回',
+    carryToNew: '↩ 打回到新版',
+    ffmpegAutoInstalling: '正在自动下载并配置内置 FFmpeg 组件（支持 Windows / macOS / Linux），无需手动安装…',
+    ffmpegAutoReady: 'FFmpeg 组件已自动配置就绪',
+    ffmpegOfflineHint: (cmd) => `网络受限未能自动下载 FFmpeg，可点右侧重试或手动执行：${cmd}`,
+    copyCmd: '复制命令',
+    copiedCmd: '已复制安装命令',
+    retry: '重试',
+    parentBannerText: (name, n) => `🔀 基于 ${name} 修改（${n} 条待验收）`,
+    parentReviewBtn: '对比验收',
+    parentSectionTitle: (name) => `来自旧版 ${name} 的待验收项`,
+    parentAllApproved: '旧版批注已全部验收通过！',
+    carriedToast: '已将该批注带入当前新版继续修改',
+    aiReviewToast: (n) => `AI 已改好 ${n} 条批注，请逐条验收`,
     corruptPrefix: (msg) => `批注 JSON 文件损坏（已锁定写入保护原文件）：${msg}`,
     emptyNoAnnHtml: '<strong>暂停在任意一帧开始批注</strong>拖时间轴或按 <span class="kbd">←</span> <span class="kbd">→</span> 逐帧微调，画框或箭头后点「发送给 AI」。',
     emptyFiltered: '当前筛选下没有批注',
@@ -673,7 +748,7 @@ const I18N = {
     escCancelDrag: '已取消当前选区 (Esc)',
     escClearSel: '已清除当前选区 (Esc)',
     speedToast: (r) => `倍速 ${r}×`,
-    zoomToast: (z) => z > 1 ? `时间轴缩放 ${z}×` : '时间轴已复位 1×',
+    zoomToast: (z) => z > 1.02 ? `时间轴缩放 ${formatZoomLabel(z)}` : '时间轴已复位 1×',
     inPoint: (tc) => `入点 In: ${tc}`,
     outPoint: (tc) => `出点 Out: ${tc}`,
     spanCleared: '已清除时间段 (X)',
@@ -695,7 +770,8 @@ const I18N = {
       ['[ / ]', '上一条 / 下一条批注'],
       ['C', '打开或闪切 A/B 分屏对比'],
       ['⌘/Ctrl + Z / ⇧Z', '撤销 / 重做画布与批注操作'],
-      ['滚轮（时间轴上）', '缩放时间轴 (1×→32×)，Shift+滚轮平移'],
+      ['滚轮 / 捏合 / 缩放细条', '平滑缩放时间轴，拖细条两端伸缩、中间平移'],
+      ['= / - / \\', '放大 / 缩小时间轴 / 回到全长 (1×)'],
       ['Esc', '取消选区 / 关弹窗 / 退对比'],
       ['⌘/Ctrl + ↵', '提交当前批注'],
       ['Shift + R / ?', '刷新恢复工作台 / 快捷键面板'],
@@ -741,7 +817,7 @@ const I18N = {
     nextFrameTitle: 'Next frame (→ / .)',
     timeJumpTitle: 'Click to jump to timecode (e.g. 1:23.5 or 75)',
     frameJumpTitle: 'Click to jump to frame number',
-    zoomTitle: 'Timeline zoom (scroll to zoom, click to cycle/reset)',
+    zoomTitle: 'Timeline zoom (scroll/pinch to zoom, drag bar handles to resize, click for 1×/4×)',
     speedTitle: 'Cycle playback speed (press L repeatedly to ramp)',
     frameLabel: (f) => `F ${f}`,
     frameShort: (f) => `F${f}`,
@@ -767,7 +843,24 @@ const I18N = {
     annotationsTitle: 'Notes',
     filterAll: 'All',
     filterOpen: 'Open',
+    filterReview: 'Review',
     filterResolved: 'Done',
+    badgeReview: 'Review',
+    approve: '✓ Approve',
+    reject: '↩ Reject',
+    carryToNew: '↩ Carry to v2',
+    ffmpegAutoInstalling: 'Auto-installing portable FFmpeg (Windows / macOS / Linux) — no manual setup needed…',
+    ffmpegAutoReady: 'FFmpeg auto-installed and ready',
+    ffmpegOfflineHint: (cmd) => `Offline — click Retry or install manually: ${cmd}`,
+    copyCmd: 'Copy',
+    copiedCmd: 'Copied install command',
+    retry: 'Retry',
+    parentBannerText: (name, n) => `🔀 Revised from ${name} (${n} to verify)`,
+    parentReviewBtn: 'Review A/B',
+    parentSectionTitle: (name) => `Pending Verification from ${name}`,
+    parentAllApproved: 'All parent revisions verified & approved!',
+    carriedToast: 'Carried annotation onto new version for follow-up',
+    aiReviewToast: (n) => `AI fixed ${n} item(s) — ready for your verification`,
     corruptPrefix: (msg) => `Corrupt annotations JSON (writes locked to protect file): ${msg}`,
     emptyNoAnnHtml: '<strong>Pause on any frame to annotate</strong>Scrub or press <span class="kbd">←</span> <span class="kbd">→</span>, draw a box/arrow, then click "Send to AI".',
     emptyFiltered: 'No annotations match this filter',
@@ -803,7 +896,7 @@ const I18N = {
     escCancelDrag: 'Selection cancelled (Esc)',
     escClearSel: 'Selection cleared (Esc)',
     speedToast: (r) => `Speed ${r}×`,
-    zoomToast: (z) => z > 1 ? `Timeline zoom ${z}×` : 'Timeline reset 1×',
+    zoomToast: (z) => z > 1.02 ? `Timeline zoom ${formatZoomLabel(z)}` : 'Timeline reset 1×',
     inPoint: (tc) => `In: ${tc}`,
     outPoint: (tc) => `Out: ${tc}`,
     spanCleared: 'Span cleared (X)',
@@ -825,7 +918,8 @@ const I18N = {
       ['[ / ]', 'Previous / Next annotation'],
       ['C', 'Open or peek A/B split compare'],
       ['⌘/Ctrl + Z / ⇧Z', 'Undo / Redo canvas & notes'],
-      ['Wheel (on timeline)', 'Zoom timeline (1×→32×), Shift+wheel pan'],
+      ['Wheel / Pinch / Zoombar', 'Smooth zoom, drag handles to resize or middle to pan'],
+      ['= / - / \\', 'Zoom in / Zoom out / Fit full timeline (1×)'],
       ['Esc', 'Clear selection / Close dialog / Exit compare'],
       ['⌘/Ctrl + ↵', 'Submit annotation'],
       ['Shift + R / ?', 'Refresh workbench / Shortcuts'],
@@ -861,7 +955,12 @@ const overlay = document.getElementById('overlay');
 const ctx = overlay.getContext('2d');
 const waveformCanvas = document.getElementById('waveformCanvas');
 const wfCtx = waveformCanvas.getContext('2d');
+const transportPanel = document.getElementById('transportPanel');
 const timeline = document.getElementById('timeline');
+const zoombar = document.getElementById('zoombar');
+const zoombarMarks = document.getElementById('zoombarMarks');
+const zbCtx = zoombarMarks.getContext('2d');
+const zoombarThumb = document.getElementById('zoombarThumb');
 const trackFill = document.getElementById('trackFill');
 const trackRange = document.getElementById('trackRange');
 const pinsLayer = document.getElementById('pinsLayer');
@@ -891,7 +990,9 @@ const btnToggleLang = document.getElementById('btnToggleLang');
 const btnToggleSingleKeys = document.getElementById('btnToggleSingleKeys');
 const btnSendToAI = document.getElementById('btnSendToAI');
 const sendAILabel = document.getElementById('sendAILabel');
+const ffmpegBanner = document.getElementById('ffmpegBanner');
 const corruptBanner = document.getElementById('corruptBanner');
+const parentReviewBanner = document.getElementById('parentReviewBanner');
 const composerTc = document.getElementById('composerTc');
 const btnToolBox = document.getElementById('btnToolBox');
 const btnToolArrow = document.getElementById('btnToolArrow');
@@ -932,10 +1033,16 @@ let meta = { name: '', fps: 30, duration: 0, width: 1920, height: 1080, size_byt
 let annotations = [];
 let lastKnownRev = '';
 let sidecarCorruptMsg = '';
+let parentReview = null;
+let activeParentAnnId = null;
+let lastFfmpegStatus = null;
+let ffmpegInstallRunning = false;
+const transcodeSessions = new Set();
 
-const ZOOM_LEVELS = [1, 2, 4, 8, 16, 32];
 let timelineZoom = 1;
 let timelineViewStart = 0;
+let userViewLock = false;
+let lastPlayheadSec = 0;
 
 const MAX_UNDO = 30;
 let undoStack = [];
@@ -982,7 +1089,7 @@ let lastDpr = window.devicePixelRatio || 1;
 let toastTimer = null;
 let lastCompareSeekAt = 0;
 // Layout sizes cached by ResizeObserver so the rAF path never forces a synchronous reflow.
-const layoutCache = { wfW: 0, wfH: 0, tlW: 1 };
+const layoutCache = { wfW: 0, wfH: 0, tlW: 1, zbW: 0, zbH: 0 };
 
 let singleKeyShortcutsEnabled = (() => {
   try { return localStorage.getItem('va_single_keys') !== '0'; } catch { return true; }
@@ -993,19 +1100,9 @@ function getSidecarToken() {
   return new URLSearchParams(window.location.search).get('token') || '';
 }
 
-function withSidecarToken(rawUrl) {
-  const tok = getSidecarToken();
-  if (!tok) return rawUrl;
-  return `${rawUrl}${rawUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(tok)}`;
-}
-
-function buildVideoStreamUrl(sid, vKey, slot = 'main') {
-  return withSidecarToken(
-    `/api/session/${encodeURIComponent(sid)}/video?slot=${encodeURIComponent(slot)}&v=${encodeURIComponent(vKey)}`
-  );
-}
-
-const BLOB_VIDEO_MAX_BYTES = 96 * 1024 * 1024; // <=96 MiB loads via 2 MiB chunks into RAM Blob (0 sockets!)
+const BLOB_VIDEO_MAX_BYTES = 96 * 1024 * 1024; // <=96 MiB browser-native loads via 2 MiB chunks into RAM Blob (0 sockets!)
+const TRANSCODE_AV_MIME = 'video/mp4; codecs="avc1.42E01F, mp4a.40.2"';
+const TRANSCODE_VO_MIME = 'video/mp4; codecs="avc1.42E01F"';
 const videoControllers = new WeakMap();
 
 function disposeVideoController(el) {
@@ -1029,8 +1126,13 @@ function disposeVideoController(el) {
   }
 }
 
-function resolveMseMime(vMeta) {
+function resolveMseMime(vMeta, forceTranscode = false) {
   if (!window.MediaSource || typeof MediaSource.isTypeSupported !== 'function') return '';
+  if (forceTranscode) {
+    const txMime = vMeta?.has_audio === false ? TRANSCODE_VO_MIME : TRANSCODE_AV_MIME;
+    try { if (MediaSource.isTypeSupported(txMime)) return txMime; } catch {}
+    return TRANSCODE_VO_MIME;
+  }
   const candidates = [];
   if (vMeta?.mse_mime) candidates.push(vMeta.mse_mime);
   if (vMeta?.codec === 'h264') {
@@ -1041,10 +1143,6 @@ function resolveMseMime(vMeta) {
     try { if (MediaSource.isTypeSupported(m)) return m; } catch {}
   }
   return '';
-}
-
-function videoKey(vMeta, forceBust) {
-  return `${Number(vMeta?.size_bytes) || 0}-${Math.trunc(vMeta?.mtime_ms || 0)}${forceBust ? `-${forceBust}` : ''}`;
 }
 
 function seekOnMetadata(el, state, restoreTime) {
@@ -1058,18 +1156,33 @@ function seekOnMetadata(el, state, restoreTime) {
 }
 
 /**
- * Zero-long-socket media loader:
- * - <= 96 MiB: sequential 2 MiB /api/video-chunk -> RAM Blob URL (0 sockets during playback!).
- * - > 96 MiB: MediaSource (MSE) rolling buffer fed by ~50ms /api/video-segment fMP4 fetches (0 persistent sockets!).
+ * Universal zero-long-socket media loader:
+ * - Browser-native <= 96 MiB: sequential 2 MiB /api/video-chunk -> RAM Blob URL (0 sockets!).
+ * - Browser-native > 96 MiB: `-c copy` keyframe fMP4 segments via MediaSource (MSE).
+ * - Non-native codecs (HEVC/hev1, ProRes, 10-bit, MKV, AC3/DTS, odd-dim): automatic `transcode=1`
+ *   ultrafast H.264+AAC fMP4 segments via MediaSource (MSE) — 0 black screens, 0 persistent sockets!
  */
-async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = null, forceBust = 0 } = {}) {
+async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = null, forceTranscode = false } = {}) {
   resetPlayerStream(el);
 
   const totalBytes = Number(vMeta?.size_bytes) || 0;
   const dur = Number(vMeta?.duration) || 0;
+  const nativeMse = resolveMseMime(vMeta, false);
+  const useTranscode = Boolean(
+    forceTranscode ||
+    transcodeSessions.has(sid) ||
+    vMeta?.browser_native === false ||
+    !nativeMse
+  );
+  if (useTranscode) transcodeSessions.add(sid);
+
   const ctrl = new AbortController();
   const state = {
     disposed: false,
+    sid,
+    vMeta,
+    slot,
+    transcode: useTranscode,
     abortCtrl: ctrl,
     segAbort: null,
     blobUrl: '',
@@ -1081,8 +1194,8 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
   };
   videoControllers.set(el, state);
 
-  // Path A: <= 96 MiB -> fast sequential 2 MiB chunk fetch into RAM Blob URL
-  if (totalBytes > 0 && totalBytes <= BLOB_VIDEO_MAX_BYTES) {
+  // Path A: Browser-native <= 96 MiB -> fast sequential 2 MiB chunk fetch into RAM Blob URL
+  if (!useTranscode && totalBytes > 0 && totalBytes <= BLOB_VIDEO_MAX_BYTES) {
     try {
       const chunks = [];
       const chunkStep = 2 * 1024 * 1024;
@@ -1108,12 +1221,11 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
       return;
     } catch (err) {
       if (state.disposed || err?.name === 'AbortError') return;
-      // Fall through to MSE / fallback stream if chunk read fails
     }
   }
 
-  // Path B: > 96 MiB -> MediaSource Extensions (MSE) fed by stateless 6s keyframe fMP4 segments
-  const mseMime = resolveMseMime(vMeta);
+  // Path B: MediaSource Extensions (MSE) fed by stateless fMP4 segments (-c copy or ultrafast transcode=1)
+  const mseMime = useTranscode ? resolveMseMime(vMeta, true) : nativeMse;
   if (mseMime && dur > 0) {
     const ms = new MediaSource();
     const blobUrl = URL.createObjectURL(ms);
@@ -1199,11 +1311,13 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
           let appended = false;
           try {
             const fetchT = !isSeek && curEnd >= 0 ? Math.min(dur - 0.1, curEnd + 0.02) : safeT;
+            const segDur = state.transcode ? 5 : 6;
+            const txFlag = state.transcode ? '&transcode=1' : '';
             const segCtrl = new AbortController();
             state.segAbort = segCtrl;
             const { res, ab } = await apiFetchBuffer(
-              `/api/video-segment?sid=${encodeURIComponent(sid)}&slot=${encodeURIComponent(slot)}&t=${fetchT.toFixed(3)}&dur=6`,
-              { signal: segCtrl.signal, timeoutMs: 25000 }
+              `/api/video-segment?sid=${encodeURIComponent(sid)}&slot=${encodeURIComponent(slot)}&t=${fetchT.toFixed(3)}&dur=${segDur}${txFlag}`,
+              { signal: segCtrl.signal, timeoutMs: 30000 }
             );
             if (state.disposed || ms.readyState === 'closed') return;
             if (!res.ok) return;
@@ -1234,12 +1348,11 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
               pendingSeek = null;
               fetchAndAppend(nextSeek, true);
             } else if (appended && !eofCalled) {
-              pump(); // chain the next segment right away; failures retry via the 450ms interval
+              pump();
             }
           }
         };
 
-        // Keep ~12s buffered ahead of the playhead (seek-fetch if the playhead is outside any buffered range).
         const pump = () => {
           if (state.disposed) return;
           const ct = el.currentTime || 0;
@@ -1275,20 +1388,14 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
           if (el === player) updateTimelineVisual();
         });
       } catch {
-        // Fallback if MediaSource setup fails
-        if (!state.disposed) {
-          el.src = buildVideoStreamUrl(sid, videoKey(vMeta, forceBust), slot);
+        if (!state.disposed && !state.transcode) {
+          attachVideoMedia(el, sid, vMeta, { slot, restoreTime, forceTranscode: true });
         }
       }
     }, { once: true });
 
     el.src = blobUrl;
-    return;
   }
-
-  // Path C: Fallback Range URL for rare non-MSE huge files
-  seekOnMetadata(el, state, restoreTime);
-  el.src = buildVideoStreamUrl(sid, videoKey(vMeta, forceBust), slot);
 }
 
 function createRequestSignal(callerSignal, timeoutMs) {
@@ -1417,9 +1524,14 @@ function setPlaybackSpeed(rate, updateBase = true) {
   btnSpeedCycle.textContent = `${rate}×`;
 }
 
-function seekToTime(sec) {
+function seekToTime(sec, { ensureVisible = false, centerView = false } = {}) {
   const dur = player.duration || meta.duration || 0;
   const clamped = dur > 0 ? Math.min(dur, Math.max(0, sec)) : Math.max(0, sec);
+  if (ensureVisible) {
+    userViewLock = false;
+    ensureTimeInView(clamped, dur, centerView);
+  }
+  lastPlayheadSec = clamped;
   try { player.currentTime = clamped; } catch {}
   syncCompareTime(true);
   updateTimelineVisual();
@@ -1428,7 +1540,7 @@ function seekToTime(sec) {
 function seekToFrame(frameIdx) {
   player.pause();
   const fps = meta.fps || 30;
-  seekToTime((Math.max(0, frameIdx) + 0.05) / fps);
+  seekToTime((Math.max(0, frameIdx) + 0.05) / fps, { ensureVisible: true });
 }
 
 function stepFrame(delta) {
@@ -1437,7 +1549,7 @@ function stepFrame(delta) {
 
 function stepSeconds(deltaSec) {
   player.pause();
-  seekToTime((player.currentTime || 0) + deltaSec);
+  seekToTime((player.currentTime || 0) + deltaSec, { ensureVisible: true });
 }
 
 function startRafLoop() {
@@ -1454,18 +1566,28 @@ function startRafLoop() {
   rafId = requestAnimationFrame(tick);
 }
 
-// Self-healing media error recovery: reconnect via zero-socket loader at exact timestamp if error occurs
-player.addEventListener('error', () => {
-  syncTransportUI();
-  if (!sessionId || !player.src) return;
-  const tNow = Number(player.currentTime || 0);
-  const dur = Number(player.duration || meta.duration || 0);
-  const retryKey = `${sessionId}:${Math.floor(tNow)}`;
-  if (dur > 0 && tNow > 0 && tNow < dur - 0.5 && mediaAutoRetryKey !== retryKey) {
-    mediaAutoRetryKey = retryKey;
-    attachVideoMedia(player, sessionId, meta, { slot: 'main', restoreTime: tNow, forceBust: Date.now() });
-  }
-});
+// Self-healing media error recovery: auto-promote unsupported codecs to ultrafast H.264 MSE transcode
+function attachMediaErrorHandler(el, slot) {
+  el.addEventListener('error', () => {
+    if (el === player) syncTransportUI();
+    const st = videoControllers.get(el);
+    if (!st || st.disposed || !st.sid) return;
+    const tNow = Number(el.currentTime || 0);
+    if (!st.transcode) {
+      transcodeSessions.add(st.sid);
+      attachVideoMedia(el, st.sid, st.vMeta, { slot, restoreTime: tNow, forceTranscode: true });
+      return;
+    }
+    const dur = Number(el.duration || st.vMeta?.duration || 0);
+    const retryKey = `${st.sid}:${slot}:${Math.floor(tNow)}`;
+    if (dur > 0 && tNow > 0 && tNow < dur - 0.5 && mediaAutoRetryKey !== retryKey) {
+      mediaAutoRetryKey = retryKey;
+      attachVideoMedia(el, st.sid, st.vMeta, { slot, restoreTime: tNow, forceTranscode: st.transcode });
+    }
+  });
+}
+attachMediaErrorHandler(player, 'main');
+attachMediaErrorHandler(comparePlayer, 'compare');
 
 player.addEventListener('loadedmetadata', () => {
   syncTransportUI();
@@ -1642,6 +1764,8 @@ const wfPlayedCanvas = document.createElement('canvas');
 let wfCacheKey = '';
 let lastWfSplitPx = -1;
 let lastOverlayKey = '';
+let zbThumbKey = '';
+let zbMarksKey = '';
 const lastText = { now: '', total: '', frame: '', composer: '' };
 
 function refreshLayoutCache() {
@@ -1649,11 +1773,15 @@ function refreshLayoutCache() {
   layoutCache.wfW = wfRect.width;
   layoutCache.wfH = wfRect.height;
   layoutCache.tlW = timeline.clientWidth || 1;
+  layoutCache.zbW = zoombar.clientWidth || layoutCache.tlW;
+  layoutCache.zbH = 12;
 }
 
 function resizeCanvas() {
   fitVideoFrame();
   refreshLayoutCache();
+  zbThumbKey = '';
+  zbMarksKey = '';
   const rect = overlay.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
   const dpr = window.devicePixelRatio || 1;
@@ -1691,44 +1819,136 @@ function rebuildWaveformBitmaps(cw, ch, dpr) {
   }
 }
 
+// @va-zoom-math-start
+function computeMinZoomSpan(dur, fps = 30) {
+  const safeDur = dur > 0 ? dur : 1;
+  const safeFps = fps > 0 ? fps : 30;
+  return Math.min(safeDur, Math.max(0.5, 30 / safeFps));
+}
+
+function computeMaxZoom(dur, fps = 30) {
+  const safeDur = dur > 0 ? dur : 1;
+  return Math.max(1, safeDur / computeMinZoomSpan(safeDur, fps));
+}
+
+function formatZoomLabel(zoom) {
+  const z = Number.isFinite(zoom) && zoom > 1.02 ? zoom : 1;
+  if (z === 1) return '1×';
+  return z < 10 ? `${z.toFixed(1).replace(/\.0$/, '')}×` : `${Math.round(z)}×`;
+}
+
+function clampZoomWindow(start, end, dur, fps = 30, fixedEdge = null) {
+  const safeDur = dur > 0 ? dur : 1;
+  const minSpan = computeMinZoomSpan(safeDur, fps);
+  let s = Number.isFinite(start) ? start : 0;
+  let e = Number.isFinite(end) ? end : safeDur;
+  if (fixedEdge === 'right') {
+    e = Math.max(minSpan, Math.min(safeDur, e));
+    s = Math.max(0, Math.min(e - minSpan, s));
+  } else if (fixedEdge === 'left') {
+    s = Math.max(0, Math.min(safeDur - minSpan, s));
+    e = Math.min(safeDur, Math.max(s + minSpan, e));
+  } else {
+    const spanReq = Math.min(safeDur, Math.max(minSpan, e - s));
+    s = Math.max(0, Math.min(safeDur - spanReq, s));
+    e = s + spanReq;
+  }
+  const span = Math.max(1e-6, e - s);
+  if (span >= safeDur - 1e-5) {
+    return { start: 0, end: safeDur, span: safeDur, zoom: 1 };
+  }
+  return { start: s, end: e, span, zoom: Math.max(1, safeDur / span) };
+}
+
+function windowFromZoomAnchor(nextZoom, anchorTime, anchorRatio, dur, fps = 30) {
+  const safeDur = dur > 0 ? dur : 1;
+  const maxZ = computeMaxZoom(safeDur, fps);
+  const z = Math.max(1, Math.min(maxZ, Number(nextZoom) || 1));
+  if (z <= 1.005) return { start: 0, end: safeDur, span: safeDur, zoom: 1 };
+  const span = safeDur / z;
+  const r = Math.max(0, Math.min(1, Number.isFinite(anchorRatio) ? anchorRatio : 0.5));
+  const a = Math.max(0, Math.min(safeDur, Number.isFinite(anchorTime) ? anchorTime : 0));
+  const start = Math.max(0, Math.min(safeDur - span, a - r * span));
+  return { start, end: start + span, span, zoom: z };
+}
+
+function normalizeWheelPixels(delta, deltaMode = 0) {
+  const d = Number(delta) || 0;
+  if (deltaMode === 1) return d * 20;
+  if (deltaMode === 2) return d * 240;
+  return d;
+}
+// @va-zoom-math-end
+
 function getTimelineWindow(dur) {
   const safeDur = dur > 0 ? dur : 1;
-  const span = safeDur / timelineZoom;
+  const maxZ = computeMaxZoom(safeDur, meta.fps || 30);
+  timelineZoom = Math.max(1, Math.min(maxZ, timelineZoom || 1));
+  const span = timelineZoom <= 1.005 ? safeDur : safeDur / timelineZoom;
   const maxStart = Math.max(0, safeDur - span);
-  timelineViewStart = Math.max(0, Math.min(maxStart, timelineViewStart));
+  timelineViewStart = timelineZoom <= 1.005 ? 0 : Math.max(0, Math.min(maxStart, timelineViewStart));
   return { start: timelineViewStart, end: timelineViewStart + span, span };
 }
 
 function syncZoomUI() {
-  btnZoomCycle.textContent = `${timelineZoom}×`;
-  btnZoomCycle.classList.toggle('active', timelineZoom > 1);
+  btnZoomCycle.textContent = formatZoomLabel(timelineZoom);
+  btnZoomCycle.classList.toggle('active', timelineZoom > 1.02);
 }
 
-function setTimelineZoom(nextZoom, anchorTime = null, anchorRatio = 0.5, announce = false) {
-  const clamped = ZOOM_LEVELS.includes(nextZoom) ? nextZoom : 1;
-  const dur = player.duration || meta.duration || 1;
-  const anchor = anchorTime !== null ? anchorTime : (player.currentTime || 0);
-  timelineZoom = clamped;
-  if (timelineZoom <= 1) {
-    timelineViewStart = 0;
-  } else {
-    const newSpan = dur / timelineZoom;
-    timelineViewStart = Math.max(0, Math.min(dur - newSpan, anchor - anchorRatio * newSpan));
-  }
+function commitTimelineView({ lockUser = false, announce = false } = {}) {
+  userViewLock = timelineZoom > 1.005 ? Boolean(lockUser) : false;
   syncZoomUI();
   renderPins();
   updateComposerControls();
   lastWfSplitPx = -1;
+  zbThumbKey = '';
   updateTimelineVisual();
   if (announce) showToast(t('zoomToast', timelineZoom));
 }
 
+function setTimelineZoom(nextZoom, anchorTime = null, anchorRatio = 0.5, announce = false, lockUser = false) {
+  const dur = player.duration || meta.duration || 1;
+  const anchor = anchorTime !== null ? anchorTime : (player.currentTime || 0);
+  const w = windowFromZoomAnchor(nextZoom, anchor, anchorRatio, dur, meta.fps || 30);
+  timelineZoom = w.zoom;
+  timelineViewStart = w.start;
+  commitTimelineView({ lockUser, announce });
+}
+
+function setTimelineWindow(start, end, fixedEdge = null, lockUser = true) {
+  const dur = player.duration || meta.duration || 1;
+  const w = clampZoomWindow(start, end, dur, meta.fps || 30, fixedEdge);
+  timelineZoom = w.zoom;
+  timelineViewStart = w.start;
+  commitTimelineView({ lockUser, announce: false });
+}
+
+function resetTimelineView() {
+  timelineZoom = 1;
+  timelineViewStart = 0;
+  userViewLock = false;
+  lastPlayheadSec = 0;
+  zbThumbKey = '';
+  zbMarksKey = '';
+  syncZoomUI();
+}
+
+function zoomByFactorAroundPlayhead(factor) {
+  const dur = player.duration || meta.duration || 1;
+  const tNow = Math.min(dur, Math.max(0, player.currentTime || 0));
+  const win = getTimelineWindow(dur);
+  const inView = tNow >= win.start && tNow <= win.end && win.span > 0;
+  const ratio = inView ? (tNow - win.start) / win.span : 0.5;
+  setTimelineZoom(timelineZoom * factor, tNow, ratio, true, true);
+}
+
 function ensureTimeInView(tSec, dur, center = false) {
-  if (timelineZoom <= 1 || !(dur > 0)) return false;
+  if (timelineZoom <= 1.005 || !(dur > 0)) return false;
   const win = getTimelineWindow(dur);
   if (tSec >= win.start && tSec <= win.end) return false;
   const margin = center ? 0.5 : 0.15;
   timelineViewStart = Math.max(0, Math.min(dur - win.span, tSec - win.span * margin));
+  zbThumbKey = '';
   renderPins();
   updateComposerControls();
   lastWfSplitPx = -1;
@@ -1858,14 +2078,13 @@ jumpInput.addEventListener('keydown', (e) => {
     }
     closeJumpInput();
     player.pause();
-    ensureTimeInView(target, dur, true);
-    seekToTime(target);
+    seekToTime(target, { ensureVisible: true, centerView: true });
   }
 });
 
 btnZoomCycle.onclick = () => {
-  if (timelineZoom > 1) setTimelineZoom(1, null, 0.5, true);
-  else setTimelineZoom(4, player.currentTime || 0, 0.5, true);
+  if (timelineZoom > 1.02) setTimelineZoom(1, null, 0.5, true, false);
+  else setTimelineZoom(4, player.currentTime || 0, 0.5, true, true);
 };
 
 function drawWaveform(force = false) {
@@ -1894,7 +2113,7 @@ function drawWaveform(force = false) {
   const tNow = Math.min(dur, Math.max(0, player.currentTime || 0));
   const visRatio = win.span > 0 ? Math.min(1, Math.max(0, (tNow - win.start) / win.span)) : 0;
   const splitPx = Math.round(visRatio * cw);
-  const splitKey = `${splitPx}@${timelineZoom}:${Math.round(win.start * 100)}`;
+  const splitKey = `${splitPx}@${timelineZoom.toFixed(3)}:${Math.round(win.start * 1000)}`;
   if (!rebuilt && splitKey === lastWfSplitPx) return;
   lastWfSplitPx = splitKey;
   wfCtx.clearRect(0, 0, cw, ch);
@@ -1987,17 +2206,29 @@ function isFrameInAnn(a, frameIdx) {
 function drawOverlay(force = false) {
   if ((window.devicePixelRatio || 1) !== lastDpr) { resizeCanvas(); return; }
   const fIdx = currentFrameIndex();
-  const key = `${fIdx}|${overlay.width}x${overlay.height}|${activeId || ''}|${editingId || ''}|${spanStart ?? ''}|${draftBox ? 1 : 0}|${draftArrow ? 1 : 0}|${annotations.length}`;
+  const pLen = parentReview?.items?.length || 0;
+  const key = `${fIdx}|${overlay.width}x${overlay.height}|${activeId || ''}|${activeParentAnnId || ''}:${pLen}|${editingId || ''}|${spanStart ?? ''}|${draftBox ? 1 : 0}|${draftArrow ? 1 : 0}|${annotations.length}`;
   if (!force && !boxDragging && key === lastOverlayKey) return;
   lastOverlayKey = key;
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   for (const a of annotations) {
     if (a.id === editingId || (!a.box && !a.arrow) || !isFrameInAnn(a, fIdx)) continue;
     const sel = a.id === activeId;
-    const stroke = sel ? '#f43f5e' : a.status === 'resolved' ? '#22c55e' : '#f59e0b';
-    const fill = sel ? 'rgba(244,63,94,0.14)' : a.status === 'resolved' ? 'rgba(34,197,94,0.10)' : 'rgba(245,158,11,0.12)';
+    const stroke = sel ? '#f43f5e' : a.status === 'resolved' ? '#22c55e' : a.status === 'needs_review' ? '#38bdf8' : '#f59e0b';
+    const fill = sel ? 'rgba(244,63,94,0.14)' : a.status === 'resolved' ? 'rgba(34,197,94,0.10)' : a.status === 'needs_review' ? 'rgba(56,189,248,0.12)' : 'rgba(245,158,11,0.12)';
     if (a.box) drawBox(a.box, stroke, fill, fmtTime(a.time));
     if (a.arrow) drawArrow(a.arrow, stroke, a.box ? '' : fmtTime(a.time));
+  }
+  if (activeParentAnnId && parentReview?.items) {
+    const pa = parentReview.items.find((x) => x.id === activeParentAnnId);
+    if (pa && (pa.box || pa.arrow) && isFrameInAnn(pa, fIdx)) {
+      const dpr = window.devicePixelRatio || 1;
+      ctx.save();
+      ctx.setLineDash([6 * dpr, 4 * dpr]);
+      if (pa.box) drawBox(pa.box, '#38bdf8', 'rgba(56,189,248,0.10)', fmtTime(pa.time));
+      if (pa.arrow) drawArrow(pa.arrow, '#38bdf8', pa.box ? '' : fmtTime(pa.time));
+      ctx.restore();
+    }
   }
   if (draftBox && (editingId !== null || draftBoxFrame === null || fIdx === draftBoxFrame || spanStart !== null)) {
     drawBox(draftBox, '#3b82f6', 'rgba(59,130,246,0.14)', t('draftTag'));
@@ -2007,10 +2238,68 @@ function drawOverlay(force = false) {
   }
 }
 
+function updateZoombar(tNow, dur) {
+  const safeDur = dur > 0 ? dur : 1;
+  const win = getTimelineWindow(safeDur);
+  const wCss = Math.max(40, layoutCache.zbW || layoutCache.tlW || 400);
+  const minThumbPct = Math.min(100, (18 / wCss) * 100);
+  const widthPct = Math.min(100, Math.max(minThumbPct, (win.span / safeDur) * 100));
+  const maxStart = Math.max(0, safeDur - win.span);
+  const leftPct = maxStart > 1e-6 ? (win.start / maxStart) * (100 - widthPct) : 0;
+  const nextThumbKey = `${leftPct.toFixed(3)}:${widthPct.toFixed(3)}`;
+  if (nextThumbKey !== zbThumbKey) {
+    zbThumbKey = nextThumbKey;
+    zoombarThumb.style.left = `${leftPct.toFixed(3)}%`;
+    zoombarThumb.style.width = `${widthPct.toFixed(3)}%`;
+  }
+
+  const dpr = lastDpr || window.devicePixelRatio || 1;
+  const cw = Math.max(1, Math.round(wCss * dpr));
+  const ch = Math.max(1, Math.round(12 * dpr));
+  const phPx = Math.round(Math.min(1, Math.max(0, tNow / safeDur)) * cw);
+  const annSig = `${annotations.length}:${activeId || ''}:${annotations[0]?.status || ''}:${annotations[annotations.length - 1]?.status || ''}`;
+  const nextMarksKey = `${cw}x${ch}|${phPx}|${annSig}`;
+  if (nextMarksKey === zbMarksKey) return;
+  zbMarksKey = nextMarksKey;
+
+  if (zoombarMarks.width !== cw || zoombarMarks.height !== ch) {
+    zoombarMarks.width = cw;
+    zoombarMarks.height = ch;
+  }
+  zbCtx.clearRect(0, 0, cw, ch);
+  const dotR = Math.max(1.6 * dpr, 2.2 * dpr);
+  const midY = ch / 2;
+  for (const a of annotations) {
+    const ax = Math.min(cw - dotR, Math.max(dotR, ((a.time || 0) / safeDur) * cw));
+    zbCtx.fillStyle =
+      a.id === activeId ? '#f43f5e'
+      : a.status === 'resolved' ? 'rgba(34,197,94,0.85)'
+      : a.status === 'needs_review' ? '#38bdf8' : '#f59e0b';
+    zbCtx.beginPath();
+    zbCtx.arc(ax, midY, a.id === activeId ? dotR * 1.2 : dotR, 0, Math.PI * 2);
+    zbCtx.fill();
+  }
+  zbCtx.fillStyle = '#ffffff';
+  zbCtx.fillRect(Math.min(cw - Math.ceil(1.5 * dpr), Math.max(0, phPx)), 1, Math.max(1.5 * dpr, 1.5), ch - 2);
+}
+
 function updateTimelineVisual() {
   const dur = player.duration || meta.duration || 1;
   const tNow = Math.min(dur, Math.max(0, player.currentTime || 0));
-  if (timelineZoom > 1) ensureTimeInView(tNow, dur, false);
+  // Auto page-turn ONLY during active playback (never yank manual zoombar exploration while paused)
+  if (timelineZoom > 1.005 && !player.paused && !player.ended && dur > 0) {
+    const winBefore = getTimelineWindow(dur);
+    const crossedRight = lastPlayheadSec <= winBefore.end + 0.05 && tNow > winBefore.end;
+    if (crossedRight || (!userViewLock && (tNow < winBefore.start || tNow > winBefore.end))) {
+      userViewLock = false;
+      timelineViewStart = Math.max(0, Math.min(dur - winBefore.span, tNow));
+      zbThumbKey = '';
+      renderPins();
+      updateComposerControls();
+      lastWfSplitPx = -1;
+    }
+  }
+  lastPlayheadSec = tNow;
   const win = getTimelineWindow(dur);
   const ratio = win.span > 0 ? Math.min(1, Math.max(0, (tNow - win.start) / win.span)) : 0;
   trackFill.style.transform = `scaleX(${ratio})`;
@@ -2032,6 +2321,7 @@ function updateTimelineVisual() {
   }
   syncCompareTime(false);
   drawWaveform(false);
+  updateZoombar(tNow, dur);
   drawOverlay(false);
 }
 
@@ -2100,13 +2390,14 @@ overlay.addEventListener('pointerup', (e) => {
   drawOverlay(true);
 });
 
-// ── Timeline Scrubbing & Wheel Zoom/Pan ─────────────────────────────
+// ── Timeline Scrubbing, Premiere Zoombar & Smooth Wheel/Pinch Zoom ──
 let scrubbing = false;
 function scrubAt(e) {
   const r = timeline.getBoundingClientRect();
   const ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
   const dur = player.duration || meta.duration || 0;
   const win = getTimelineWindow(dur);
+  userViewLock = false;
   seekToTime(win.start + ratio * win.span);
 }
 timeline.addEventListener('pointerdown', (e) => {
@@ -2122,29 +2413,146 @@ timeline.addEventListener('pointerup', (e) => {
   scrubbing = false;
   try { timeline.releasePointerCapture(e.pointerId); } catch {}
 });
-timeline.addEventListener('wheel', (e) => {
+
+// Premiere-style Zoombar pointer interaction (drag handles to zoom, middle to pan, outside to jump, dblclick to 1x)
+let zbDrag = null;
+let zbMoveRaf = null;
+let zbLatestClientX = 0;
+
+function flushZoombarDrag() {
+  zbMoveRaf = null;
+  if (!zbDrag) return;
+  const dt = ((zbLatestClientX - zbDrag.startX) / (zbDrag.trackW || 1)) * zbDrag.dur;
+  if (zbDrag.mode === 'left') {
+    setTimelineWindow(zbDrag.initStart + dt, zbDrag.initEnd, 'right', true);
+  } else if (zbDrag.mode === 'right') {
+    setTimelineWindow(zbDrag.initStart, zbDrag.initEnd + dt, 'left', true);
+  } else {
+    setTimelineWindow(zbDrag.initStart + dt, zbDrag.initEnd + dt, null, true);
+  }
+}
+
+zoombar.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
   const dur = player.duration || meta.duration || 0;
   if (!(dur > 0)) return;
   e.preventDefault();
+  const barRect = zoombar.getBoundingClientRect();
+  const thumbRect = zoombarThumb.getBoundingClientRect();
+  const trackW = barRect.width || 1;
+  let win = getTimelineWindow(dur);
+  const edgePx = Math.min(9, Math.max(5, thumbRect.width * 0.25));
+  let mode = 'pan';
+
+  if (e.clientX >= thumbRect.left - 3 && e.clientX <= thumbRect.left + edgePx) {
+    mode = 'left';
+  } else if (e.clientX >= thumbRect.right - edgePx && e.clientX <= thumbRect.right + 3) {
+    mode = 'right';
+  } else if (e.clientX < thumbRect.left || e.clientX > thumbRect.right) {
+    // Clicked outside thumb -> center viewport on clicked time and continue dragging smoothly
+    const clickRatio = Math.min(1, Math.max(0, (e.clientX - barRect.left) / trackW));
+    const clickTime = clickRatio * dur;
+    setTimelineWindow(clickTime - win.span / 2, clickTime + win.span / 2, null, true);
+    win = getTimelineWindow(dur);
+    mode = 'pan';
+  }
+
+  zbDrag = {
+    pointerId: e.pointerId,
+    mode,
+    startX: e.clientX,
+    trackW,
+    dur,
+    initStart: win.start,
+    initEnd: win.end,
+  };
+  zbLatestClientX = e.clientX;
+  userViewLock = true;
+  zoombar.classList.add('dragging');
+  zoombar.setPointerCapture(e.pointerId);
+});
+
+zoombar.addEventListener('pointermove', (e) => {
+  if (!zbDrag) return;
+  zbLatestClientX = e.clientX;
+  if (zbMoveRaf === null) zbMoveRaf = requestAnimationFrame(flushZoombarDrag);
+});
+
+function endZoombarDrag(e) {
+  if (!zbDrag) return;
+  if (zbMoveRaf !== null) {
+    cancelAnimationFrame(zbMoveRaf);
+    zbMoveRaf = null;
+    flushZoombarDrag();
+  }
+  const pid = zbDrag.pointerId;
+  zbDrag = null;
+  zoombar.classList.remove('dragging');
+  try { zoombar.releasePointerCapture(e?.pointerId ?? pid); } catch {}
+}
+zoombar.addEventListener('pointerup', endZoombarDrag);
+zoombar.addEventListener('pointercancel', endZoombarDrag);
+zoombar.addEventListener('dblclick', (e) => {
+  e.preventDefault();
+  setTimelineZoom(1, null, 0.5, true, false);
+});
+
+// rAF-coalesced smooth wheel / trackpad / pinch zoom & pan across the entire transport panel
+let wheelAccumLogZ = 0;
+let wheelAccumPanPx = 0;
+let wheelClientX = 0;
+let wheelRafId = null;
+
+function flushTransportWheel() {
+  wheelRafId = null;
+  const dur = player.duration || meta.duration || 0;
+  const logZ = wheelAccumLogZ;
+  const panPx = wheelAccumPanPx;
+  wheelAccumLogZ = 0;
+  wheelAccumPanPx = 0;
+  if (!(dur > 0)) return;
+
   const r = timeline.getBoundingClientRect();
-  const ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
-  const win = getTimelineWindow(dur);
-  if (timelineZoom > 1 && (e.shiftKey || (Math.abs(e.deltaX) > Math.abs(e.deltaY) && Math.abs(e.deltaX) > 1))) {
-    const panDelta = (e.shiftKey ? e.deltaY : e.deltaX) / (r.width || 300);
-    timelineViewStart = Math.max(0, Math.min(dur - win.span, timelineViewStart + panDelta * win.span * 0.8));
-    renderPins();
-    updateComposerControls();
-    lastWfSplitPx = -1;
-    updateTimelineVisual();
+  const width = r.width || 300;
+  const ratio = Math.min(1, Math.max(0, (wheelClientX - r.left) / width));
+  let win = getTimelineWindow(dur);
+
+  if (Math.abs(logZ) > 1e-4) {
+    const anchorTime = win.start + ratio * win.span;
+    const w = windowFromZoomAnchor(timelineZoom * Math.exp(logZ), anchorTime, ratio, dur, meta.fps || 30);
+    timelineZoom = w.zoom;
+    timelineViewStart = w.start;
+    win = getTimelineWindow(dur);
+  }
+  if (Math.abs(panPx) > 0.1 && timelineZoom > 1.005) {
+    const dt = (panPx / width) * win.span;
+    timelineViewStart = Math.max(0, Math.min(dur - win.span, timelineViewStart + dt));
+  }
+  commitTimelineView({ lockUser: true, announce: false });
+}
+
+transportPanel.addEventListener('wheel', (e) => {
+  const dur = player.duration || meta.duration || 0;
+  if (!(dur > 0)) return;
+  e.preventDefault();
+  const dxPx = normalizeWheelPixels(e.deltaX, e.deltaMode);
+  const dyPx = normalizeWheelPixels(e.deltaY, e.deltaMode);
+  wheelClientX = e.clientX;
+
+  if (e.ctrlKey) {
+    // Trackpad two-finger pinch gesture (macOS / Windows Precision Touchpad)
+    wheelAccumLogZ += -dyPx * 0.012;
+  } else if (e.shiftKey || (Math.abs(dxPx) > Math.abs(dyPx) && Math.abs(dxPx) > 0.5)) {
+    // macOS Shift+wheel moves delta into deltaX (deltaY=0); Windows keeps deltaY
+    const panDelta = Math.abs(dxPx) >= Math.abs(dyPx) ? dxPx : dyPx;
+    wheelAccumPanPx += panDelta;
+  } else if (Math.abs(dyPx) > 0.05) {
+    // Smooth exponential zoom (~1.27x per 100px mouse notch, silky continuous on Mac trackpad)
+    wheelAccumLogZ += -dyPx * 0.0024;
+  } else {
     return;
   }
-  const curIdx = ZOOM_LEVELS.indexOf(timelineZoom);
-  const dir = e.deltaY < 0 ? 1 : -1;
-  const nextIdx = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, (curIdx === -1 ? 0 : curIdx) + dir));
-  if (ZOOM_LEVELS[nextIdx] !== timelineZoom) {
-    const anchorTime = win.start + ratio * win.span;
-    setTimelineZoom(ZOOM_LEVELS[nextIdx], anchorTime, ratio, false);
-  }
+  if (wheelRafId === null) wheelRafId = requestAnimationFrame(flushTransportWheel);
 }, { passive: false });
 
 // ── Annotations Persistence & Rendering ─────────────────────────────
@@ -2230,7 +2638,8 @@ function renderPins() {
   for (const a of annotations) {
     if (a.time < win.start - 0.01 || a.time > win.end + 0.01) continue;
     const pin = document.createElement('div');
-    pin.className = `pin${a.status === 'resolved' ? ' resolved' : ''}${a.id === activeId ? ' active' : ''}`;
+    const stCls = a.status === 'resolved' ? ' resolved' : a.status === 'needs_review' ? ' review' : '';
+    pin.className = `pin${stCls}${a.id === activeId ? ' active' : ''}`;
     const pct = win.span > 0 ? ((a.time - win.start) / win.span) * 100 : 0;
     pin.style.left = `${Math.min(99.5, Math.max(0.5, pct))}%`;
     pin.title = `${fmtTime(a.time)} · ${(a.text || '').slice(0, 40)}`;
@@ -2239,8 +2648,157 @@ function renderPins() {
   }
 }
 
+function handleFfmpegStatus(ffStatus, forceRetry = false) {
+  lastFfmpegStatus = ffStatus || null;
+  if (!ffStatus || ffStatus.ready) {
+    ffmpegBanner.classList.remove('visible', 'err');
+    ffmpegBanner.replaceChildren();
+    return;
+  }
+  if (ffmpegInstallRunning && !forceRetry) return;
+  ffmpegBanner.classList.remove('err');
+  ffmpegBanner.classList.add('visible');
+  ffmpegBanner.textContent = t('ffmpegAutoInstalling');
+  ffmpegInstallRunning = true;
+  apiFetch('/api/ensure-ffmpeg', { method: 'POST', timeoutMs: 185000 })
+    .then(async (res) => {
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.ready) throw new Error(body.error || 'ffmpeg failed');
+      lastFfmpegStatus = body;
+      ffmpegBanner.classList.remove('visible', 'err');
+      ffmpegBanner.replaceChildren();
+      showToast(t('ffmpegAutoReady'));
+      if (sessionId) activateSession({ sid: sessionId, forceReload: true, restoreTime: player.currentTime || 0 });
+    })
+    .catch(() => {
+      const hint = ffStatus.manual_hint || 'ffmpeg';
+      ffmpegBanner.classList.add('visible', 'err');
+      ffmpegBanner.replaceChildren();
+      const msg = document.createElement('span');
+      msg.textContent = t('ffmpegOfflineHint', hint);
+      const btns = document.createElement('span');
+      btns.style.cssText = 'display:inline-flex;gap:4px;';
+      const copyB = document.createElement('button');
+      copyB.className = 'btn-subtle';
+      copyB.style.cssText = 'padding:2px 7px;font-size:11px;';
+      copyB.textContent = t('copyCmd');
+      copyB.onclick = () => { navigator.clipboard?.writeText(hint); showToast(t('copiedCmd')); };
+      const retryB = document.createElement('button');
+      retryB.className = 'btn-primary';
+      retryB.style.cssText = 'padding:2px 8px;font-size:11px;';
+      retryB.textContent = t('retry');
+      retryB.onclick = () => handleFfmpegStatus(ffStatus, true);
+      btns.append(copyB, retryB);
+      ffmpegBanner.append(msg, btns);
+    })
+    .finally(() => { ffmpegInstallRunning = false; });
+}
+
+function focusParentItem(pa) {
+  if (!pa || !parentReview) return;
+  activeParentAnnId = pa.id;
+  activeId = null;
+  if (compareSid !== parentReview.session_id) {
+    activateCompareVideo(parentReview.session_id, parentReview.name, parentReview.meta || {});
+  }
+  player.pause();
+  seekToTime(pa.time, { ensureVisible: true, centerView: true });
+  renderAll();
+}
+
+async function resolveParentItem(pa, carryToCurrent = false) {
+  if (!pa || !parentReview) return;
+  try {
+    const res = await apiFetch('/api/parent-review-action', {
+      method: 'POST',
+      body: JSON.stringify({ parent_sid: parentReview.session_id, annotation_id: pa.id, status: 'resolved' }),
+    });
+    if (!res.ok) return;
+    const body = await res.json();
+    parentReview = body.parent_review || null;
+    if (carryToCurrent && sessionId) {
+      pushUndo();
+      const fps = meta.fps || 30;
+      const dur = player.duration || meta.duration || pa.time || 0;
+      const t0 = Math.min(dur > 0 ? dur : pa.time, Math.max(0, pa.time || 0));
+      const tEnd = pa.end_time && pa.end_time > t0 ? Math.min(dur > 0 ? dur : pa.end_time, pa.end_time) : null;
+      const now = new Date().toISOString();
+      const cloned = {
+        id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        time: Number(t0.toFixed(3)),
+        frame: Math.round(t0 * fps),
+        end_time: tEnd !== null ? Number(tEnd.toFixed(3)) : null,
+        end_frame: tEnd !== null ? Math.round(tEnd * fps) : null,
+        tag: pa.tag || '',
+        text: pa.text || '',
+        box: pa.box ? { ...pa.box } : null,
+        arrow: pa.arrow ? { ...pa.arrow } : null,
+        status: 'open',
+        resolution_note: '',
+        created_at: now,
+        updated_at: now,
+      };
+      annotations.push(cloned);
+      annotations.sort((a, b) => a.time - b.time);
+      activeParentAnnId = null;
+      activeId = cloned.id;
+      await persistAnnotations();
+      showToast(t('carriedToast'));
+      renderAll();
+      return;
+    }
+    if (parentReview?.items?.length) {
+      focusParentItem(parentReview.items[0]);
+    } else {
+      activeParentAnnId = null;
+      if (compareSid) exitCompareMode();
+      showToast(t('parentAllApproved'));
+      renderAll();
+    }
+  } catch {}
+}
+
+function renderParentReviewBanner() {
+  const items = parentReview?.items || [];
+  if (!items.length) {
+    parentReviewBanner.classList.remove('visible');
+    parentReviewBanner.replaceChildren();
+    return;
+  }
+  parentReviewBanner.classList.add('visible');
+  parentReviewBanner.replaceChildren();
+  const label = document.createElement('span');
+  label.textContent = t('parentBannerText', parentReview.name, items.length);
+  const actions = document.createElement('span');
+  actions.style.cssText = 'display:inline-flex;gap:4px;flex-shrink:0;';
+  const revBtn = document.createElement('button');
+  revBtn.className = 'btn-primary';
+  revBtn.style.cssText = 'padding:2px 8px;font-size:11px;';
+  revBtn.textContent = t('parentReviewBtn');
+  revBtn.onclick = () => focusParentItem(items[0]);
+  const closeB = document.createElement('button');
+  closeB.className = 'btn-subtle';
+  closeB.style.cssText = 'padding:2px 6px;font-size:11px;';
+  closeB.textContent = '×';
+  closeB.onclick = async () => {
+    parentReview = null;
+    activeParentAnnId = null;
+    if (compareSid) exitCompareMode();
+    renderAll();
+    if (sessionId) {
+      apiFetch('/api/link-parent', {
+        method: 'POST',
+        body: JSON.stringify({ sid: sessionId, parent_video_path: null }),
+      }).catch(() => {});
+    }
+  };
+  actions.append(revBtn, closeB);
+  parentReviewBanner.append(label, actions);
+}
+
 function renderComments() {
-  const openCount = annotations.filter((a) => a.status !== 'resolved').length;
+  renderParentReviewBanner();
+  const openCount = annotations.filter((a) => a.status === 'open').length;
   countPill.textContent = String(annotations.length);
   btnSendToAI.disabled = Boolean(sidecarCorruptMsg) || openCount === 0;
   sendAILabel.textContent = openCount > 0 ? t('sendAICount', openCount) : t('sendAI');
@@ -2252,9 +2810,13 @@ function renderComments() {
     corruptBanner.classList.remove('visible');
   }
 
+  const parentItems =
+    (filterMode === 'all' || filterMode === 'needs_review') && parentReview?.items?.length
+      ? parentReview.items
+      : [];
   const visible = annotations.filter((a) => filterMode === 'all' || a.status === filterMode);
   commentsList.replaceChildren();
-  if (!visible.length) {
+  if (!visible.length && !parentItems.length) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
     empty.innerHTML = annotations.length === 0 ? t('emptyNoAnnHtml') : t('emptyFiltered');
@@ -2262,9 +2824,56 @@ function renderComments() {
     return;
   }
 
+  if (parentItems.length) {
+    const sec = document.createElement('div');
+    sec.className = 'parent-section-label';
+    sec.textContent = t('parentSectionTitle', parentReview.name);
+    commentsList.appendChild(sec);
+    for (const pa of parentItems) {
+      const card = document.createElement('div');
+      card.className = `comment-card parent-card${pa.id === activeParentAnnId ? ' active' : ''}`;
+      card.onclick = () => focusParentItem(pa);
+      const head = document.createElement('div');
+      head.className = 'card-head';
+      const tcSpan = document.createElement('span');
+      tcSpan.className = 'card-tc';
+      tcSpan.textContent = pa.end_time ? `${fmtTime(pa.time)} → ${fmtTime(pa.end_time)}` : fmtTime(pa.time);
+      const bSpan = document.createElement('span');
+      bSpan.className = 'mini-badge review';
+      bSpan.textContent = parentReview.name;
+      head.append(tcSpan, bSpan);
+      card.appendChild(head);
+      if (pa.text) {
+        const body = document.createElement('div');
+        body.className = 'card-body';
+        body.textContent = pa.text;
+        card.appendChild(body);
+      }
+      if (pa.resolution_note) {
+        const note = document.createElement('div');
+        note.className = 'card-note';
+        note.textContent = `✓ ${pa.resolution_note}`;
+        card.appendChild(note);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'card-actions';
+      const okB = document.createElement('button');
+      okB.className = 'approve';
+      okB.textContent = t('approve');
+      okB.onclick = (e) => { e.stopPropagation(); resolveParentItem(pa, false); };
+      const carryB = document.createElement('button');
+      carryB.textContent = t('carryToNew');
+      carryB.onclick = (e) => { e.stopPropagation(); resolveParentItem(pa, true); };
+      actions.append(okB, carryB);
+      card.appendChild(actions);
+      commentsList.appendChild(card);
+    }
+  }
+
   for (const a of visible) {
     const card = document.createElement('div');
-    card.className = `comment-card${a.id === activeId ? ' active' : ''}${a.status === 'resolved' ? ' resolved' : ''}`;
+    const stCls = a.status === 'resolved' ? ' resolved' : a.status === 'needs_review' ? ' review' : '';
+    card.className = `comment-card${a.id === activeId ? ' active' : ''}${stCls}`;
     card.onclick = () => jumpToAnnotation(a.id);
 
     const head = document.createElement('div');
@@ -2275,6 +2884,9 @@ function renderComments() {
 
     const badges = document.createElement('span');
     badges.className = 'card-badges';
+    if (a.status === 'needs_review') {
+      const rv = document.createElement('span'); rv.className = 'mini-badge review'; rv.textContent = t('badgeReview'); badges.appendChild(rv);
+    }
     const fBadge = document.createElement('span');
     fBadge.className = 'mini-badge';
     fBadge.textContent = t('frameShort', a.frame);
@@ -2310,23 +2922,41 @@ function renderComments() {
       chipBtn.onclick = (e) => { e.stopPropagation(); attachCommentChip(a); showToast(t('attachedToast')); };
       actions.appendChild(chipBtn);
     }
-    const toggleBtn = document.createElement('button');
-    toggleBtn.textContent = a.status === 'resolved' ? t('reopen') : t('resolved');
-    toggleBtn.onclick = (e) => {
-      e.stopPropagation();
-      pushUndo();
-      a.status = a.status === 'resolved' ? 'open' : 'resolved';
-      a.updated_at = new Date().toISOString();
-      persistAnnotations();
-      renderAll();
-    };
-    actions.appendChild(toggleBtn);
+    if (a.status === 'needs_review') {
+      const okBtn = document.createElement('button');
+      okBtn.className = 'approve';
+      okBtn.textContent = t('approve');
+      okBtn.onclick = (e) => {
+        e.stopPropagation();
+        pushUndo();
+        a.status = 'resolved';
+        a.updated_at = new Date().toISOString();
+        persistAnnotations();
+        renderAll();
+      };
+      const rejBtn = document.createElement('button');
+      rejBtn.textContent = t('reject');
+      rejBtn.onclick = (e) => { e.stopPropagation(); startEdit(a, true); };
+      actions.append(okBtn, rejBtn);
+    } else {
+      const toggleBtn = document.createElement('button');
+      toggleBtn.textContent = a.status === 'resolved' ? t('reopen') : t('resolved');
+      toggleBtn.onclick = (e) => {
+        e.stopPropagation();
+        pushUndo();
+        a.status = a.status === 'resolved' ? 'open' : 'resolved';
+        a.updated_at = new Date().toISOString();
+        persistAnnotations();
+        renderAll();
+      };
+      actions.appendChild(toggleBtn);
 
-    if (a.status === 'resolved') {
-      const replyBtn = document.createElement('button');
-      replyBtn.textContent = t('followup');
-      replyBtn.onclick = (e) => { e.stopPropagation(); startEdit(a, true); };
-      actions.appendChild(replyBtn);
+      if (a.status === 'resolved') {
+        const replyBtn = document.createElement('button');
+        replyBtn.textContent = t('followup');
+        replyBtn.onclick = (e) => { e.stopPropagation(); startEdit(a, true); };
+        actions.appendChild(replyBtn);
+      }
     }
     const editBtn = document.createElement('button');
     editBtn.textContent = t('edit');
@@ -2412,10 +3042,10 @@ async function persistAnnotations() {
 function jumpToAnnotation(id) {
   const a = annotations.find((x) => x.id === id);
   if (!a) return;
+  activeParentAnnId = null;
   activeId = id;
   player.pause();
-  ensureTimeInView(a.time, player.duration || meta.duration || 0, true);
-  seekToTime(a.time);
+  seekToTime(a.time, { ensureVisible: true, centerView: true });
   renderAll();
 }
 
@@ -2440,8 +3070,7 @@ function startEdit(a, reopen = false) {
   reopenOnSubmit = reopen;
   activeId = a.id;
   player.pause();
-  ensureTimeInView(a.time, player.duration || meta.duration || 0, true);
-  seekToTime(a.time);
+  seekToTime(a.time, { ensureVisible: true, centerView: true });
   const tagFollowup = lang === 'en' ? '[Follow-up]' : '[追评]';
   commentInput.value = reopen && a.text && !a.text.includes(tagFollowup) ? `${a.text}\n${tagFollowup} ` : a.text || '';
   draftBox = a.box ? { ...a.box } : null;
@@ -2523,7 +3152,7 @@ async function submitComment() {
 }
 
 async function sendBatchToAI() {
-  const openItems = annotations.filter((a) => a.status !== 'resolved');
+  const openItems = annotations.filter((a) => a.status === 'open');
   if (!openItems.length || !sessionId) return;
   btnSendToAI.disabled = true;
   sendAILabel.textContent = t('sending');
@@ -2543,11 +3172,11 @@ async function sendBatchToAI() {
       ? `Please address the video annotations (${openItems.length} item${openItems.length === 1 ? '' : 's'}):\n` +
         `- Video file: \`${meta.path || meta.name}\`\n` +
         lines.join('\n') +
-        `\n\nPlease call \`list_annotations\` and \`extract_annotation_frames\` to inspect the marked frames, apply the requested edits, and mark completed items \`resolved\` via \`update_annotation_status\`.`
+        `\n\nPlease call \`list_annotations\` and \`extract_annotation_frames\` to inspect the marked frames, apply the requested edits, mark fixed items \`needs_review\` via \`update_annotation_status\`, and if you render a new video file pass \`parent_video_path\` to \`open_video_annotator\`.`
       : `请处理我在视频中提交的 ${openItems.length} 条批注：\n` +
         `- 视频文件：\`${meta.path || meta.name}\`\n` +
         lines.join('\n') +
-        `\n\n请调用 \`list_annotations\` 和 \`extract_annotation_frames\` 查看对应帧截图，逐项修改后用 \`update_annotation_status\` 标为 \`resolved\`。`;
+        `\n\n请调用 \`list_annotations\` 和 \`extract_annotation_frames\` 查看对应帧截图，逐项修改后用 \`update_annotation_status\` 标为 \`needs_review\`（待我验收）；若渲染生成了新视频文件，请调用 \`open_video_annotator\` 并传入 \`parent_video_path\` 关联旧版。`;
 
     if (sidecarMode && window.sidecar) {
       const agentApi = window.sidecar.agent || window.sidecar;
@@ -2662,13 +3291,16 @@ async function activateSession({
 
   sessionsList = Array.isArray(data.sessions) ? data.sessions : [];
   lastKnownRev = data.rev || '';
+  handleFfmpegStatus(data.ffmpeg_status);
 
   if (!data.session_id || !data.meta) {
     sessionId = null;
     annotations = [];
+    parentReview = null;
+    activeParentAnnId = null;
     waveformPeaks = [];
     clearUndoHistory();
-    timelineZoom = 1; timelineViewStart = 0; syncZoomUI();
+    resetTimelineView();
     drawWaveform(true);
     renderAll();
     startRevSyncLoop();
@@ -2680,11 +3312,13 @@ async function activateSession({
   meta = data.meta;
   sidecarCorruptMsg = data.corrupt_error || '';
   annotations = Array.isArray(data.annotations_doc?.annotations) ? data.annotations_doc.annotations : [];
+  parentReview = data.parent_review || null;
+  activeParentAnnId = null;
   activeId = null;
   mediaAutoRetryKey = '';
   if (switchedSession) {
     clearUndoHistory();
-    timelineZoom = 1; timelineViewStart = 0; syncZoomUI();
+    resetTimelineView();
   }
   cancelEdit();
   document.title = `${meta.name} — Video Annotator`;
@@ -2811,6 +3445,7 @@ async function checkExternalRev() {
     lastKnownRev = st.rev || '';
     if (sidAtStart) {
       const prevResolved = annotations.filter((a) => a.status === 'resolved').length;
+      const prevReview = annotations.filter((a) => a.status === 'needs_review').length;
       const [sessRes, annRes] = await Promise.all([
         apiFetch(`/api/sessions?conversationId=${encodeURIComponent(currentConvId)}`, { timeoutMs: 3000 }),
         apiFetch(`/api/session-annotations?sid=${encodeURIComponent(sidAtStart)}`, { timeoutMs: 3000 }),
@@ -2826,8 +3461,11 @@ async function checkExternalRev() {
         if (sessionId !== sidAtStart || activateAbort) return;
         annotations = Array.isArray(doc.annotations) ? doc.annotations : [];
         const nowResolved = annotations.filter((a) => a.status === 'resolved').length;
+        const nowReview = annotations.filter((a) => a.status === 'needs_review').length;
         renderAll();
-        if (nowResolved > prevResolved) {
+        if (nowReview > prevReview) {
+          showToast(t('aiReviewToast', nowReview - prevReview));
+        } else if (nowResolved > prevResolved) {
           showToast(t('aiResolvedToast', nowResolved - prevResolved));
         }
       }
@@ -3135,6 +3773,7 @@ function applyLanguage() {
   railTitleText.textContent = t('annotationsTitle');
   document.querySelector('#filterTabs button[data-filter="all"]').textContent = t('filterAll');
   document.querySelector('#filterTabs button[data-filter="open"]').textContent = t('filterOpen');
+  document.querySelector('#filterTabs button[data-filter="needs_review"]').textContent = t('filterReview');
   document.querySelector('#filterTabs button[data-filter="resolved"]').textContent = t('filterResolved');
   browseNativeLabel.textContent = finderAbort ? t('cancelDialog') : t('nativeDialog');
   btnClosePicker.textContent = t('close');
@@ -3245,6 +3884,9 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '.' || e.key === '。') { e.preventDefault(); stepFrame(1); return; }
   if (e.key === '[' || e.key === '【') { e.preventDefault(); jumpAnnotationRelative(-1); return; }
   if (e.key === ']' || e.key === '】') { e.preventDefault(); jumpAnnotationRelative(1); return; }
+  if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomByFactorAroundPlayhead(1.5); return; }
+  if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomByFactorAroundPlayhead(1 / 1.5); return; }
+  if (e.key === '\\') { e.preventDefault(); setTimelineZoom(1, null, 0.5, true, false); return; }
 
   if (e.shiftKey) return;
   const k = e.key.toLowerCase();

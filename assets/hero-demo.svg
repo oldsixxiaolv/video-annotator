@@ -1,203 +1,463 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420" role="img" aria-label="Video Annotator Workflow Demo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 540" width="1040" height="540" role="img" aria-label="Video Annotator — Frame-Accurate AI Video Review and A/B Acceptance Workbench">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#09090d" />
+      <stop offset="100%" stop-color="#0e1017" />
+    </linearGradient>
+    <linearGradient id="stageSkyV1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1324" />
+      <stop offset="60%" stop-color="#151b33" />
+      <stop offset="100%" stop-color="#1e1533" />
+    </linearGradient>
+    <linearGradient id="stageSkyV2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#081b29" />
+      <stop offset="55%" stop-color="#0c2438" />
+      <stop offset="100%" stop-color="#0f292a" />
+    </linearGradient>
+    <linearGradient id="orbGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#ec4899" stop-opacity="0.52" />
+    </linearGradient>
+    <linearGradient id="orbGradV2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.85" />
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.78" />
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0.65" />
+    </linearGradient>
+    <linearGradient id="btnBlue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3b82f6" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+    <filter id="softGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="16" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="shadowSm" x="-10%" y="-10%" width="120%" height="135%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.55" />
+    </filter>
+
+    <clipPath id="stageClip">
+      <rect x="20" y="76" width="640" height="332" rx="10" />
+    </clipPath>
+
+    <!-- Default static fallback = 50/50 split at x=340, width=320; animates full 4-act loop in browsers! -->
+    <clipPath id="v2WipeClip">
+      <rect y="76" height="332" x="340" width="320">
+        <animate attributeName="x"
+          values="660;660;340;185;485;310;20;20;660"
+          keyTimes="0;0.45;0.52;0.61;0.70;0.78;0.84;0.96;1"
+          dur="10s" repeatCount="indefinite" />
+        <animate attributeName="width"
+          values="0;0;320;475;175;350;640;640;0"
+          keyTimes="0;0.45;0.52;0.61;0.70;0.78;0.84;0.96;1"
+          dur="10s" repeatCount="indefinite" />
+      </rect>
+    </clipPath>
+  </defs>
+
   <style>
-    .bg { fill: #09090b; }
-    .panel { fill: #111114; stroke: #27272a; stroke-width: 1; }
-    .card { fill: #18181d; stroke: #2e2e36; stroke-width: 1; }
-    .txt { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; fill: #f4f4f5; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .txt {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      fill: #f4f4f5;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
     .muted { fill: #a1a1aa; }
     .dim { fill: #71717a; }
-
-    @keyframes drawBoxAnim {
-      0%, 14% { opacity: 0; stroke-dashoffset: 420; }
-      24%, 72% { opacity: 1; stroke-dashoffset: 0; stroke: #f43f5e; }
-      78%, 95% { opacity: 1; stroke-dashoffset: 0; stroke: #22c55e; }
-      100% { opacity: 0; }
-    }
-    @keyframes drawArrowAnim {
-      0%, 26% { opacity: 0; }
-      36%, 72% { opacity: 1; }
-      78%, 95% { opacity: 0.35; }
-      100% { opacity: 0; }
-    }
-    @keyframes sendBtnPulse {
-      0%, 48% { fill: #2563eb; transform: scale(1); }
-      54% { fill: #3b82f6; transform: scale(0.96); }
-      60%, 100% { fill: #2563eb; transform: scale(1); }
-    }
-    @keyframes statusOpen {
-      0%, 74% { opacity: 1; }
-      78%, 100% { opacity: 0; }
-    }
-    @keyframes statusDone {
-      0%, 74% { opacity: 0; }
-      80%, 96% { opacity: 1; }
-      100% { opacity: 0; }
-    }
-    @keyframes wipeMove {
-      0%, 76% { transform: translateX(0px); opacity: 0; }
-      82% { transform: translateX(0px); opacity: 1; }
-      90% { transform: translateX(-86px); opacity: 1; }
-      96% { transform: translateX(48px); opacity: 1; }
-      100% { transform: translateX(0px); opacity: 0; }
-    }
-    .anim-box { stroke-dasharray: 420; animation: drawBoxAnim 9s infinite ease-out; }
-    .anim-arrow { animation: drawArrowAnim 9s infinite ease-out; }
-    .anim-open { animation: statusOpen 9s infinite; }
-    .anim-done { animation: statusDone 9s infinite; }
-    .anim-wipe { animation: wipeMove 9s infinite ease-in-out; }
   </style>
 
-  <rect width="880" height="420" rx="14" class="bg" />
-  <rect x="0.5" y="0.5" width="879" height="419" rx="13.5" fill="none" stroke="#27272a" />
+  <!-- Outer Workbench Window -->
+  <rect width="1040" height="540" rx="16" fill="url(#bgGrad)" />
+  <rect x="0.5" y="0.5" width="1039" height="539" rx="15.5" fill="none" stroke="#27272f" />
 
-  <!-- Top Header -->
-  <rect x="1" y="1" width="878" height="42" rx="13" fill="#111114" />
-  <line x1="1" y1="43" x2="879" y2="43" stroke="#27272a" />
-  <circle cx="22" cy="22" r="4" fill="#22c55e" />
-  <rect x="36" y="11" width="58" height="22" rx="5" fill="#18181d" stroke="#2e2e36" />
-  <text x="65" y="26" text-anchor="middle" font-size="11" class="txt muted">Video</text>
-  <rect x="100" y="11" width="76" height="22" rx="5" fill="#261f10" stroke="#92400e" />
-  <text x="138" y="26" text-anchor="middle" font-size="11" fill="#fcd34d" class="txt">Compare A/B</text>
-  <text x="190" y="26" font-size="12.5" font-weight="600" class="txt">promo_cut_v8_1080p.mp4</text>
-  <rect x="362" y="13" width="96" height="18" rx="4" fill="#18181d" stroke="#27272a" />
-  <text x="410" y="25" text-anchor="middle" font-size="10" class="txt mono dim">30 fps · 1920×1080</text>
+  <!-- Top 2-Row Sidecar Header -->
+  <rect x="1" y="1" width="1038" height="60" rx="15" fill="#121217" />
+  <rect x="1" y="46" width="1038" height="16" fill="#121217" />
+  <line x1="1" y1="62" x2="1039" y2="62" stroke="#26262e" />
 
-  <!-- Send to AI Button -->
-  <g transform="translate(748, 10)">
-    <rect width="118" height="24" rx="6" fill="#3b82f6" />
-    <text x="59" y="16" text-anchor="middle" font-size="11.5" font-weight="600" class="txt">Send to AI (1)</text>
+  <!-- Window Dots + Live Dot -->
+  <circle cx="22" cy="22" r="4.5" fill="#3f3f46" />
+  <circle cx="37" cy="22" r="4.5" fill="#3f3f46" />
+  <circle cx="52" cy="22" r="4.5" fill="#3f3f46" />
+  <line x1="70" y1="13" x2="70" y2="31" stroke="#27272f" />
+
+  <circle cx="86" cy="22" r="4" fill="#22c55e" />
+  <rect x="98" y="11" width="58" height="22" rx="6" fill="#1a1a22" stroke="#2e2e38" />
+  <text x="127" y="26" text-anchor="middle" font-size="11" font-weight="500" class="txt muted">Open</text>
+
+  <!-- Active Session Pill (Default static: v2_fixed.mp4; animates v1 -> v2) -->
+  <rect x="164" y="11" width="336" height="22" rx="6" fill="#18181f" stroke="#2e2e38" />
+  <g opacity="0">
+    <text x="176" y="26" font-size="11.5" font-weight="600" class="txt mono">launch_reel_v1_prores.mov</text>
+    <text x="382" y="25" font-size="10" fill="#a1a1aa" class="txt mono">ProRes · 60fps</text>
+    <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;0.45;0.49;0.97;1" dur="10s" repeatCount="indefinite" />
   </g>
-  <rect x="708" y="11" width="32" height="22" rx="5" fill="#18181d" stroke="#27272a" />
-  <text x="724" y="26" text-anchor="middle" font-size="10.5" class="txt mono muted">EN</text>
-
-  <!-- Video Stage (Left) -->
-  <rect x="20" y="58" width="540" height="284" rx="10" fill="#0d1320" stroke="#27272a" />
-  <!-- Simulated Scene Content -->
-  <rect x="44" y="84" width="210" height="130" rx="8" fill="#162033" stroke="#263859" />
-  <circle cx="105" cy="132" r="22" fill="#3b82f6" opacity="0.28" />
-  <rect x="64" y="172" width="140" height="10" rx="4" fill="#334155" />
-  <rect x="64" y="190" width="96" height="8" rx="4" fill="#1e293b" />
-
-  <!-- Subtitle Bar Being Reviewed -->
-  <rect x="135" y="286" width="310" height="34" rx="6" fill="#18181b" opacity="0.88" />
-  <text x="290" y="308" text-anchor="middle" font-size="13" font-weight="600" class="txt">PhysGate Real-Time Simulation</text>
-
-  <!-- Animated Red -> Green Bounding Box -->
-  <rect x="126" y="279" width="328" height="48" rx="6" fill="rgba(244,63,94,0.12)" stroke="#f43f5e" stroke-width="2.2" class="anim-box" />
-  <g class="anim-box">
-    <rect x="126" y="259" width="66" height="17" rx="4" fill="#f43f5e" />
-    <text x="159" y="271" text-anchor="middle" font-size="10" class="txt mono">00:35.567</text>
+  <g opacity="1">
+    <text x="176" y="26" font-size="11.5" font-weight="600" fill="#7dd3fc" class="txt mono">launch_reel_v2_fixed.mp4</text>
+    <text x="382" y="25" font-size="10" fill="#86efac" class="txt mono">H.264 · 60fps</text>
+    <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.45;0.49;0.97;1" dur="10s" repeatCount="indefinite" />
   </g>
 
-  <!-- Animated Directional Arrow -->
-  <g class="anim-arrow">
-    <line x1="458" y1="302" x2="498" y2="256" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" />
-    <polygon points="504,249 489,255 499,264" fill="#f59e0b" />
+  <!-- Action Row Pills -->
+  <g>
+    <rect x="20" y="37" width="88" height="20" rx="5" fill="#291d09" stroke="#d97706" />
+    <text x="64" y="50" text-anchor="middle" font-size="10.5" font-weight="600" fill="#fcd34d" class="txt">A/B Compare</text>
   </g>
 
-  <!-- Animated A/B Split Compare Slider -->
-  <g class="anim-wipe">
-    <line x1="310" y1="58" x2="310" y2="342" stroke="#ffffff" stroke-width="2" />
-    <circle cx="310" cy="200" r="13" fill="#111114" stroke="#ffffff" stroke-width="1.5" />
-    <text x="310" y="204" text-anchor="middle" font-size="11" class="txt">⇔</text>
-    <rect x="30" y="68" width="58" height="19" rx="5" fill="#09090b" opacity="0.85" stroke="#3f3f46" />
-    <text x="59" y="81" text-anchor="middle" font-size="10" fill="#93c5fd" class="txt mono">A · v8</text>
-    <rect x="492" y="68" width="58" height="19" rx="5" fill="#09090b" opacity="0.85" stroke="#3f3f46" />
-    <text x="521" y="81" text-anchor="middle" font-size="10" fill="#fcd34d" class="txt mono">B · v9</text>
+  <rect x="114" y="37" width="68" height="20" rx="5" fill="#1a1a22" stroke="#2e2e38" />
+  <text x="148" y="50" text-anchor="middle" font-size="10.5" class="txt muted">Refresh</text>
+
+  <rect x="188" y="37" width="56" height="20" rx="5" fill="#1a1a22" stroke="#2e2e38" />
+  <text x="216" y="50" text-anchor="middle" font-size="10" class="txt mono muted">EN / ZH</text>
+
+  <rect x="250" y="37" width="224" height="20" rx="5" fill="#0f2218" stroke="#166534" />
+  <circle cx="263" cy="47" r="3" fill="#4ade80" />
+  <text x="368" y="50" text-anchor="middle" font-size="10" fill="#86efac" class="txt mono">FFmpeg Auto-Ready (Win/Mac/Linux)</text>
+
+  <!-- Primary Send to AI Button -->
+  <g transform="translate(892, 17)" filter="url(#shadowSm)">
+    <rect width="128" height="28" rx="7" fill="url(#btnBlue)" />
+    <polygon points="16,10 25,14 16,18 18,14" fill="#ffffff" />
+    <text x="72" y="18" text-anchor="middle" font-size="11.5" font-weight="600" class="txt">Send to AI (1)</text>
+    <animate attributeName="opacity" values="1;1;0.75;1;1" keyTimes="0;0.33;0.37;0.41;1" dur="10s" repeatCount="indefinite" />
   </g>
 
-  <!-- Audio Waveform Timeline -->
-  <g transform="translate(20, 354)">
-    <rect width="540" height="28" rx="6" fill="#111114" stroke="#222228" />
-    <!-- Waveform Bars -->
-    <g fill="#60a5fa" opacity="0.52">
-      <rect x="12" y="10" width="3" height="8" /><rect x="20" y="6" width="3" height="16" />
-      <rect x="28" y="4" width="3" height="20" /><rect x="36" y="8" width="3" height="12" />
-      <rect x="44" y="5" width="3" height="18" /><rect x="52" y="9" width="3" height="10" />
-      <rect x="60" y="3" width="3" height="22" /><rect x="68" y="7" width="3" height="14" />
-      <rect x="76" y="10" width="3" height="8" /><rect x="84" y="5" width="3" height="18" />
-      <rect x="92" y="6" width="3" height="16" /><rect x="100" y="4" width="3" height="20" />
-      <rect x="108" y="8" width="3" height="12" /><rect x="116" y="5" width="3" height="18" />
-      <rect x="124" y="9" width="3" height="10" /><rect x="132" y="4" width="3" height="20" />
-      <rect x="140" y="7" width="3" height="14" /><rect x="148" y="6" width="3" height="16" />
-      <rect x="156" y="3" width="3" height="22" /><rect x="164" y="8" width="3" height="12" />
-      <rect x="172" y="5" width="3" height="18" /><rect x="180" y="7" width="3" height="14" />
-      <rect x="188" y="4" width="3" height="20" /><rect x="196" y="9" width="3" height="10" />
-    </g>
-    <g fill="#ffffff" opacity="0.16">
-      <rect x="208" y="6" width="3" height="16" /><rect x="216" y="9" width="3" height="10" />
-      <rect x="224" y="4" width="3" height="20" /><rect x="232" y="7" width="3" height="14" />
-      <rect x="240" y="10" width="3" height="8" /><rect x="248" y="5" width="3" height="18" />
-      <rect x="256" y="8" width="3" height="12" /><rect x="264" y="4" width="3" height="20" />
-      <rect x="272" y="6" width="3" height="16" /><rect x="280" y="9" width="3" height="10" />
-      <rect x="288" y="5" width="3" height="18" /><rect x="296" y="7" width="3" height="14" />
-      <rect x="304" y="10" width="3" height="8" /><rect x="312" y="6" width="3" height="16" />
-      <rect x="320" y="4" width="3" height="20" /><rect x="328" y="8" width="3" height="12" />
-      <rect x="336" y="5" width="3" height="18" /><rect x="344" y="9" width="3" height="10" />
-      <rect x="352" y="6" width="3" height="16" /><rect x="360" y="4" width="3" height="20" />
-      <rect x="368" y="8" width="3" height="12" /><rect x="376" y="10" width="3" height="8" />
-      <rect x="384" y="5" width="3" height="18" /><rect x="392" y="7" width="3" height="14" />
-      <rect x="400" y="4" width="3" height="20" /><rect x="408" y="8" width="3" height="12" />
-      <rect x="416" y="6" width="3" height="16" /><rect x="424" y="9" width="3" height="10" />
-      <rect x="432" y="5" width="3" height="18" /><rect x="440" y="7" width="3" height="14" />
-      <rect x="448" y="10" width="3" height="8" /><rect x="456" y="6" width="3" height="16" />
-      <rect x="464" y="4" width="3" height="20" /><rect x="472" y="8" width="3" height="12" />
-      <rect x="480" y="5" width="3" height="18" /><rect x="488" y="9" width="3" height="10" />
-      <rect x="496" y="6" width="3" height="16" /><rect x="504" y="8" width="3" height="12" />
-      <rect x="512" y="5" width="3" height="18" /><rect x="520" y="10" width="3" height="8" />
-    </g>
-    <line x1="8" y1="14" x2="202" y2="14" stroke="#f4f4f5" stroke-width="3" stroke-linecap="round" />
-    <circle cx="202" cy="14" r="6" fill="#ffffff" />
-  </g>
-  <text x="22" y="402" font-size="11" class="txt mono muted">00:35.567  / 02:28.200   Frame 1067</text>
-
-  <!-- Right Comments Rail -->
-  <line x1="578" y1="44" x2="578" y2="419" stroke="#27272a" />
-  <text x="594" y="68" font-size="12.5" font-weight="600" class="txt">Notes</text>
-  <rect x="636" y="55" width="22" height="17" rx="8" fill="#18181d" />
-  <text x="647" y="67" text-anchor="middle" font-size="10.5" class="txt mono dim">1</text>
-
-  <!-- Comment Card -->
-  <g transform="translate(592, 82)">
-    <rect width="272" height="134" rx="9" class="card" />
-    <rect x="10" y="10" width="92" height="19" rx="4" fill="rgba(59,130,246,0.14)" />
-    <text x="56" y="23" text-anchor="middle" font-size="10.5" fill="#93c5fd" class="txt mono">00:35.567 · F1067</text>
-
-    <rect x="158" y="10" width="34" height="18" rx="4" fill="rgba(244,63,94,0.15)" />
-    <text x="175" y="22" text-anchor="middle" font-size="10" fill="#fda4af" class="txt">Box</text>
-    <rect x="196" y="10" width="42" height="18" rx="4" fill="rgba(245,158,11,0.16)" />
-    <text x="217" y="22" text-anchor="middle" font-size="10" fill="#fcd34d" class="txt">Arrow</text>
-
-    <text x="12" y="48" font-size="12" class="txt">Move subtitle bar slightly higher and</text>
-    <text x="12" y="66" font-size="12" class="txt">remove overlap with bottom badge.</text>
-
-    <!-- Open state -->
-    <g class="anim-open">
-      <text x="12" y="114" font-size="10.5" fill="#f59e0b" class="txt mono">● Open — queued for AI</text>
+  <!-- ================================================================== -->
+  <!-- LEFT WORKSPACE: VIDEO STAGE WITH REAL-TIME A/B SPLIT WIPE          -->
+  <!-- ================================================================== -->
+  <g clip-path="url(#stageClip)">
+    <!-- LAYER A (LEFT / FULL IN ACT 1): v1 Before Fix — Subtitle overlaps bottom 4K badge! -->
+    <rect x="20" y="76" width="640" height="332" fill="url(#stageSkyV1)" />
+    <g stroke="#334155" stroke-opacity="0.24" stroke-width="1">
+      <line x1="20" y1="158" x2="660" y2="158" />
+      <line x1="20" y1="240" x2="660" y2="240" />
+      <line x1="20" y1="322" x2="660" y2="322" />
+      <line x1="180" y1="76" x2="180" y2="408" />
+      <line x1="340" y1="76" x2="340" y2="408" />
+      <line x1="500" y1="76" x2="500" y2="408" />
     </g>
 
-    <!-- Resolved state via SSE (<50ms) -->
-    <g class="anim-done">
-      <rect x="12" y="78" width="248" height="26" rx="4" fill="rgba(34,197,94,0.10)" />
-      <line x1="12" y1="78" x2="12" y2="104" stroke="#22c55e" stroke-width="2.5" />
-      <text x="20" y="95" font-size="10.5" fill="#a7f3d0" class="txt">✓ Resolved via SSE: Shifted subtitle +28px</text>
-      <text x="184" y="122" font-size="10.5" fill="#93c5fd" class="txt">Reopen &amp; Reply</text>
+    <circle cx="340" cy="196" r="68" fill="url(#orbGrad)" filter="url(#softGlow)" />
+    <rect x="195" y="126" width="290" height="118" rx="14" fill="#0f172a" fill-opacity="0.78" stroke="#6366f1" stroke-opacity="0.4" />
+    <text x="340" y="166" text-anchor="middle" font-size="10.5" letter-spacing="2" fill="#a5b4fc" class="txt mono">ANTIGRAVITY STUDIO</text>
+    <text x="340" y="198" text-anchor="middle" font-size="22" font-weight="700" class="txt">Physics Engine 2.0</text>
+    <text x="340" y="224" text-anchor="middle" font-size="11.5" fill="#94a3b8" class="txt">Real-time 120Hz GPU solver · Zero latency</text>
+
+    <!-- Bottom Pill Badge in Video Scene -->
+    <rect x="242" y="352" width="196" height="24" rx="12" fill="#1e293b" stroke="#475569" />
+    <text x="340" y="368" text-anchor="middle" font-size="10.5" fill="#cbd5e1" class="txt mono">4K PRORES · 60 FPS</text>
+
+    <!-- V1 DEFECT: Lower-third subtitle sits low at y=336, colliding right on top of the 4K badge! -->
+    <rect x="146" y="335" width="388" height="34" rx="7" fill="#18181b" fill-opacity="0.84" stroke="#52525b" />
+    <text x="340" y="357" text-anchor="middle" font-size="13.5" font-weight="600" fill="#a1a1aa" class="txt">Real-Time Rigid &amp; Soft Body Dynamics</text>
+
+    <!-- V1 Red Bounding Box + Upward Arrow (Visible in Act 1 AND on left half of static fallback!) -->
+    <g opacity="1">
+      <rect x="136" y="329" width="408" height="52" rx="7" fill="#f43f5e" fill-opacity="0.14" stroke="#f43f5e" stroke-width="2.3" />
+      <rect x="136" y="308" width="110" height="19" rx="4" fill="#f43f5e" />
+      <text x="191" y="321" text-anchor="middle" font-size="10.5" font-weight="600" class="txt mono">00:17.783 · F1067</text>
+
+      <!-- Upward Arrow showing exact desired move -->
+      <line x1="122" y1="354" x2="122" y2="302" stroke="#000000" stroke-opacity="0.55" stroke-width="6" stroke-linecap="round" />
+      <line x1="122" y1="354" x2="122" y2="302" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" />
+      <polygon points="122,291 114,305 130,305" fill="#f59e0b" />
+      <rect x="40" y="294" width="74" height="19" rx="4" fill="#f59e0b" />
+      <text x="77" y="307" text-anchor="middle" font-size="10" font-weight="700" fill="#09090b" class="txt mono">Move +48px</text>
+      <animate attributeName="opacity" values="0;1;1;0.9;0;0" keyTimes="0;0.12;0.45;0.78;0.84;1" dur="10s" repeatCount="indefinite" />
+    </g>
+
+    <!-- LAYER B (CLIPPED BY v2WipeClip): v2 After AI Fix — Subtitle raised +48px, crisp white, badge clean! -->
+    <g clip-path="url(#v2WipeClip)">
+      <rect x="20" y="76" width="640" height="332" fill="url(#stageSkyV2)" />
+      <g stroke="#38bdf8" stroke-opacity="0.18" stroke-width="1">
+        <line x1="20" y1="158" x2="660" y2="158" />
+        <line x1="20" y1="240" x2="660" y2="240" />
+        <line x1="20" y1="322" x2="660" y2="322" />
+        <line x1="180" y1="76" x2="180" y2="408" />
+        <line x1="340" y1="76" x2="340" y2="408" />
+        <line x1="500" y1="76" x2="500" y2="408" />
+      </g>
+
+      <circle cx="340" cy="196" r="72" fill="url(#orbGradV2)" filter="url(#softGlow)" />
+      <rect x="195" y="126" width="290" height="118" rx="14" fill="#091526" fill-opacity="0.86" stroke="#34d399" stroke-opacity="0.55" />
+      <text x="340" y="166" text-anchor="middle" font-size="10.5" letter-spacing="2" fill="#6ee7b7" class="txt mono">ANTIGRAVITY STUDIO</text>
+      <text x="340" y="198" text-anchor="middle" font-size="22" font-weight="700" class="txt">Physics Engine 2.0</text>
+      <text x="340" y="224" text-anchor="middle" font-size="11.5" fill="#e2e8f0" class="txt">Real-time 120Hz GPU solver · Zero latency</text>
+
+      <!-- FIXED SUBTITLE IN V2: Cleanly elevated to y=286, pure white text, emerald-cyan border -->
+      <rect x="142" y="286" width="396" height="36" rx="8" fill="#09090d" fill-opacity="0.94" stroke="#38bdf8" stroke-width="1.4" filter="url(#shadowSm)" />
+      <text x="340" y="309" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff" class="txt">Real-Time Rigid &amp; Soft Body Dynamics</text>
+
+      <!-- Clean, unobstructed 4K badge below -->
+      <rect x="242" y="352" width="196" height="24" rx="12" fill="#082f25" stroke="#10b981" stroke-width="1.2" />
+      <text x="340" y="368" text-anchor="middle" font-size="10.5" font-weight="600" fill="#a7f3d0" class="txt mono">4K PRORES · 60 FPS</text>
+    </g>
+
+    <!-- ACT 2 TRANSIENT OVERLAY (Default opacity="0" so never overlaps static view!) -->
+    <g opacity="0" filter="url(#shadowSm)">
+      <rect x="198" y="224" width="284" height="36" rx="18" fill="#09090d" fill-opacity="0.94" stroke="#3b82f6" stroke-width="1.5" />
+      <circle cx="220" cy="242" r="5" fill="#38bdf8" />
+      <text x="348" y="246" text-anchor="middle" font-size="11.5" font-weight="600" fill="#dbeafe" class="txt">AI rendering launch_reel_v2_fixed.mp4…</text>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.36;0.39;0.46;0.50;1" dur="10s" repeatCount="indefinite" />
+    </g>
+
+    <!-- ACT 3 A/B SPLIT HUD (Default opacity="1" at x=340 for crisp static showcase!) -->
+    <g opacity="1">
+      <rect x="32" y="88" width="144" height="22" rx="6" fill="#09090d" fill-opacity="0.88" stroke="#f43f5e" stroke-opacity="0.6" />
+      <text x="104" y="103" text-anchor="middle" font-size="10.5" font-weight="600" fill="#fda4af" class="txt mono">A · v1 (Before)</text>
+
+      <rect x="504" y="88" width="144" height="22" rx="6" fill="#09090d" fill-opacity="0.88" stroke="#38bdf8" stroke-opacity="0.8" />
+      <text x="576" y="103" text-anchor="middle" font-size="10.5" font-weight="600" fill="#7dd3fc" class="txt mono">B · v2 (AI Fixed)</text>
+
+      <!-- Vertical Split Divider + Handle (Default translate(340, 0) right in center!) -->
+      <g transform="translate(340, 0)">
+        <line x1="0" y1="76" x2="0" y2="408" stroke="#ffffff" stroke-width="2" />
+        <circle cx="0" cy="242" r="14" fill="#09090d" stroke="#ffffff" stroke-width="1.8" filter="url(#shadowSm)" />
+        <polygon points="-7,242 -2,238 -2,246" fill="#ffffff" />
+        <polygon points="7,242 2,238 2,246" fill="#ffffff" />
+        <animateTransform attributeName="transform" type="translate"
+          values="660 0;660 0;340 0;185 0;485 0;310 0;20 0;20 0;660 0"
+          keyTimes="0;0.45;0.52;0.61;0.70;0.78;0.84;0.96;1"
+          dur="10s" repeatCount="indefinite" />
+      </g>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.46;0.50;0.80;0.84;1" dur="10s" repeatCount="indefinite" />
+    </g>
+
+    <!-- ACT 4 TRANSIENT APPROVED PILL (Default opacity="0") -->
+    <g opacity="0" filter="url(#shadowSm)">
+      <rect x="224" y="88" width="232" height="26" rx="13" fill="#052e16" stroke="#22c55e" stroke-width="1.5" />
+      <text x="340" y="105" text-anchor="middle" font-size="11" font-weight="600" fill="#bbf7d0" class="txt">✓ Verified &amp; Approved · v2 Active</text>
+      <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.82;0.85;0.96;1" dur="10s" repeatCount="indefinite" />
     </g>
   </g>
 
-  <!-- Composer Box -->
-  <g transform="translate(592, 294)">
-    <rect width="272" height="110" rx="10" fill="#18181d" stroke="#3f3f46" />
-    <rect x="10" y="10" width="52" height="19" rx="4" fill="rgba(244,63,94,0.16)" stroke="#f43f5e" stroke-width="0.8" />
-    <text x="36" y="23" text-anchor="middle" font-size="10" fill="#fda4af" class="txt">▭ Box</text>
-    <rect x="68" y="10" width="60" height="19" rx="4" fill="#202027" />
-    <text x="98" y="23" text-anchor="middle" font-size="10" class="txt muted">↗ Arrow</text>
-    <rect x="134" y="10" width="62" height="19" rx="4" fill="#202027" />
-    <text x="165" y="23" text-anchor="middle" font-size="10" class="txt muted">+ Range</text>
+  <!-- Stage Border -->
+  <rect x="20" y="76" width="640" height="332" rx="10" fill="none" stroke="#282832" stroke-width="1.2" />
 
-    <text x="12" y="52" font-size="11.5" class="txt dim">Drag on frame to draw box/arrow…</text>
-    <rect x="184" y="78" width="78" height="22" rx="5" fill="#27272a" />
-    <text x="223" y="93" text-anchor="middle" font-size="10.5" class="txt muted">+ Add Note</text>
+  <!-- Zoomable Audio Waveform Timeline -->
+  <g transform="translate(20, 418)">
+    <rect width="640" height="34" rx="7" fill="#13131a" stroke="#25252e" />
+    <g fill="#3b82f6" opacity="0.68">
+      <rect x="12" y="13" width="3" height="8" rx="1" /><rect x="20" y="9" width="3" height="16" rx="1" />
+      <rect x="28" y="6" width="3" height="22" rx="1" /><rect x="36" y="11" width="3" height="12" rx="1" />
+      <rect x="44" y="7" width="3" height="20" rx="1" /><rect x="52" y="12" width="3" height="10" rx="1" />
+      <rect x="60" y="5" width="3" height="24" rx="1" /><rect x="68" y="9" width="3" height="16" rx="1" />
+      <rect x="76" y="13" width="3" height="8" rx="1" /><rect x="84" y="7" width="3" height="20" rx="1" />
+      <rect x="92" y="8" width="3" height="18" rx="1" /><rect x="100" y="5" width="3" height="24" rx="1" />
+      <rect x="108" y="10" width="3" height="14" rx="1" /><rect x="116" y="7" width="3" height="20" rx="1" />
+      <rect x="124" y="11" width="3" height="12" rx="1" /><rect x="132" y="6" width="3" height="22" rx="1" />
+      <rect x="140" y="9" width="3" height="16" rx="1" /><rect x="148" y="8" width="3" height="18" rx="1" />
+      <rect x="156" y="4" width="3" height="26" rx="1" /><rect x="164" y="10" width="3" height="14" rx="1" />
+      <rect x="172" y="7" width="3" height="20" rx="1" /><rect x="180" y="9" width="3" height="16" rx="1" />
+      <rect x="188" y="5" width="3" height="24" rx="1" /><rect x="196" y="11" width="3" height="12" rx="1" />
+      <rect x="204" y="7" width="3" height="20" rx="1" /><rect x="212" y="9" width="3" height="16" rx="1" />
+      <rect x="220" y="5" width="3" height="24" rx="1" /><rect x="228" y="8" width="3" height="18" rx="1" />
+      <rect x="236" y="10" width="3" height="14" rx="1" /><rect x="244" y="6" width="3" height="22" rx="1" />
+    </g>
+    <g fill="#e4e4e7" opacity="0.18">
+      <rect x="256" y="8" width="3" height="18" rx="1" /><rect x="264" y="11" width="3" height="12" rx="1" />
+      <rect x="272" y="6" width="3" height="22" rx="1" /><rect x="280" y="9" width="3" height="16" rx="1" />
+      <rect x="288" y="13" width="3" height="8" rx="1" /><rect x="296" y="7" width="3" height="20" rx="1" />
+      <rect x="304" y="10" width="3" height="14" rx="1" /><rect x="312" y="5" width="3" height="24" rx="1" />
+      <rect x="320" y="8" width="3" height="18" rx="1" /><rect x="328" y="11" width="3" height="12" rx="1" />
+      <rect x="336" y="7" width="3" height="20" rx="1" /><rect x="344" y="9" width="3" height="16" rx="1" />
+      <rect x="352" y="12" width="3" height="10" rx="1" /><rect x="360" y="8" width="3" height="18" rx="1" />
+      <rect x="368" y="5" width="3" height="24" rx="1" /><rect x="376" y="10" width="3" height="14" rx="1" />
+      <rect x="384" y="7" width="3" height="20" rx="1" /><rect x="392" y="11" width="3" height="12" rx="1" />
+      <rect x="400" y="8" width="3" height="18" rx="1" /><rect x="408" y="6" width="3" height="22" rx="1" />
+      <rect x="416" y="10" width="3" height="14" rx="1" /><rect x="424" y="13" width="3" height="8" rx="1" />
+      <rect x="432" y="7" width="3" height="20" rx="1" /><rect x="440" y="9" width="3" height="16" rx="1" />
+      <rect x="448" y="5" width="3" height="24" rx="1" /><rect x="456" y="10" width="3" height="14" rx="1" />
+      <rect x="464" y="8" width="3" height="18" rx="1" /><rect x="472" y="11" width="3" height="12" rx="1" />
+      <rect x="480" y="7" width="3" height="20" rx="1" /><rect x="488" y="9" width="3" height="16" rx="1" />
+      <rect x="496" y="12" width="3" height="10" rx="1" /><rect x="504" y="8" width="3" height="18" rx="1" />
+      <rect x="512" y="5" width="3" height="24" rx="1" /><rect x="520" y="10" width="3" height="14" rx="1" />
+      <rect x="528" y="7" width="3" height="20" rx="1" /><rect x="536" y="11" width="3" height="12" rx="1" />
+      <rect x="544" y="8" width="3" height="18" rx="1" /><rect x="552" y="10" width="3" height="14" rx="1" />
+      <rect x="560" y="6" width="3" height="22" rx="1" /><rect x="568" y="12" width="3" height="10" rx="1" />
+      <rect x="576" y="8" width="3" height="18" rx="1" /><rect x="584" y="5" width="3" height="24" rx="1" />
+      <rect x="592" y="9" width="3" height="16" rx="1" /><rect x="600" y="11" width="3" height="12" rx="1" />
+      <rect x="608" y="7" width="3" height="20" rx="1" /><rect x="616" y="12" width="3" height="10" rx="1" />
+    </g>
+    <line x1="250" y1="2" x2="250" y2="32" stroke="#38bdf8" stroke-width="2" />
+    <circle cx="250" cy="17" r="5.5" fill="#ffffff" stroke="#38bdf8" stroke-width="2" />
+  </g>
+
+  <!-- Transport Controls Row (Pure Vector SVG Icons — Zero Emoji Tofu!) -->
+  <g transform="translate(20, 462)">
+    <!-- Prev Frame -->
+    <rect x="0" y="0" width="24" height="22" rx="5" fill="#18181f" stroke="#2c2c36" />
+    <line x1="8" y1="7" x2="8" y2="15" stroke="#d4d4d8" stroke-width="1.6" />
+    <polygon points="16,7 10,11 16,15" fill="#d4d4d8" />
+
+    <!-- Play / Pause -->
+    <rect x="28" y="0" width="28" height="22" rx="5" fill="#2563eb" />
+    <rect x="38" y="7" width="3" height="8" rx="0.8" fill="#ffffff" />
+    <rect x="43" y="7" width="3" height="8" rx="0.8" fill="#ffffff" />
+
+    <!-- Next Frame -->
+    <rect x="60" y="0" width="24" height="22" rx="5" fill="#18181f" stroke="#2c2c36" />
+    <polygon points="68,7 74,11 68,15" fill="#d4d4d8" />
+    <line x1="76" y1="7" x2="76" y2="15" stroke="#d4d4d8" stroke-width="1.6" />
+
+    <text x="96" y="15" font-size="11.5" font-weight="600" class="txt mono">00:17.783</text>
+    <text x="164" y="15" font-size="11.5" class="txt mono dim">/ 02:45.000</text>
+
+    <rect x="248" y="1" width="66" height="20" rx="5" fill="#18181f" stroke="#2e2e38" />
+    <text x="281" y="15" text-anchor="middle" font-size="10.5" fill="#93c5fd" class="txt mono">F 1067</text>
+
+    <!-- Zoom Pill with Vector Magnifying Glass -->
+    <rect x="526" y="1" width="64" height="20" rx="5" fill="#172554" stroke="#2563eb" />
+    <circle cx="540" cy="10" r="3.5" fill="none" stroke="#93c5fd" stroke-width="1.4" />
+    <line x1="543" y1="13" x2="546" y2="16" stroke="#93c5fd" stroke-width="1.4" stroke-linecap="round" />
+    <text x="568" y="15" text-anchor="middle" font-size="10.5" fill="#93c5fd" class="txt mono">8x</text>
+
+    <rect x="596" y="1" width="44" height="20" rx="5" fill="#18181f" stroke="#2e2e38" />
+    <text x="618" y="15" text-anchor="middle" font-size="10.5" class="txt mono muted">1.0x</text>
+  </g>
+
+  <!-- ================================================================== -->
+  <!-- RIGHT WORKSPACE: COMPOSER + REVISION LINEAGE &amp; ACCEPTANCE RAIL -->
+  <!-- ================================================================== -->
+  <line x1="680" y1="62" x2="680" y2="496" stroke="#26262e" />
+
+  <!-- Parent Revision Lineage Banner (Default opacity="1" for showcase; animates with Act 3) -->
+  <g transform="translate(681, 63)" opacity="1">
+    <rect width="358" height="32" fill="#0c2536" />
+    <line x1="0" y1="32" x2="358" y2="32" stroke="#0284c7" stroke-opacity="0.5" />
+    <circle cx="15" cy="16" r="4" fill="#38bdf8" />
+    <text x="26" y="20" font-size="11" font-weight="600" fill="#bae6fd" class="txt">Revised from v1_prores.mov (1 to verify)</text>
+    <rect x="278" y="6" width="68" height="20" rx="5" fill="#0284c7" />
+    <text x="312" y="19" text-anchor="middle" font-size="10" font-weight="600" class="txt">Review A/B</text>
+    <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.46;0.50;0.81;0.85;1" dur="10s" repeatCount="indefinite" />
+  </g>
+
+  <!-- Composer Panel -->
+  <g transform="translate(694, 104)">
+    <rect width="332" height="122" rx="10" fill="#16161d" stroke="#2c2c36" />
+    <circle cx="16" cy="18" r="3.5" fill="#3b82f6" />
+    <text x="26" y="22" font-size="11" font-weight="600" class="txt mono">00:17.783</text>
+
+    <rect x="104" y="8" width="54" height="20" rx="5" fill="#2b1219" stroke="#f43f5e" stroke-width="0.9" />
+    <text x="131" y="21" text-anchor="middle" font-size="10" fill="#fda4af" class="txt">Box</text>
+    <rect x="162" y="8" width="62" height="20" rx="5" fill="#271c09" stroke="#f59e0b" stroke-width="0.9" />
+    <text x="193" y="21" text-anchor="middle" font-size="10" fill="#fcd34d" class="txt">Arrow</text>
+    <rect x="228" y="8" width="56" height="20" rx="5" fill="#1f1f28" stroke="#2f2f3b" />
+    <text x="256" y="21" text-anchor="middle" font-size="10" class="txt muted">+ Span</text>
+
+    <rect x="10" y="36" width="312" height="50" rx="7" fill="#101015" stroke="#25252f" />
+    <text x="18" y="56" font-size="11.5" class="txt dim">Drag on video to draw box/arrow, Cmd+Z undo…</text>
+
+    <!-- Animated typing overlay (Default opacity="0") -->
+    <g opacity="0">
+      <rect x="10" y="36" width="312" height="50" rx="7" fill="#101015" stroke="#3b82f6" />
+      <text x="18" y="55" font-size="11.5" class="txt">Move subtitle up +48px above 4K badge</text>
+      <text x="18" y="73" font-size="11.5" class="txt">and boost text contrast to pure white.</text>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.14;0.20;0.34;0.38;1" dur="10s" repeatCount="indefinite" />
+    </g>
+
+    <text x="12" y="107" font-size="10" class="txt mono dim">Arrows: Frame · Cmd+Z: Undo · Cmd+Enter: Add</text>
+    <rect x="242" y="92" width="80" height="22" rx="6" fill="#2563eb" />
+    <text x="282" y="107" text-anchor="middle" font-size="10.5" font-weight="600" class="txt">+ Add Note</text>
+  </g>
+
+  <!-- Filter Tabs Row -->
+  <g transform="translate(694, 238)">
+    <text x="2" y="16" font-size="12" font-weight="600" class="txt">Notes</text>
+    <rect x="44" y="3" width="20" height="16" rx="8" fill="#1f1f28" />
+    <text x="54" y="14" text-anchor="middle" font-size="10" class="txt mono muted">1</text>
+
+    <rect x="148" y="0" width="184" height="22" rx="6" fill="#16161d" stroke="#272730" />
+    <text x="168" y="15" text-anchor="middle" font-size="10" class="txt muted">All</text>
+    <text x="208" y="15" text-anchor="middle" font-size="10" class="txt muted">Open</text>
+    <rect x="232" y="2" width="52" height="18" rx="4" fill="#0c2536" />
+    <text x="258" y="15" text-anchor="middle" font-size="10" font-weight="600" fill="#7dd3fc" class="txt">Review</text>
+    <text x="308" y="15" text-anchor="middle" font-size="10" class="txt muted">Done</text>
+  </g>
+
+  <!-- ================================================================== -->
+  <!-- EXCLUSIVE ANNOTATION CARDS (Only ONE has opacity="1" at any time!) -->
+  <!-- ================================================================== -->
+
+  <!-- Card State 1: OPEN (Default opacity="0") -->
+  <g transform="translate(694, 270)" opacity="0">
+    <rect width="332" height="136" rx="9" fill="#181820" stroke="#f43f5e" stroke-opacity="0.65" />
+    <text x="12" y="22" font-size="11.5" font-weight="600" fill="#fcd34d" class="txt mono">00:17.783 · F1067</text>
+    <rect x="228" y="9" width="40" height="17" rx="4" fill="#2b1219" />
+    <text x="248" y="21" text-anchor="middle" font-size="10" fill="#fda4af" class="txt mono">Box</text>
+    <rect x="274" y="9" width="46" height="17" rx="4" fill="#271c09" />
+    <text x="297" y="21" text-anchor="middle" font-size="10" fill="#fcd34d" class="txt mono">Arrow</text>
+
+    <text x="12" y="48" font-size="12" class="txt">Move subtitle up +48px above 4K badge</text>
+    <text x="12" y="66" font-size="12" class="txt">and boost text contrast to pure white.</text>
+
+    <circle cx="18" cy="114" r="4" fill="#f59e0b" />
+    <text x="28" y="118" font-size="10.5" fill="#fcd34d" class="txt mono">Open — ready for Send to AI</text>
+    <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.20;0.25;0.46;0.50;1" dur="10s" repeatCount="indefinite" />
+  </g>
+
+  <!-- Card State 2: NEEDS REVIEW / A/B ACCEPTANCE (Default opacity="1"!) -->
+  <g transform="translate(694, 270)" opacity="1">
+    <rect width="332" height="156" rx="9" fill="#0d1d2a" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="5 3" />
+    <text x="12" y="22" font-size="11.5" font-weight="600" fill="#7dd3fc" class="txt mono">00:17.783 · F1067</text>
+    <rect x="206" y="8" width="114" height="18" rx="4" fill="#0ea5e9" fill-opacity="0.2" />
+    <text x="263" y="20" text-anchor="middle" font-size="10" font-weight="600" fill="#7dd3fc" class="txt mono">Needs Review · v1</text>
+
+    <text x="12" y="46" font-size="12" class="txt">Move subtitle up +48px above 4K badge</text>
+    <text x="12" y="64" font-size="12" class="txt">and boost text contrast to pure white.</text>
+
+    <line x1="12" y1="76" x2="12" y2="104" stroke="#38bdf8" stroke-width="2.5" />
+    <text x="20" y="89" font-size="11" fill="#bae6fd" class="txt">✓ AI Fix: Shifted lower-third Y +48px,</text>
+    <text x="20" y="103" font-size="11" fill="#bae6fd" class="txt">boosted contrast &amp; linked v2_fixed.mp4</text>
+
+    <rect x="130" y="120" width="90" height="24" rx="6" fill="#052e16" stroke="#22c55e" />
+    <text x="175" y="136" text-anchor="middle" font-size="11" font-weight="600" fill="#86efac" class="txt">✓ Approve</text>
+
+    <rect x="226" y="120" width="94" height="24" rx="6" fill="#1e1e26" stroke="#3f3f46" />
+    <text x="273" y="136" text-anchor="middle" font-size="11" class="txt muted">Carry to v2</text>
+    <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.47;0.51;0.81;0.85;1" dur="10s" repeatCount="indefinite" />
+  </g>
+
+  <!-- Card State 3: APPROVED (Default opacity="0") -->
+  <g transform="translate(694, 270)" opacity="0">
+    <rect width="332" height="138" rx="9" fill="#0d1f17" stroke="#22c55e" stroke-opacity="0.7" />
+    <text x="12" y="22" font-size="11.5" font-weight="600" fill="#86efac" class="txt mono">00:17.783 · F1067</text>
+    <rect x="236" y="8" width="84" height="18" rx="4" fill="#14532d" />
+    <text x="278" y="20" text-anchor="middle" font-size="10" font-weight="600" fill="#bbf7d0" class="txt mono">✓ Approved</text>
+
+    <text x="12" y="48" font-size="12" fill="#d4d4d8" class="txt">Move subtitle up +48px above 4K badge</text>
+    <text x="12" y="66" font-size="12" fill="#d4d4d8" class="txt">and boost text contrast to pure white.</text>
+
+    <line x1="12" y1="80" x2="12" y2="102" stroke="#22c55e" stroke-width="2.5" />
+    <text x="20" y="95" font-size="11" fill="#86efac" class="txt">✓ Verified via A/B split compare on v2</text>
+    <text x="12" y="124" font-size="10.5" fill="#6ee7b7" class="txt mono">All parent revisions verified!</text>
+    <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.82;0.85;0.96;1" dur="10s" repeatCount="indefinite" />
+  </g>
+
+  <!-- ================================================================== -->
+  <!-- BOTTOM CAPABILITY STRIP (100% Vector Dots — Zero Missing Glyphs!)  -->
+  <!-- ================================================================== -->
+  <line x1="1" y1="496" x2="1039" y2="496" stroke="#23232b" />
+  <rect x="1" y="497" width="1038" height="42" rx="14" fill="#0c0c10" />
+
+  <g transform="translate(20, 507)" font-size="11" class="txt">
+    <rect x="0" y="0" width="252" height="22" rx="6" fill="#15151c" stroke="#272732" />
+    <circle cx="14" cy="11" r="3.5" fill="#4ade80" />
+    <text x="132" y="15" text-anchor="middle" fill="#cbd5e1"><tspan font-weight="600" fill="#ffffff">Zero-Setup FFmpeg</tspan> · Win / Mac / Linux</text>
+
+    <rect x="262" y="0" width="268" height="22" rx="6" fill="#15151c" stroke="#272732" />
+    <circle cx="276" cy="11" r="3.5" fill="#38bdf8" />
+    <text x="402" y="15" text-anchor="middle" fill="#cbd5e1"><tspan font-weight="600" fill="#ffffff">All Codecs</tspan> · H.264 / HEVC / ProRes / MKV</text>
+
+    <rect x="540" y="0" width="222" height="22" rx="6" fill="#15151c" stroke="#272732" />
+    <circle cx="554" cy="11" r="3.5" fill="#818cf8" />
+    <text x="657" y="15" text-anchor="middle" fill="#cbd5e1"><tspan font-weight="600" fill="#ffffff">1x–32x Zoom</tspan> · Cmd+Z Undo</text>
+
+    <rect x="772" y="0" width="228" height="22" rx="6" fill="#15151c" stroke="#272732" />
+    <circle cx="786" cy="11" r="3.5" fill="#f43f5e" />
+    <text x="892" y="15" text-anchor="middle" fill="#cbd5e1"><tspan font-weight="600" fill="#ffffff">v1 ↔ v2 A/B Review</tspan> · EN / ZH</text>
   </g>
 </svg>

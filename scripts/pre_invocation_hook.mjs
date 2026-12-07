@@ -65,7 +65,7 @@ async function main() {
     const videoName = String(entry.meta?.name || basename(entry.video_path));
     const store = new AnnotationStore(entry.video_path, fps);
     const doc = store.loadDocumentSync();
-    const openItems = (doc.annotations || []).filter((a) => a && a.status !== 'resolved');
+    const openItems = (doc.annotations || []).filter((a) => a && a.status === 'open');
 
     if (openItems.length === 0) {
       await clearHookDelivered(convId, dataDir);
@@ -98,7 +98,7 @@ async function main() {
       `The user has ${count} open video annotation(s) in Video Annotator for \`${entry.video_path}\`:\n` +
       lines.join('\n') +
       '\n\nCall `list_annotations` and `extract_annotation_frames` to inspect the exact frames, red boxes, and arrows, ' +
-      'apply the requested changes if asked, and mark completed items `resolved` via `update_annotation_status`.';
+      'apply the requested changes if asked, and mark completed items `needs_review` via `update_annotation_status` (or pass `parent_video_path` to `open_video_annotator` if you rendered a new revision file).';
 
     process.stdout.write(
       `${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: sysMsg } }] })}\n`
