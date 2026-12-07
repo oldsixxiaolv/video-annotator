@@ -31,7 +31,7 @@ Frame-accurate AI video review, visual annotation, and `v1 ↔ v2` A/B acceptanc
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
-*(Or download `video-annotator-v0.5.4.zip` from [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) and extract to `~/.gemini/config/plugins/video-annotator/` on macOS/Linux, or `%USERPROFILE%\.gemini\config\plugins\video-annotator\` on Windows.)*
+*(Or download `video-annotator-v0.5.5.zip` from [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) and extract to `~/.gemini/config/plugins/video-annotator/` on macOS/Linux, or `%USERPROFILE%\.gemini\config\plugins\video-annotator\` on Windows.)*
 
 ---
 
