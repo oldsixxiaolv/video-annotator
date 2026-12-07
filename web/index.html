@@ -224,6 +224,13 @@
     position: relative; height: 32px; display: flex; align-items: center;
     cursor: pointer; user-select: none; touch-action: none;
   }
+  .tl-range {
+    position: absolute; top: -1px; font: 10px var(--mono); color: rgba(255, 255, 255, 0.58);
+    pointer-events: none; line-height: 1; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  }
+  .tl-range.l { left: 2px; }
+  .tl-range.r { right: 2px; }
+  .timeline:not(.zoomed) .tl-range { display: none; }
   .waveform-canvas {
     position: absolute; left: 0; right: 0; top: 2px; height: 28px; width: 100%;
     pointer-events: none; opacity: 0.88;
@@ -294,6 +301,19 @@
   }
   .ffmpeg-banner.visible { display: flex; }
   .ffmpeg-banner.err { background: rgba(245, 158, 11, 0.14); border-bottom-color: rgba(245, 158, 11, 0.38); color: #fef3c7; }
+  .update-banner {
+    display: none; flex-direction: column; gap: 6px;
+    background: rgba(59, 130, 246, 0.12); border-bottom: 1px solid rgba(59, 130, 246, 0.34);
+    color: #dbeafe; padding: 7px 10px; font-size: 11.5px; line-height: 1.4; flex-shrink: 0;
+  }
+  .update-banner.visible { display: flex; }
+  .update-banner.critical { background: rgba(245, 158, 11, 0.15); border-bottom-color: rgba(245, 158, 11, 0.44); color: #fef3c7; }
+  .update-banner-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .update-notes {
+    font-size: 11px; color: var(--text-2); background: rgba(0, 0, 0, 0.24);
+    border: 1px solid var(--hairline); border-radius: 6px; padding: 6px 8px;
+    white-space: pre-wrap; word-break: break-word; max-height: 110px; overflow-y: auto;
+  }
   .parent-review-banner {
     display: none; align-items: center; justify-content: space-between; gap: 6px;
     background: rgba(56, 189, 248, 0.12); border-bottom: 1px solid rgba(56, 189, 248, 0.34);
@@ -531,6 +551,8 @@
     <div class="transport-panel" id="transportPanel">
       <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="视频时间轴">
         <canvas class="waveform-canvas" id="waveformCanvas"></canvas>
+        <span class="tl-range l" id="tlRangeStart"></span>
+        <span class="tl-range r" id="tlRangeEnd"></span>
         <div class="track-bg">
           <div class="track-fill" id="trackFill"></div>
           <div class="track-range" id="trackRange"></div>
@@ -539,7 +561,7 @@
         <div class="playhead" id="playhead"></div>
       </div>
 
-      <div class="zoombar" id="zoombar" role="slider" tabindex="0" aria-label="时间轴缩放与视野导航条">
+      <div class="zoombar" id="zoombar" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-label="时间轴缩放与视野导航条">
         <canvas class="zoombar-marks" id="zoombarMarks"></canvas>
         <div class="zoombar-thumb" id="zoombarThumb">
           <span class="zb-handle l"></span>
@@ -576,6 +598,7 @@
 
   <aside class="rail">
     <div class="ffmpeg-banner" id="ffmpegBanner"></div>
+    <div class="update-banner" id="updateBanner"></div>
     <div class="corrupt-banner" id="corruptBanner"></div>
     <div class="parent-review-banner" id="parentReviewBanner"></div>
 
@@ -707,6 +730,13 @@ const I18N = {
     copyCmd: '复制命令',
     copiedCmd: '已复制安装命令',
     retry: '重试',
+    updateAvail: (lat, cur) => `🎉 Video Annotator v${lat} 可用（当前 v${cur}）`,
+    updateNotesBtn: '更新内容',
+    updateCopyBtn: '复制升级命令',
+    updateCopiedToast: '已复制升级指令，粘贴到对话框或终端即可更新',
+    updateLaterBtn: '稍后',
+    updateSkipBtn: '跳过此版本',
+    updateNoNotes: '查看 GitHub Releases 获取完整更新说明。',
     parentBannerText: (name, n) => `🔀 基于 ${name} 修改（${n} 条待验收）`,
     parentReviewBtn: '对比验收',
     parentSectionTitle: (name) => `来自旧版 ${name} 的待验收项`,
@@ -855,6 +885,13 @@ const I18N = {
     copyCmd: 'Copy',
     copiedCmd: 'Copied install command',
     retry: 'Retry',
+    updateAvail: (lat, cur) => `🎉 Video Annotator v${lat} available (current v${cur})`,
+    updateNotesBtn: 'Release Notes',
+    updateCopyBtn: 'Copy Update',
+    updateCopiedToast: 'Copied update command — paste into chat or terminal',
+    updateLaterBtn: 'Later',
+    updateSkipBtn: 'Skip',
+    updateNoNotes: 'Visit GitHub Releases for full release notes.',
     parentBannerText: (name, n) => `🔀 Revised from ${name} (${n} to verify)`,
     parentReviewBtn: 'Review A/B',
     parentSectionTitle: (name) => `Pending Verification from ${name}`,
@@ -957,6 +994,8 @@ const waveformCanvas = document.getElementById('waveformCanvas');
 const wfCtx = waveformCanvas.getContext('2d');
 const transportPanel = document.getElementById('transportPanel');
 const timeline = document.getElementById('timeline');
+const tlRangeStart = document.getElementById('tlRangeStart');
+const tlRangeEnd = document.getElementById('tlRangeEnd');
 const zoombar = document.getElementById('zoombar');
 const zoombarMarks = document.getElementById('zoombarMarks');
 const zbCtx = zoombarMarks.getContext('2d');
@@ -991,6 +1030,7 @@ const btnToggleSingleKeys = document.getElementById('btnToggleSingleKeys');
 const btnSendToAI = document.getElementById('btnSendToAI');
 const sendAILabel = document.getElementById('sendAILabel');
 const ffmpegBanner = document.getElementById('ffmpegBanner');
+const updateBanner = document.getElementById('updateBanner');
 const corruptBanner = document.getElementById('corruptBanner');
 const parentReviewBanner = document.getElementById('parentReviewBanner');
 const composerTc = document.getElementById('composerTc');
@@ -1037,6 +1077,8 @@ let parentReview = null;
 let activeParentAnnId = null;
 let lastFfmpegStatus = null;
 let ffmpegInstallRunning = false;
+let updateStatusCache = null;
+let updateNotesExpanded = false;
 const transcodeSessions = new Set();
 
 let timelineZoom = 1;
@@ -1065,6 +1107,11 @@ let dragOrigin = null;
 let dragPointerId = null;
 
 let waveformPeaks = [];
+let waveformDetail = null;
+let waveformDetailSid = null;
+let waveformDetailLoading = false;
+let waveformDetailAbort = null;
+let annVersion = 0;
 let compareSid = null;
 let compareName = '';
 let compareSplit = 0.5;
@@ -1759,13 +1806,11 @@ function fitVideoFrame() {
   videoFrame.style.height = `${Math.round(fitH)}px`;
 }
 
-const wfBaseCanvas = document.createElement('canvas');
-const wfPlayedCanvas = document.createElement('canvas');
-let wfCacheKey = '';
-let lastWfSplitPx = -1;
+let lastWfDrawKey = '';
 let lastOverlayKey = '';
 let zbThumbKey = '';
 let zbMarksKey = '';
+let rangeLabelKey = '';
 const lastText = { now: '', total: '', frame: '', composer: '' };
 
 function refreshLayoutCache() {
@@ -1782,6 +1827,7 @@ function resizeCanvas() {
   refreshLayoutCache();
   zbThumbKey = '';
   zbMarksKey = '';
+  lastWfDrawKey = '';
   const rect = overlay.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
   const dpr = window.devicePixelRatio || 1;
@@ -1795,29 +1841,58 @@ function resizeCanvas() {
   drawWaveform(true);
 }
 
-function rebuildWaveformBitmaps(cw, ch, dpr) {
-  wfBaseCanvas.width = cw; wfBaseCanvas.height = ch;
-  wfPlayedCanvas.width = cw; wfPlayedCanvas.height = ch;
-  const bCtx = wfBaseCanvas.getContext('2d');
-  const pCtx = wfPlayedCanvas.getContext('2d');
-  bCtx.clearRect(0, 0, cw, ch);
-  pCtx.clearRect(0, 0, cw, ch);
-  if (!waveformPeaks.length) return;
-  const n = waveformPeaks.length;
-  const step = cw / n;
-  const barW = Math.max(1.5 * dpr, step * 0.62);
-  const midY = ch / 2;
-  bCtx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-  pCtx.fillStyle = 'rgba(96, 165, 250, 0.48)';
-  for (let i = 0; i < n; i++) {
-    const amp = Math.max(0.06, Math.min(1, Number(waveformPeaks[i]) || 0));
-    const bh = Math.max(2 * dpr, amp * ch * 0.86);
-    const x = i * step + (step - barW) / 2;
-    const y = midY - bh / 2;
-    bCtx.fillRect(x, y, barW, bh);
-    pCtx.fillRect(x, y, barW, bh);
+// @va-wave-math-start
+function sampleWaveformWindow(basePeaks, detail, winStart, winSpan, dur, cw, dpr = 1) {
+  const safeDur = dur > 0 ? dur : 1;
+  const maxBars = Math.max(1, Math.floor(cw / Math.max(1, 3 * dpr)));
+  const hasBase = Array.isArray(basePeaks) && basePeaks.length > 0;
+  const hasDetail = Boolean(detail && detail.data && detail.data.length > 0 && detail.rate > 0);
+  if (!hasBase && !hasDetail) return { source: 'none', bars: [] };
+
+  const baseVisiblePts = hasBase ? (winSpan / safeDur) * basePeaks.length : 0;
+  const useDetail = hasDetail && (!hasBase || baseVisiblePts < maxBars);
+
+  if (useDetail) {
+    const arr = detail.data;
+    const total = arr.length;
+    const i0 = Math.max(0, Math.min(total - 1, Math.floor(winStart * detail.rate)));
+    const i1 = Math.max(i0 + 1, Math.min(total, Math.ceil((winStart + winSpan) * detail.rate)));
+    const visPts = Math.max(1, i1 - i0);
+    const n = Math.min(visPts, maxBars);
+    const bars = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const s = i0 + Math.floor((i * visPts) / n);
+      let e = i0 + Math.floor(((i + 1) * visPts) / n);
+      if (e <= s) e = Math.min(i1, s + 1);
+      let mx = 0;
+      for (let j = s; j < e; j++) {
+        if (arr[j] > mx) mx = arr[j];
+      }
+      bars[i] = mx / 255;
+    }
+    return { source: 'detail', bars };
   }
+
+  const total = basePeaks.length;
+  const i0 = Math.max(0, Math.min(total - 1, Math.floor((winStart / safeDur) * total)));
+  const i1 = Math.max(i0 + 1, Math.min(total, Math.ceil(((winStart + winSpan) / safeDur) * total)));
+  const visPts = Math.max(1, i1 - i0);
+  const n = Math.min(visPts, maxBars);
+  const bars = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = i0 + Math.floor((i * visPts) / n);
+    let e = i0 + Math.floor(((i + 1) * visPts) / n);
+    if (e <= s) e = Math.min(i1, s + 1);
+    let mx = 0;
+    for (let j = s; j < e; j++) {
+      const v = Number(basePeaks[j]) || 0;
+      if (v > mx) mx = v;
+    }
+    bars[i] = mx;
+  }
+  return { source: 'base', bars };
 }
+// @va-wave-math-end
 
 // @va-zoom-math-start
 function computeMinZoomSpan(dur, fps = 30) {
@@ -1895,13 +1970,72 @@ function syncZoomUI() {
   btnZoomCycle.classList.toggle('active', timelineZoom > 1.02);
 }
 
+function updateRangeLabels(win) {
+  const zoomed = timelineZoom > 1.02;
+  timeline.classList.toggle('zoomed', zoomed);
+  if (!zoomed) {
+    rangeLabelKey = '';
+    return;
+  }
+  const key = `${Math.round(win.start * 10)}:${Math.round(win.end * 10)}`;
+  if (key === rangeLabelKey) return;
+  rangeLabelKey = key;
+  tlRangeStart.textContent = fmtTime(win.start);
+  tlRangeEnd.textContent = fmtTime(win.end);
+}
+
+function clearWaveformDetail() {
+  if (waveformDetailAbort) { waveformDetailAbort.abort(); waveformDetailAbort = null; }
+  waveformDetail = null;
+  waveformDetailSid = null;
+  waveformDetailLoading = false;
+  lastWfDrawKey = '';
+}
+
+async function maybeFetchWaveformDetail() {
+  if (!sessionId || timelineZoom <= 2 || meta.has_audio === false) return;
+  if (waveformDetailSid === sessionId && (waveformDetail !== null || waveformDetailLoading)) return;
+  if (waveformDetailAbort) waveformDetailAbort.abort();
+  const targetSid = sessionId;
+  const ctrl = new AbortController();
+  waveformDetailAbort = ctrl;
+  waveformDetailSid = targetSid;
+  waveformDetailLoading = true;
+  try {
+    const res = await apiFetch(`/api/session-waveform-detail?sid=${encodeURIComponent(targetSid)}`, {
+      signal: ctrl.signal,
+      timeoutMs: 45000,
+    });
+    if (!res.ok || targetSid !== sessionId) return;
+    const data = await res.json();
+    if (targetSid !== sessionId || data.aborted) return;
+    if (data.has_audio && data.b64 && data.rate > 0) {
+      const binStr = atob(data.b64);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      waveformDetail = { rate: Number(data.rate), data: bytes };
+    } else {
+      waveformDetail = { rate: 0, data: new Uint8Array(0) };
+    }
+    lastWfDrawKey = '';
+    drawWaveform(true);
+  } catch {
+    if (waveformDetailSid === targetSid && waveformDetail === null) waveformDetailSid = null;
+  } finally {
+    if (waveformDetailAbort === ctrl) waveformDetailAbort = null;
+    if (waveformDetailSid === targetSid) waveformDetailLoading = false;
+  }
+}
+
 function commitTimelineView({ lockUser = false, announce = false } = {}) {
   userViewLock = timelineZoom > 1.005 ? Boolean(lockUser) : false;
   syncZoomUI();
+  updateRangeLabels(getTimelineWindow(player.duration || meta.duration || 1));
   renderPins();
   updateComposerControls();
-  lastWfSplitPx = -1;
+  lastWfDrawKey = '';
   zbThumbKey = '';
+  maybeFetchWaveformDetail();
   updateTimelineVisual();
   if (announce) showToast(t('zoomToast', timelineZoom));
 }
@@ -1930,6 +2064,9 @@ function resetTimelineView() {
   lastPlayheadSec = 0;
   zbThumbKey = '';
   zbMarksKey = '';
+  rangeLabelKey = '';
+  clearWaveformDetail();
+  timeline.classList.remove('zoomed');
   syncZoomUI();
 }
 
@@ -1949,9 +2086,10 @@ function ensureTimeInView(tSec, dur, center = false) {
   const margin = center ? 0.5 : 0.15;
   timelineViewStart = Math.max(0, Math.min(dur - win.span, tSec - win.span * margin));
   zbThumbKey = '';
+  updateRangeLabels(getTimelineWindow(dur));
   renderPins();
   updateComposerControls();
-  lastWfSplitPx = -1;
+  lastWfDrawKey = '';
   return true;
 }
 
@@ -2095,17 +2233,15 @@ function drawWaveform(force = false) {
   const ch = Math.round(layoutCache.wfH * dpr);
   const resized = waveformCanvas.width !== cw || waveformCanvas.height !== ch;
   if (resized) {
-    waveformCanvas.width = cw; waveformCanvas.height = ch;
+    waveformCanvas.width = cw;
+    waveformCanvas.height = ch;
   }
-  const nextKey = `${cw}x${ch}:${waveformPeaks.length}:${waveformPeaks[0] ?? ''}:${waveformPeaks[waveformPeaks.length - 1] ?? ''}`;
-  const rebuilt = force || resized || nextKey !== wfCacheKey;
-  if (rebuilt) {
-    wfCacheKey = nextKey;
-    rebuildWaveformBitmaps(cw, ch, dpr);
-    lastWfSplitPx = -1;
-  }
-  if (!waveformPeaks.length) {
-    if (rebuilt) wfCtx.clearRect(0, 0, cw, ch);
+  const hasDetail = Boolean(waveformDetail && waveformDetail.data && waveformDetail.data.length > 0 && waveformDetail.rate > 0);
+  if (!waveformPeaks.length && !hasDetail) {
+    if (force || resized || lastWfDrawKey !== 'empty') {
+      lastWfDrawKey = 'empty';
+      wfCtx.clearRect(0, 0, cw, ch);
+    }
     return;
   }
   const dur = player.duration || meta.duration || 1;
@@ -2113,15 +2249,35 @@ function drawWaveform(force = false) {
   const tNow = Math.min(dur, Math.max(0, player.currentTime || 0));
   const visRatio = win.span > 0 ? Math.min(1, Math.max(0, (tNow - win.start) / win.span)) : 0;
   const splitPx = Math.round(visRatio * cw);
-  const splitKey = `${splitPx}@${timelineZoom.toFixed(3)}:${Math.round(win.start * 1000)}`;
-  if (!rebuilt && splitKey === lastWfSplitPx) return;
-  lastWfSplitPx = splitKey;
+  const srcTag = hasDetail ? `d${waveformDetail.data.length}` : `b${waveformPeaks.length}`;
+  const drawKey = `${cw}x${ch}|${srcTag}|${splitPx}@${timelineZoom.toFixed(3)}:${Math.round(win.start * 1000)}`;
+  if (!force && !resized && drawKey === lastWfDrawKey) return;
+  lastWfDrawKey = drawKey;
+
   wfCtx.clearRect(0, 0, cw, ch);
-  const srcX = (win.start / dur) * cw;
-  const srcW = Math.max(1, (win.span / dur) * cw);
-  const srcSplit = srcX + (splitPx / cw) * srcW;
-  if (splitPx > 0) wfCtx.drawImage(wfPlayedCanvas, srcX, 0, Math.max(0.5, srcSplit - srcX), ch, 0, 0, splitPx, ch);
-  if (splitPx < cw) wfCtx.drawImage(wfBaseCanvas, srcSplit, 0, Math.max(0.5, srcX + srcW - srcSplit), ch, splitPx, 0, cw - splitPx, ch);
+  const sampled = sampleWaveformWindow(waveformPeaks, waveformDetail, win.start, win.span, dur, cw, dpr);
+  const bars = sampled.bars;
+  const n = bars.length;
+  if (!n) return;
+
+  const step = cw / n;
+  const barW = Math.max(1.5 * dpr, Math.min(step * 0.68, Math.max(2 * dpr, step - 1.5 * dpr)));
+  const midY = ch / 2;
+  const playedColor = 'rgba(96, 165, 250, 0.48)';
+  const baseColor = 'rgba(255, 255, 255, 0.16)';
+  let curColor = '';
+  for (let i = 0; i < n; i++) {
+    const amp = Math.max(0.06, Math.min(1, Number(bars[i]) || 0));
+    const bh = Math.max(2 * dpr, amp * ch * 0.86);
+    const x = i * step + (step - barW) / 2;
+    const y = midY - bh / 2;
+    const nextColor = x + barW * 0.5 <= splitPx ? playedColor : baseColor;
+    if (nextColor !== curColor) {
+      curColor = nextColor;
+      wfCtx.fillStyle = curColor;
+    }
+    wfCtx.fillRect(x, y, barW, bh);
+  }
 }
 
 function traceRoundedRect(x, y, w, h, r) {
@@ -2251,13 +2407,15 @@ function updateZoombar(tNow, dur) {
     zbThumbKey = nextThumbKey;
     zoombarThumb.style.left = `${leftPct.toFixed(3)}%`;
     zoombarThumb.style.width = `${widthPct.toFixed(3)}%`;
+    const centerPct = Math.round(((win.start + win.span * 0.5) / safeDur) * 100);
+    zoombar.setAttribute('aria-valuenow', String(Math.min(100, Math.max(0, centerPct))));
   }
 
   const dpr = lastDpr || window.devicePixelRatio || 1;
   const cw = Math.max(1, Math.round(wCss * dpr));
   const ch = Math.max(1, Math.round(12 * dpr));
   const phPx = Math.round(Math.min(1, Math.max(0, tNow / safeDur)) * cw);
-  const annSig = `${annotations.length}:${activeId || ''}:${annotations[0]?.status || ''}:${annotations[annotations.length - 1]?.status || ''}`;
+  const annSig = `${annVersion}:${activeId || ''}`;
   const nextMarksKey = `${cw}x${ch}|${phPx}|${annSig}`;
   if (nextMarksKey === zbMarksKey) return;
   zbMarksKey = nextMarksKey;
@@ -2294,9 +2452,10 @@ function updateTimelineVisual() {
       userViewLock = false;
       timelineViewStart = Math.max(0, Math.min(dur - winBefore.span, tNow));
       zbThumbKey = '';
+      updateRangeLabels(getTimelineWindow(dur));
       renderPins();
       updateComposerControls();
-      lastWfSplitPx = -1;
+      lastWfDrawKey = '';
     }
   }
   lastPlayheadSec = tNow;
@@ -2422,12 +2581,20 @@ let zbLatestClientX = 0;
 function flushZoombarDrag() {
   zbMoveRaf = null;
   if (!zbDrag) return;
-  const dt = ((zbLatestClientX - zbDrag.startX) / (zbDrag.trackW || 1)) * zbDrag.dur;
+  const dx = zbLatestClientX - zbDrag.startX;
   if (zbDrag.mode === 'left') {
+    const dt = (dx / (zbDrag.trackW || 1)) * zbDrag.dur;
     setTimelineWindow(zbDrag.initStart + dt, zbDrag.initEnd, 'right', true);
   } else if (zbDrag.mode === 'right') {
+    const dt = (dx / (zbDrag.trackW || 1)) * zbDrag.dur;
     setTimelineWindow(zbDrag.initStart, zbDrag.initEnd + dt, 'left', true);
   } else {
+    const span = zbDrag.initEnd - zbDrag.initStart;
+    const maxStart = Math.max(0, zbDrag.dur - span);
+    const travelPx = zbDrag.trackW - (zbDrag.thumbW || 0);
+    const dt = travelPx >= 1 && maxStart > 0
+      ? (dx / travelPx) * maxStart
+      : (dx / (zbDrag.trackW || 1)) * zbDrag.dur;
     setTimelineWindow(zbDrag.initStart + dt, zbDrag.initEnd + dt, null, true);
   }
 }
@@ -2457,11 +2624,13 @@ zoombar.addEventListener('pointerdown', (e) => {
     mode = 'pan';
   }
 
+  const freshThumbW = zoombarThumb.getBoundingClientRect().width || thumbRect.width;
   zbDrag = {
     pointerId: e.pointerId,
     mode,
     startX: e.clientX,
     trackW,
+    thumbW: freshThumbW,
     dur,
     initStart: win.start,
     initEnd: win.end,
@@ -2495,6 +2664,29 @@ zoombar.addEventListener('pointercancel', endZoombarDrag);
 zoombar.addEventListener('dblclick', (e) => {
   e.preventDefault();
   setTimelineZoom(1, null, 0.5, true, false);
+});
+zoombar.addEventListener('keydown', (e) => {
+  const dur = player.duration || meta.duration || 0;
+  if (!(dur > 0)) return;
+  const win = getTimelineWindow(dur);
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    e.stopPropagation();
+    const step = win.span * (e.shiftKey ? 0.5 : 0.1) * (e.key === 'ArrowLeft' ? -1 : 1);
+    setTimelineWindow(win.start + step, win.end + step, null, true);
+  } else if (e.key === 'Home') {
+    e.preventDefault();
+    e.stopPropagation();
+    setTimelineWindow(0, win.span, null, true);
+  } else if (e.key === 'End') {
+    e.preventDefault();
+    e.stopPropagation();
+    setTimelineWindow(dur - win.span, dur, null, true);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    e.stopPropagation();
+    setTimelineZoom(1, null, 0.5, true, false);
+  }
 });
 
 // rAF-coalesced smooth wheel / trackpad / pinch zoom & pan across the entire transport panel
@@ -2646,6 +2838,92 @@ function renderPins() {
     pin.onclick = (e) => { e.stopPropagation(); jumpToAnnotation(a.id); };
     pinsLayer.appendChild(pin);
   }
+}
+
+function renderUpdateBanner() {
+  const st = updateStatusCache;
+  if (!st || !st.visible || !st.latest) {
+    updateBanner.classList.remove('visible', 'critical');
+    updateBanner.replaceChildren();
+    return;
+  }
+  updateBanner.classList.add('visible');
+  updateBanner.classList.toggle('critical', Boolean(st.critical));
+  updateBanner.replaceChildren();
+
+  const row = document.createElement('div');
+  row.className = 'update-banner-row';
+  const title = document.createElement('span');
+  title.textContent = t('updateAvail', st.latest, st.current);
+
+  const btns = document.createElement('span');
+  btns.style.cssText = 'display:inline-flex;gap:4px;flex-wrap:wrap;';
+
+  const notesBtn = document.createElement('button');
+  notesBtn.className = 'btn-subtle';
+  notesBtn.style.cssText = 'padding:2px 7px;font-size:11px;';
+  notesBtn.textContent = t('updateNotesBtn');
+  notesBtn.onclick = () => { updateNotesExpanded = !updateNotesExpanded; renderUpdateBanner(); };
+  btns.appendChild(notesBtn);
+
+  const copyBtn = document.createElement('button');
+  copyBtn.className = 'btn-primary';
+  copyBtn.style.cssText = 'padding:2px 7px;font-size:11px;';
+  copyBtn.textContent = t('updateCopyBtn');
+  copyBtn.onclick = () => {
+    const cmd = st.is_git_repo
+      ? 'git pull origin main'
+      : `agy plugin install https://github.com/oldsixxiaolv/video-annotator`;
+    navigator.clipboard?.writeText(cmd);
+    showToast(t('updateCopiedToast'));
+  };
+  btns.appendChild(copyBtn);
+
+  const laterBtn = document.createElement('button');
+  laterBtn.className = 'btn-subtle';
+  laterBtn.style.cssText = 'padding:2px 7px;font-size:11px;';
+  laterBtn.textContent = t('updateLaterBtn');
+  laterBtn.onclick = async () => {
+    updateStatusCache = null;
+    renderUpdateBanner();
+    apiFetch('/api/update-dismiss', { method: 'POST', body: JSON.stringify({ mode: 'snooze', hours: 24 }) }).catch(() => {});
+  };
+  btns.appendChild(laterBtn);
+
+  if (!st.critical) {
+    const skipBtn = document.createElement('button');
+    skipBtn.className = 'btn-subtle';
+    skipBtn.style.cssText = 'padding:2px 7px;font-size:11px;';
+    skipBtn.textContent = t('updateSkipBtn');
+    skipBtn.onclick = async () => {
+      const ver = st.latest;
+      updateStatusCache = null;
+      renderUpdateBanner();
+      apiFetch('/api/update-dismiss', { method: 'POST', body: JSON.stringify({ mode: 'skip', version: ver }) }).catch(() => {});
+    };
+    btns.appendChild(skipBtn);
+  }
+
+  row.append(title, btns);
+  updateBanner.appendChild(row);
+
+  if (updateNotesExpanded) {
+    const body = document.createElement('div');
+    body.className = 'update-notes';
+    const text = (lang === 'en' ? st.notes?.en : st.notes?.zh) || st.notes?.en || st.notes?.zh || t('updateNoNotes');
+    body.textContent = text;
+    updateBanner.appendChild(body);
+  }
+}
+
+async function pollUpdateStatusOnce() {
+  try {
+    const res = await apiFetch('/api/update-status', { timeoutMs: 2000 });
+    if (!res.ok) return;
+    const st = await res.json();
+    updateStatusCache = st;
+    renderUpdateBanner();
+  } catch {}
 }
 
 function handleFfmpegStatus(ffStatus, forceRetry = false) {
@@ -2980,6 +3258,7 @@ function renderComments() {
 }
 
 function renderAll() {
+  annVersion++;
   renderSessionDropdown();
   renderPins();
   renderComments();
@@ -3782,6 +4061,7 @@ function applyLanguage() {
   pickerPathInput.placeholder = t('pathPlaceholder');
   btnLoadPath.textContent = t('open');
   renderShortcutsModal();
+  renderUpdateBanner();
   lastText.frame = '';
   lastOverlayKey = '';
   renderAll();
@@ -3952,6 +4232,8 @@ async function boot() {
   const requestedSid = new URLSearchParams(window.location.search).get('session') || '';
   await activateSession({ sid: requestedSid });
   if (!sessionId) openVideoPicker();
+  pollUpdateStatusOnce();
+  setTimeout(pollUpdateStatusOnce, 4000);
 }
 
 boot();

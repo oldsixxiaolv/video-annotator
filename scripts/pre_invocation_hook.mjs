@@ -15,6 +15,7 @@ import {
   SharedSessionRegistry,
 } from '../lib/registry.mjs';
 import { AnnotationStore } from '../lib/store.mjs';
+import { getCachedUpdateStatusSync, markHookNotifiedSync } from '../lib/updater.mjs';
 
 function formatItemLine(idx, item) {
   const t0 = formatTimecode(Number(item.time) || 0);
@@ -93,12 +94,19 @@ async function main() {
     const lines = openItems.map((item, i) => formatItemLine(i + 1, item));
     const count = openItems.length;
     const plural = count === 1 ? 'Comment' : 'Comments';
+    let updateLine = '';
+    const upd = getCachedUpdateStatusSync({ dataDir });
+    if (upd.visible && upd.latest && upd.hook_notified_version !== upd.latest) {
+      updateLine = `\n\n[Update] Video Annotator v${upd.latest} available (current v${upd.current}).`;
+      markHookNotifiedSync(upd.latest, dataDir);
+    }
     const sysMsg =
       `[💬 ${count} ${plural} · ${videoName}]\n` +
       `The user has ${count} open video annotation(s) in Video Annotator for \`${entry.video_path}\`:\n` +
       lines.join('\n') +
       '\n\nCall `list_annotations` and `extract_annotation_frames` to inspect the exact frames, red boxes, and arrows, ' +
-      'apply the requested changes if asked, and mark completed items `needs_review` via `update_annotation_status` (or pass `parent_video_path` to `open_video_annotator` if you rendered a new revision file).';
+      'apply the requested changes if asked, and mark completed items `needs_review` via `update_annotation_status` (or pass `parent_video_path` to `open_video_annotator` if you rendered a new revision file).' +
+      updateLine;
 
     process.stdout.write(
       `${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: sysMsg } }] })}\n`

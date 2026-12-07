@@ -14,6 +14,7 @@ import {
   SharedSessionRegistry,
 } from '../lib/registry.mjs';
 import { AnnotationStore } from '../lib/store.mjs';
+import { checkForUpdate } from '../lib/updater.mjs';
 
 const PKG_VERSION = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf-8')
@@ -105,6 +106,14 @@ export const TOOLS = [
       },
       ['video_path', 'format']
     ),
+  },
+  {
+    name: 'check_for_updates',
+    description:
+      'Check if a newer Video Annotator release is available on GitHub Releases (uses 24h cache unless force=true).',
+    inputSchema: objSchema({
+      force: { type: 'boolean', description: 'Bypass the 24-hour cache and check immediately.' },
+    }),
   },
 ];
 
@@ -296,6 +305,10 @@ export class VideoAnnotatorMCP {
         outputPath: args.output_path || null,
         allowExternalOutput: false,
       });
+    }
+
+    if (name === 'check_for_updates') {
+      return await checkForUpdate({ force: Boolean(args.force) });
     }
 
     throw new Error(`Unknown tool: ${name}`);

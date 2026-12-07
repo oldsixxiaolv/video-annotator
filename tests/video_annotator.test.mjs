@@ -1,19 +1,11 @@
 /**
- * Full-stack native Node.js test suite for Video Annotator v0.5.5.
+ * Full-stack native Node.js test suite for Video Annotator v0.5.6.
  * Zero external dependencies — uses built-in `node:test` and `node:assert/strict`.
  */
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -53,7 +45,14 @@ import {
   normalizeBox,
 } from '../lib/store.mjs';
 import { extractMseSegment } from '../lib/segment.mjs';
-import { extractWaveformPeaks, getCachedWaveformSync } from '../lib/waveform.mjs';
+import { extractWaveformPeaks, getCachedWaveformSync, getWaveformDetail } from '../lib/waveform.mjs';
+import {
+  checkForUpdate,
+  compareSemver,
+  dismissUpdate,
+  getCachedUpdateStatusSync,
+  isTrustedDownloadUrl,
+} from '../lib/updater.mjs';
 import { startStdioServer, VideoAnnotatorMCP } from '../mcp_server/server.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -333,13 +332,13 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.5.5');
+    assert.equal(expectedVersion, '0.5.6');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
 
     const toolsResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
-    assert.equal(toolsResp.result.tools.length, 5);
+    assert.equal(toolsResp.result.tools.length, 6);
 
     const openResp = await mcp.handleRequest({
       jsonrpc: '2.0',
@@ -763,4 +762,178 @@ test('14. Premiere-style continuous zoom & zoombar pure math (10s short clip, 2h
   assert.equal(ctx.normalizeWheelPixels(-50, 0), -50);
   assert.equal(ctx.normalizeWheelPixels(-3, 1), -60);
   assert.equal(ctx.normalizeWheelPixels(1, 2), 240);
+});
+
+test('15. HD waveform detail (.detail.bin) extraction, ceiling parity, legacy cache rebuild, and zoomed bar sampling', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-wf-detail-'));
+  try {
+    const clip = join(dir, 'tone_3s.mp4');
+    await makeTestVideo(clip, { duration: 3.0, size: '160x120', fps: 24, withAudio: true });
+    const cacheDir = join(dir, 'wf_cache');
+
+    const wf = await extractWaveformPeaks(clip, { numBars: 160, duration: 3.0, cacheDir });
+    assert.equal(wf.has_audio, true);
+    assert.ok(wf.detail_rate >= 24 && wf.detail_rate <= 25.5, `expected detail_rate ~25, got ${wf.detail_rate}`);
+    assert.ok(wf.detail_len >= 70 && wf.detail_len <= 80, `expected detail_len ~75 for 3s, got ${wf.detail_len}`);
+
+    // Confirm .detail.bin file was written atomically next to .json
+    const detail = await getWaveformDetail(clip, { numBars: 160, duration: 3.0, cacheDir });
+    assert.equal(detail.has_audio, true);
+    assert.equal(detail.rate, wf.detail_rate);
+    assert.equal(detail.data.length, wf.detail_len);
+
+    // Ceiling parity: max normalized value in detail matches max value in 160-bar json within quantization tolerance
+    const maxBase = Math.max(...wf.peaks);
+    let maxByte = 0;
+    for (let i = 0; i < detail.data.length; i++) if (detail.data[i] > maxByte) maxByte = detail.data[i];
+    assert.ok(Math.abs(maxBase - maxByte / 255) < 0.015, `maxBase=${maxBase}, maxDetail=${maxByte / 255}`);
+
+    // Pure bar-sampling function extracted directly from web/index.html
+    const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
+    const block = html.match(/\/\/ @va-wave-math-start([\s\S]*?)\/\/ @va-wave-math-end/);
+    assert.ok(block, 'wave math block must exist in web/index.html');
+    const ctx = vm.createContext({});
+    vm.runInContext(block[1], ctx);
+
+    // 1x without detail -> uses base 160 bars
+    const sBase = ctx.sampleWaveformWindow(wf.peaks, null, 0, 3.0, 3.0, 600, 1);
+    assert.equal(sBase.source, 'base');
+    assert.equal(sBase.bars.length, 160);
+
+    // 10s clip zoomed to 10x (1.0s visible) with 25/s detail -> >= 20 crisp bars from detail
+    const d10 = { rate: 25, data: new Uint8Array(250).fill(180) };
+    const s10 = ctx.sampleWaveformWindow(wf.peaks, d10, 4.0, 1.0, 10.0, 600, 1);
+    assert.equal(s10.source, 'detail');
+    assert.ok(s10.bars.length >= 20 && s10.bars.length <= 26, `expected ~25 bars, got ${s10.bars.length}`);
+
+    // 2-hour film (7200s) zoomed to 1.0s window -> 25 crisp 40ms bars from detail (no solid blur block!)
+    const d2h = { rate: 25, data: new Uint8Array(7200 * 25) };
+    for (let i = 3600 * 25; i < 3601 * 25; i++) d2h.data[i] = (i % 2 === 0) ? 240 : 60;
+    const s2h = ctx.sampleWaveformWindow(wf.peaks, d2h, 3600.0, 1.0, 7200.0, 600, 1);
+    assert.equal(s2h.source, 'detail');
+    assert.equal(s2h.bars.length, 25);
+    assert.ok(Math.max(...s2h.bars) > 0.9 && Math.min(...s2h.bars) < 0.3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('16. Update notifier: semver compare, trusted URLs, 24h throttle, dismiss/skip, timeout, and offline hook reminder', async () => {
+  assert.equal(compareSemver('0.5.10', '0.5.9'), 1);
+  assert.equal(compareSemver('1.0.0', '0.9.9'), 1);
+  assert.equal(compareSemver('0.6.0-beta', '0.6.0'), -1);
+  assert.equal(compareSemver('v0.5.5', '0.5.5'), 0);
+
+  assert.equal(isTrustedDownloadUrl('https://github.com/oldsixxiaolv/video-annotator/releases/download/v0.5.6/a.zip'), true);
+  assert.equal(isTrustedDownloadUrl('https://evil.example/video-annotator.zip'), false);
+  assert.equal(isTrustedDownloadUrl('http://github.com/oldsixxiaolv/video-annotator/releases/download/v0.5.6/a.zip'), false);
+
+  const dir = mkdtempSync(join(tmpdir(), 'va-upd-'));
+  const dataDir = join(dir, 'data');
+  const fakePluginJson = join(dir, 'plugin.json');
+  writeFileSync(fakePluginJson, JSON.stringify({ name: 'video-annotator', version: '0.5.0' }));
+
+  let mode = 'newer';
+  let hits = 0;
+  const srv = http.createServer((req, res) => {
+    hits++;
+    if (mode === 'newer') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        version: '0.9.0',
+        published_at: '2026-12-07T00:00:00Z',
+        zip_url: 'https://github.com/oldsixxiaolv/video-annotator/releases/download/v0.9.0/video-annotator-v0.9.0.zip',
+        sha256: 'a'.repeat(64),
+        notes: { zh: '新版功能', en: 'New features' },
+        critical: false,
+      }));
+    } else if (mode === 'corrupt') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{not valid json!!!');
+    } else if (mode === 'slow') {
+      setTimeout(() => { try { res.writeHead(200); res.end('{}'); } catch {} }, 1200);
+    }
+  });
+
+  try {
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${srv.address().port}/latest.json`;
+
+    // 1. Fresh check detects 0.9.0 > 0.5.0
+    const r1 = await checkForUpdate({ force: true, endpoints: [url], dataDir, pluginJsonPath: fakePluginJson });
+    assert.equal(r1.has_update, true);
+    assert.equal(r1.visible, true);
+    assert.equal(r1.latest, '0.9.0');
+    assert.equal(r1.notes.en, 'New features');
+    assert.equal(hits, 1);
+
+    // 2. 24h throttle skips network on non-forced repeat check
+    const r2 = await checkForUpdate({ force: false, endpoints: [url], dataDir, pluginJsonPath: fakePluginJson });
+    assert.equal(r2.from_cache, true);
+    assert.equal(hits, 1, 'throttled check must not hit network');
+
+    // 3. Skip suppresses visible until next version
+    const skipped = dismissUpdate({ mode: 'skip', version: '0.9.0', dataDir, pluginJsonPath: fakePluginJson });
+    assert.equal(skipped.has_update, true);
+    assert.equal(skipped.visible, false);
+
+    // 4. Corrupt JSON fails silently without throwing
+    mode = 'corrupt';
+    const rBad = await checkForUpdate({ force: true, endpoints: [url], dataDir, pluginJsonPath: fakePluginJson });
+    assert.ok(rBad.error);
+
+    // 5. Timeout returns fast without throwing
+    mode = 'slow';
+    const t0 = performance.now();
+    const rSlow = await checkForUpdate({ force: true, timeoutMs: 150, endpoints: [url], dataDir, pluginJsonPath: fakePluginJson });
+    assert.ok(rSlow.error);
+    assert.ok(performance.now() - t0 < 800, 'timeout should abort quickly');
+
+    // 6. Offline hook reads cached update state (0 network) and reminds at most once per version
+    const hookData = join(dir, 'hook_data');
+    mode = 'newer';
+    const rHookSeed = await checkForUpdate({ force: true, endpoints: [url], dataDir: hookData, pluginJsonPath: fakePluginJson });
+    assert.equal(rHookSeed.visible, true);
+
+    const clip = join(dir, 'h.mp4');
+    await makeTestVideo(clip, { duration: 1.0, size: '160x120', fps: 24 });
+    const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    process.env.VIDEO_ANNOTATOR_DATA_DIR = hookData;
+    try {
+      const reg = new SharedSessionRegistry();
+      await reg.registerVideo(clip, { conversationId: 'conv-upd' });
+      const store = new AnnotationStore(clip, 24);
+      await store.replaceAll([{ id: 'u1', time: 0.2, frame: 5, text: 'Check audio' }]);
+
+      const runHook = () =>
+        new Promise((resolveOut, rejectOut) => {
+          const child = spawn(process.execPath, [join(REPO_ROOT, 'scripts', 'pre_invocation_hook.mjs')], {
+            env: { ...process.env, VIDEO_ANNOTATOR_DATA_DIR: hookData },
+          });
+          let out = '';
+          child.stdout.on('data', (d) => { out += d.toString('utf-8'); });
+          child.on('error', rejectOut);
+          child.on('close', () => resolveOut(JSON.parse(out.trim() || '{}')));
+          child.stdin.end(JSON.stringify({ conversationId: 'conv-upd', lastUserInput: '看一下' }));
+        });
+
+      const h1 = await runHook();
+      assert.ok(h1.injectSteps[0].systemMessage.systemMessage.includes('Video Annotator v0.9.0 available'));
+      assert.equal(getCachedUpdateStatusSync({ dataDir: hookData, pluginJsonPath: fakePluginJson }).hook_notified_version, '0.9.0');
+
+      // New open annotation on 2nd turn should NOT duplicate the v0.9.0 update notice
+      await store.replaceAll([
+        { id: 'u1', time: 0.2, frame: 5, text: 'Check audio' },
+        { id: 'u2', time: 0.5, frame: 12, text: 'Second note' },
+      ]);
+      const h2 = await runHook();
+      assert.ok(!h2.injectSteps[0].systemMessage.systemMessage.includes('v0.9.0 available'));
+    } finally {
+      if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+      else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
+    }
+  } finally {
+    srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

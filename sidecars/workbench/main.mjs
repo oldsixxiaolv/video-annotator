@@ -26,7 +26,8 @@ import {
 } from '../../lib/registry.mjs';
 import { extractMseSegment } from '../../lib/segment.mjs';
 import { AnnotationStore, CorruptAnnotationsError } from '../../lib/store.mjs';
-import { extractWaveformPeaks, getCachedWaveformSync } from '../../lib/waveform.mjs';
+import { checkForUpdate, dismissUpdate, getCachedUpdateStatusSync } from '../../lib/updater.mjs';
+import { extractWaveformPeaks, getCachedWaveformSync, getWaveformDetail } from '../../lib/waveform.mjs';
 
 const __dirname = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -39,6 +40,7 @@ const registry = new SharedSessionRegistry();
 const waveformCacheDir = () => join(resolveDataDir(), 'waveforms');
 
 let activeWaveformAbort = null;
+let activeWaveformDetailAbort = null;
 let activePickerAbort = null;
 const activeSegmentAborts = new Map(); // slot -> AbortController
 
@@ -46,6 +48,10 @@ function cancelActiveWaveform() {
   if (activeWaveformAbort) {
     activeWaveformAbort.abort();
     activeWaveformAbort = null;
+  }
+  if (activeWaveformDetailAbort) {
+    activeWaveformDetailAbort.abort();
+    activeWaveformDetailAbort = null;
   }
 }
 
@@ -503,6 +509,36 @@ app.api('/api/session-waveform', async (data) => {
   }
 }, 'GET');
 
+app.api('/api/session-waveform-detail', async (data) => {
+  const sid = String(data.sid || '');
+  const entry = registry.getSessionSync(sid);
+  if (!entry) return jsonError('Session not found', 404);
+  if (entry.meta?.has_audio === false) {
+    return { has_audio: false, rate: 0, len: 0, b64: '' };
+  }
+  if (activeWaveformDetailAbort) {
+    activeWaveformDetailAbort.abort();
+  }
+  const ctrl = new AbortController();
+  activeWaveformDetailAbort = ctrl;
+  try {
+    const d = await getWaveformDetail(entry.video_path, {
+      numBars: 160,
+      duration: entry.meta?.duration || 0,
+      cacheDir: waveformCacheDir(),
+      signal: ctrl.signal,
+    });
+    if (d.aborted) return { has_audio: false, rate: 0, len: 0, b64: '', aborted: true };
+    if (!d.has_audio || !d.data || d.data.length === 0) {
+      return { has_audio: false, rate: 0, len: 0, b64: '' };
+    }
+    const b64 = Buffer.from(d.data.buffer, d.data.byteOffset, d.data.byteLength).toString('base64');
+    return { has_audio: true, rate: d.rate, len: d.data.length, b64 };
+  } finally {
+    if (activeWaveformDetailAbort === ctrl) activeWaveformDetailAbort = null;
+  }
+}, 'GET');
+
 app.api('/api/session-annotations', async (data) => {
   const sid = String(data.sid || '');
   const entry = registry.getSessionSync(sid);
@@ -574,6 +610,21 @@ app.api('/api/ensure-ffmpeg', async () => {
   }
 }, 'POST');
 
+app.api('/api/update-status', async (data) => {
+  const force = String(data.force || '') === '1' || data.force === true;
+  if (force) return await checkForUpdate({ force: true });
+  return getCachedUpdateStatusSync();
+}, 'GET');
+
+app.api('/api/update-dismiss', async (data) => {
+  const mode = String(data.mode || 'snooze') === 'skip' ? 'skip' : 'snooze';
+  return dismissUpdate({
+    mode,
+    version: String(data.version || ''),
+    hours: Number(data.hours) || 24,
+  });
+}, 'POST');
+
 app.api('/api/parent-review-action', async (data) => {
   try {
     const parentSid = String(data.parent_sid || '');
@@ -613,6 +664,9 @@ server.timeout = 0;
 server.requestTimeout = 0;
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
+
+// Non-blocking background update check (throttled to 24h, silent on failure)
+checkForUpdate().catch(() => {});
 
 const sdkListeners = server.listeners('request');
 server.removeAllListeners('request');

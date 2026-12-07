@@ -2,7 +2,7 @@
 
 [English](./README.md) | **简体中文**
 
-面向 **AI 编程与视频编辑 Agent** 的逐帧视频批注与 `v1 ↔ v2` 分屏验收工作台 —— 纯 Node.js 零 Python 依赖，支持 **Windows / macOS / Linux 免配置自动安装 FFmpeg**，通吃 H.264 / HEVC / ProRes / MKV 全编码格式。
+逐帧视频批注与 `v1 ↔ v2` 分屏验收工作台 —— 纯 Node.js 零 Python 依赖，支持 **Windows / macOS / Linux 免配置自动安装 FFmpeg**，通吃 H.264 / HEVC / ProRes / MKV 全编码格式（当前已适配并验证运行于 **Google Antigravity**）。
 
 ![Video Annotator Workflow Demo](./assets/hero-demo.svg)
 
@@ -14,45 +14,28 @@
 - **全编码格式流畅播放（零黑屏、零长连接）** — 标准 H.264/WebM 零转码开销；遇到 **HEVC / `hev1`、Apple ProRes `.mov`、10-bit、`.mkv`、AC3/EAC3/DTS/PCM** 或奇数分辨率时，自动通过无状态 MSE fMP4 切片按需极速转码播放。
 - **逐帧画框箭头 + Premiere 式缩放细条** — 画面直接拖拽画红框（`▭ 框选`）与方向箭头（`↗ 箭头`）；底部内置 PR 式时间轴缩放细条（拖两端伸缩、拖中间平移、最高放大至一屏约 30 帧），支持鼠标滚轮与触控板双指捏合平滑缩放、点击时间码/帧号直跳以及 `30` 步 `Cmd/Ctrl + Z` 撤销重做。
 - **`v1 ↔ v2` 新旧版本关联与分屏验收闭环** — AI 修改完成后标为「**待验收 (`needs_review`)**」并关联新旧文件（`parent_video_path`）；在工作台一键同帧分屏对比新旧画面，点「**✓ 通过**」归档，不满意点「**↩ 打回到新版**」继续迭代。
-- **标准 MCP 协议 + 内置双语界面** — 提供 5 个标准 MCP 工具（`open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`export_annotations`），界面内置 `EN / 中文` 一键切换。
+- **内置双语工作台 + MCP 工具** — 右侧内置审片工作台支持 `EN / 中文` 一键切换，配合 5 个 MCP 工具（`open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`export_annotations`）闭环协作。
 
 ---
 
-## 🚀 安装
+## 🚀 安装（Google Antigravity）
 
-### 方式一：作为标准 MCP Server 接入（Claude Code / Cursor / Windsurf / Codex 等）
-
-拉取仓库后，在任意支持 MCP 的客户端配置中注册 `mcp_server/server.mjs`：
-
-```json
-{
-  "mcpServers": {
-    "video-annotator": {
-      "command": "node",
-      "args": ["/你的绝对路径/video-annotator/mcp_server/server.mjs"]
-    }
-  }
-}
-```
-
-### 方式二：作为 Google Antigravity 插件安装（带右侧内置工作台）
-
-直接在 Antigravity 对话框发一句话：
+### 方式一：在 Antigravity 对话框直接发一句话（推荐）
 > 帮我把这个仓库安装到 Antigravity 全局插件目录并启用 Sidecar：`https://github.com/oldsixxiaolv/video-annotator`
 
-或通过命令行 / 离线压缩包安装：
+### 方式二：命令行或离线压缩包
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
-*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.5.5.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
+*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.5.6.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
 
 ---
 
 ## 🎬 三步上手
 
-1. **打开视频** — 打开工作台，直接从当前工作区、外接硬盘/U盘、本地文件夹或系统文件弹窗选择视频。
-2. **逐帧标改** — 暂停在目标帧（`Space` 或 `←`/`→`），在画面上拖出**红框 / 箭头**并输入修改意见，点「**发送给 AI**」（或直接让你的 MCP Agent 读取批注）。
-3. **分屏验收** — Agent 查看对应帧的带标注 PNG 截图并输出修改版 `v2` 后，拖动画面中间的 `⇄` 分割线同帧对比，点「**✓ 通过**」完成验收。
+1. **打开视频** — 在右侧栏点击 **`+` → `Plugins > Video Annotator`**，直接从当前工作区、外接硬盘/U盘、本地文件夹或系统文件弹窗选择视频。
+2. **逐帧标改** — 暂停在目标帧（`Space` 或 `←`/`→`），在画面上拖出**红框 / 箭头**并输入修改意见，点击右上角「**发送给 AI**」。
+3. **分屏验收** — AI 查看对应帧的带标注 PNG 截图并输出修改版 `v2` 后，拖动画面中间的 `⇄` 分割线同帧对比，点「**✓ 通过**」完成验收。
 
 ---
 
@@ -69,6 +52,11 @@ agy plugin install https://github.com/oldsixxiaolv/video-annotator
 | `[` / `]` / `C` | 上一条 / 下一条批注 / 闪切 A/B 分屏对比 |
 | `⌘/Ctrl + Z` / `⇧Z` | 撤销 / 重做画布与批注操作 |
 | `Esc` / `⌘/Ctrl + ↵` | 取消选区或弹窗 / 提交当前批注 |
+
+## 🔄 版本更新
+
+- **自动更新提醒** — 插件每 24 小时后台静默检查一次 GitHub Releases `latest.json`（3 秒超时、离线零报错零卡顿），有新版本时在顶部横幅展示更新内容、**稍后（24h）** 与 **跳过此版本**。
+- **手动检查 / 升级** — 可直接在对话里让 AI 调用 `check_for_updates(force=true)`，或重新安装最新 Release 压缩包。所有批注、波形缓存与 FFmpeg 均存放在独立的 `<plugin_data>` 目录中，升级插件目录不会丢失数据。
 
 ## License
 
