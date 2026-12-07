@@ -3129,14 +3129,16 @@ function renderUpdateBanner() {
   }
 }
 
-async function pollUpdateStatusOnce() {
+async function pollUpdateStatusOnce(force = false) {
   try {
-    const res = await apiFetch('/api/update-status', { timeoutMs: 2000 });
+    const res = await apiFetch(force ? '/api/update-status?force=1' : '/api/update-status', {
+      timeoutMs: force ? 7000 : 2000,
+    });
     if (!res.ok) return;
     const st = await res.json();
     updateStatusCache = st;
     renderUpdateBanner();
-    // P4 fix: if startup background check is still in flight, re-poll at 4s and 15s
+    // P4 fix: if startup/background check is still in flight, re-poll at 4s and 15s
     if (st.checking && !updateFollowupScheduled) {
       updateFollowupScheduled = true;
       setTimeout(() => { updateFollowupScheduled = false; pollUpdateStatusOnce(); }, 4000);
@@ -3893,7 +3895,7 @@ async function recoverWorkbench() {
     restoreDraft(draftSnap);
     if (ok) {
       showToast(t('refreshed'));
-      pollUpdateStatusOnce();
+      pollUpdateStatusOnce(true);
     } else if (lastActivateStatus !== 401) {
       setLiveDot('offline');
       showToast(t('offlineMsg'));

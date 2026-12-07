@@ -1361,6 +1361,10 @@ test('20. Workbench fast-start MSE threshold (16 MiB), UI export menu, /api/expo
 
   // Item 1: 16 MiB Blob threshold for fast MSE first-frame on medium/large videos
   assert.match(html, /const BLOB_VIDEO_MAX_BYTES = 16 \* 1024 \* 1024;/);
+  // Refresh button triggers force update check; default auto-check interval is 6h
+  assert.match(html, /pollUpdateStatusOnce\(true\)/);
+  const updaterSrc = readFileSync(join(REPO_ROOT, 'lib', 'updater.mjs'), 'utf-8');
+  assert.match(updaterSrc, /export const CHECK_INTERVAL_MS = 6 \* 60 \* 60 \* 1000;/);
 
   // Item 2: Export dropdown UI + /api/export backend endpoint
   assert.ok(html.includes('id="btnExport"') && html.includes('id="exportMenu"'));

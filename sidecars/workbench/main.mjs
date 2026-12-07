@@ -27,7 +27,7 @@ import {
 } from '../../lib/registry.mjs';
 import { extractMseSegment } from '../../lib/segment.mjs';
 import { AnnotationStore, CorruptAnnotationsError } from '../../lib/store.mjs';
-import { applyUpdate, checkForUpdate, dismissUpdate, getCachedUpdateStatusSync, getLocalVersion } from '../../lib/updater.mjs';
+import { applyUpdate, CHECK_INTERVAL_MS, checkForUpdate, dismissUpdate, getCachedUpdateStatusSync, getLocalVersion } from '../../lib/updater.mjs';
 import { extractWaveformPeaks, getCachedWaveformSync, getWaveformDetail } from '../../lib/waveform.mjs';
 
 const __dirname = resolve(fileURLToPath(new URL('.', import.meta.url)));
@@ -636,7 +636,12 @@ app.api('/api/export', async (data) => {
 app.api('/api/update-status', async (data) => {
   const force = String(data.force || '') === '1' || data.force === true;
   if (force) return await checkForUpdate({ force: true, bootVersion: BOOT_VERSION });
-  return getCachedUpdateStatusSync({ bootVersion: BOOT_VERSION });
+  const cached = getCachedUpdateStatusSync({ bootVersion: BOOT_VERSION });
+  if (!cached.checking && (!cached.last_check_at || Date.now() - cached.last_check_at >= CHECK_INTERVAL_MS)) {
+    checkForUpdate({ bootVersion: BOOT_VERSION }).catch(() => {});
+    return { ...cached, checking: true };
+  }
+  return cached;
 }, 'GET');
 
 app.api('/api/update-dismiss', async (data) => {
