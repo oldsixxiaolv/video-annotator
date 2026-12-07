@@ -1,0 +1,75 @@
+# Video Annotator
+
+[English](./README.md) | **简体中文**
+
+面向 **AI 编程与视频编辑 Agent** 的逐帧视频批注与 `v1 ↔ v2` 分屏验收工作台 —— 纯 Node.js 零 Python 依赖，支持 **Windows / macOS / Linux 免配置自动安装 FFmpeg**，通吃 H.264 / HEVC / ProRes / MKV 全编码格式。
+
+![Video Annotator Workflow Demo](./assets/hero-demo.svg)
+
+---
+
+## ✨ 核心亮点
+
+- **跨平台零配置自动 FFmpeg（Windows / macOS / Linux）** — 电脑已有 `ffmpeg` 直接秒用（`< 1 ms`）；未安装时首次打开自动静默下载并校验独立便携版到 `<plugin_data>/bin/`，无需 `brew` / `winget` / `7z` / 管理员权限或配置 `PATH`。
+- **全编码格式流畅播放（零黑屏、零长连接）** — 标准 H.264/WebM 零转码开销；遇到 **HEVC / `hev1`、Apple ProRes `.mov`、10-bit、`.mkv`、AC3/EAC3/DTS/PCM** 或奇数分辨率时，自动通过无状态 MSE fMP4 切片按需极速转码播放。
+- **逐帧画框箭头 + Premiere 式缩放细条** — 画面直接拖拽画红框（`▭ 框选`）与方向箭头（`↗ 箭头`）；底部内置 PR 式时间轴缩放细条（拖两端伸缩、拖中间平移、最高放大至一屏约 30 帧），支持鼠标滚轮与触控板双指捏合平滑缩放、点击时间码/帧号直跳以及 `30` 步 `Cmd/Ctrl + Z` 撤销重做。
+- **`v1 ↔ v2` 新旧版本关联与分屏验收闭环** — AI 修改完成后标为「**待验收 (`needs_review`)**」并关联新旧文件（`parent_video_path`）；在工作台一键同帧分屏对比新旧画面，点「**✓ 通过**」归档，不满意点「**↩ 打回到新版**」继续迭代。
+- **标准 MCP 协议 + 内置双语界面** — 提供 5 个标准 MCP 工具（`open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`export_annotations`），界面内置 `EN / 中文` 一键切换。
+
+---
+
+## 🚀 安装
+
+### 方式一：作为标准 MCP Server 接入（Claude Code / Cursor / Windsurf / Codex 等）
+
+拉取仓库后，在任意支持 MCP 的客户端配置中注册 `mcp_server/server.mjs`：
+
+```json
+{
+  "mcpServers": {
+    "video-annotator": {
+      "command": "node",
+      "args": ["/你的绝对路径/video-annotator/mcp_server/server.mjs"]
+    }
+  }
+}
+```
+
+### 方式二：作为 Google Antigravity 插件安装（带右侧内置工作台）
+
+直接在 Antigravity 对话框发一句话：
+> 帮我把这个仓库安装到 Antigravity 全局插件目录并启用 Sidecar：`https://github.com/oldsixxiaolv/video-annotator`
+
+或通过命令行 / 离线压缩包安装：
+```bash
+agy plugin install https://github.com/oldsixxiaolv/video-annotator
+```
+*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.5.5.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
+
+---
+
+## 🎬 三步上手
+
+1. **打开视频** — 打开工作台，直接从当前工作区、外接硬盘/U盘、本地文件夹或系统文件弹窗选择视频。
+2. **逐帧标改** — 暂停在目标帧（`Space` 或 `←`/`→`），在画面上拖出**红框 / 箭头**并输入修改意见，点「**发送给 AI**」（或直接让你的 MCP Agent 读取批注）。
+3. **分屏验收** — Agent 查看对应帧的带标注 PNG 截图并输出修改版 `v2` 后，拖动画面中间的 `⇄` 分割线同帧对比，点「**✓ 通过**」完成验收。
+
+---
+
+## ⌨️ 快捷键（工作台内按 `?` 查看）
+
+| 按键 | 功能 |
+| :--- | :--- |
+| `Space` / `K` | 播放 / 暂停 |
+| `←` `→` 或 `,` `.` | 逐帧后退 / 前进 1 帧（按住 `Shift` 为 ±5 帧） |
+| `J` / `L` | 后退 1 秒 / 连按倍速播放（`1× → 4×`） |
+| `滚轮 / 捏合 / = - \` | 平滑缩放，拖细条两端伸缩、中间平移，`\` 复位 `1×` |
+| `B` / `A` / `M` | 框选工具 / 箭头工具 / 暂停并聚焦批注框 |
+| `I` / `O` / `X` | 设时间段起点 / 终点 / 清除时间段 |
+| `[` / `]` / `C` | 上一条 / 下一条批注 / 闪切 A/B 分屏对比 |
+| `⌘/Ctrl + Z` / `⇧Z` | 撤销 / 重做画布与批注操作 |
+| `Esc` / `⌘/Ctrl + ↵` | 取消选区或弹窗 / 提交当前批注 |
+
+## License
+
+MIT
