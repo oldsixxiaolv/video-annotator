@@ -3,14 +3,15 @@
  *
  * Zero-long-socket media architecture (permanently eliminates gateway 4 MiB Send-Q deadlocks & 6-socket exhaustion):
  * - Control plane: single-roundtrip `/api/activate` (<0.5ms) + 40-byte `/api/rev`.
- * - Short-video media plane (`<=96 MiB`): stateless `2 MiB` `/api/video-chunk` fetches -> client `Blob` URL (`0` sockets during playback!).
- * - Giant-video media plane (`>96 MiB`, e.g. 2GB 4K): stateless `/api/video-segment` (`ffmpeg -c copy` 6s keyframe fMP4 in ~50ms) -> client `MediaSource` (MSE) rolling buffer (`0` persistent sockets!).
+ * - Short-video media plane (`<=16 MiB`): stateless `2 MiB` `/api/video-chunk` fetches -> client `Blob` URL (`0` sockets during playback!).
+ * - Medium/large-video media plane (`>16 MiB`): stateless `/api/video-segment` (`ffmpeg -c copy` 6s keyframe fMP4 in ~50ms) -> client `MediaSource` (MSE) rolling buffer (`0` persistent sockets!).
  */
 import { readFileSync, statSync } from 'node:fs';
 import { open as fsOpen } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
+import { exportAnnotations } from '../../lib/exporter.mjs';
 import { ensureFfmpeg, getFfmpegStatusSync } from '../../lib/ffmpeg_installer.mjs';
 import { safeRegularFileStat } from '../../lib/fs_atomic.mjs';
 import { probeVideo } from '../../lib/probe.mjs';
@@ -609,6 +610,26 @@ app.api('/api/ensure-ffmpeg', async () => {
     return { ok: true, ...status };
   } catch (err) {
     return jsonError(String(err?.message || err), 500);
+  }
+}, 'POST');
+
+app.api('/api/export', async (data) => {
+  try {
+    const sid = String(data.sid || '');
+    const entry = registry.getSessionSync(sid);
+    if (!entry) return jsonError('Session not found', 404);
+    const fmt = String(data.format || '').trim().toLowerCase();
+    if (fmt !== 'markdown' && fmt !== 'srt' && fmt !== 'burned_mp4') {
+      return jsonError('Invalid export format. Expected: markdown, srt, burned_mp4', 400);
+    }
+    const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
+    const items = store.listSync();
+    if (!items.length) return jsonError('No annotations to export', 400);
+    const result = await exportAnnotations(entry.meta, items, fmt, { allowExternalOutput: false });
+    return { ok: true, ...result };
+  } catch (err) {
+    const status = err instanceof CorruptAnnotationsError ? 409 : err?.status || 500;
+    return jsonError(String(err?.message || err), status);
   }
 }, 'POST');
 

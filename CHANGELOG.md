@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.6.0
+### English
+- Faster first-frame startup & lower memory on medium videos: lowered the in-RAM Blob threshold from `96 MiB` to `16 MiB` so videos larger than `16 MiB` stream immediately via stateless 6-second keyframe fMP4 MSE segments instead of downloading the entire file into RAM first.
+- One-click **Export** menu directly in the Workbench header (`Markdown Report (.md)`, `Subtitles (.srt)`, and `Burned-in Video (.mp4)`): auto-saves pending edits, exports safely next to the source video via `POST /api/export`, copies the output path, and supports bilingual EN/ZH labels.
+
+### 中文
+- 中等体积视频首帧秒开并显著降低内存占用：将内存 Blob 阈值从 `96 MiB` 降至 `16 MiB`，超过 `16 MiB` 的视频直接走无状态 6 秒关键帧 fMP4 MSE 分段播放，无需整片拉入内存。
+- 工作台顶栏新增一键 **导出 / Export** 下拉菜单（支持 `Markdown 报告 (.md)`、`字幕文件 (.srt)` 与 `烧录批注视频 (.mp4)`）：导出前自动保存草稿，通过 `POST /api/export` 安全输出至原视频同目录并自动复制输出路径。
+
 ## v0.5.8
 ### English
 - Fix Windows CI & folder browsing: prevent cross-drive `relative()` bypasses, list non-system Windows drives (`D:`–`Z:`) in shortcuts, and fix Windows temp-path test confinement.

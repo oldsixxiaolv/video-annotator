@@ -109,6 +109,37 @@
   }
   @keyframes va-spin { to { transform: rotate(360deg); } }
   #btnRefresh.spinning svg { animation: va-spin 600ms linear infinite; }
+  .export-wrap {
+    position: relative;
+    display: inline-flex;
+  }
+  .export-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 35;
+    min-width: 176px;
+    padding: 4px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--hairline-strong);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .export-menu.open { display: flex; }
+  .export-menu button {
+    width: 100%;
+    justify-content: flex-start;
+    padding: 6px 9px;
+    font-size: 12px;
+    border-radius: 6px;
+    color: var(--text);
+  }
+  .export-menu button:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
 
   /* ── Buttons ── */
   button {
@@ -483,6 +514,17 @@
         <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
         <span id="refreshBtnLabel">刷新</span>
       </button>
+      <div class="export-wrap" id="exportWrap">
+        <button class="btn-subtle" id="btnExport" disabled aria-haspopup="menu" aria-expanded="false" title="导出批注 (Markdown / SRT / 烧录 MP4)">
+          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="exportBtnLabel">导出</span>
+        </button>
+        <div class="export-menu" id="exportMenu" role="menu">
+          <button type="button" role="menuitem" data-export="markdown">Markdown 报告 (.md)</button>
+          <button type="button" role="menuitem" data-export="srt">字幕文件 (.srt)</button>
+          <button type="button" role="menuitem" data-export="burned_mp4">烧录批注视频 (.mp4)</button>
+        </div>
+      </div>
       <button class="btn-subtle" id="btnShortcuts" title="快捷键 (?)" aria-label="快捷键" style="font-family:var(--mono);padding:5px 8px;">?</button>
     </div>
     <button class="btn-primary" id="btnSendToAI" disabled title="发送待改批注给 AI">
@@ -665,6 +707,14 @@ const I18N = {
     compareTitle: '同帧分屏对比 (C)',
     refresh: '刷新',
     refreshTitle: '刷新恢复工作台 (Shift+R)',
+    export: '导出',
+    exportTitle: '导出批注 (Markdown / SRT / 烧录 MP4)',
+    exporting: '导出中…',
+    exportMd: 'Markdown 报告 (.md)',
+    exportSrt: '字幕文件 (.srt)',
+    exportMp4: '烧录批注视频 (.mp4)',
+    exportDone: (name) => `已导出：${name}`,
+    exportFail: (msg) => `导出失败：${msg}`,
     shortcutsBtnTitle: '快捷键 (?)',
     sendAI: '发送给 AI',
     sendAICount: (n) => `发送给 AI (${n})`,
@@ -832,6 +882,14 @@ const I18N = {
     compareTitle: 'Frame-locked A/B split compare (C)',
     refresh: 'Refresh',
     refreshTitle: 'Refresh & recover workbench (Shift+R)',
+    export: 'Export',
+    exportTitle: 'Export annotations (Markdown / SRT / Burned MP4)',
+    exporting: 'Exporting…',
+    exportMd: 'Markdown Report (.md)',
+    exportSrt: 'Subtitles (.srt)',
+    exportMp4: 'Burned-in Video (.mp4)',
+    exportDone: (name) => `Exported: ${name}`,
+    exportFail: (msg) => `Export failed: ${msg}`,
     shortcutsBtnTitle: 'Shortcuts (?)',
     sendAI: 'Send to AI',
     sendAICount: (n) => `Send to AI (${n})`,
@@ -1048,6 +1106,10 @@ const btnCompare = document.getElementById('btnCompare');
 const compareBtnLabel = document.getElementById('compareBtnLabel');
 const btnRefresh = document.getElementById('btnRefresh');
 const refreshBtnLabel = document.getElementById('refreshBtnLabel');
+const exportWrap = document.getElementById('exportWrap');
+const btnExport = document.getElementById('btnExport');
+const exportBtnLabel = document.getElementById('exportBtnLabel');
+const exportMenu = document.getElementById('exportMenu');
 const btnShortcuts = document.getElementById('btnShortcuts');
 const shortcutsBackdrop = document.getElementById('shortcutsBackdrop');
 const shortcutsTitleText = document.getElementById('shortcutsTitleText');
@@ -1159,6 +1221,7 @@ let pickerAbort = null;
 let finderAbort = null;
 let persistInFlight = false;
 let persistPending = false;
+let exportInFlight = false;
 let revPollTimer = null;
 let revCheckInFlight = false;
 let mediaAutoRetryKey = '';
@@ -1178,7 +1241,7 @@ function getSidecarToken() {
   return new URLSearchParams(window.location.search).get('token') || '';
 }
 
-const BLOB_VIDEO_MAX_BYTES = 96 * 1024 * 1024; // <=96 MiB browser-native loads via 2 MiB chunks into RAM Blob (0 sockets!)
+const BLOB_VIDEO_MAX_BYTES = 16 * 1024 * 1024; // <=16 MiB browser-native loads via 2 MiB chunks into RAM Blob (0 sockets!)
 const TRANSCODE_AV_MIME = 'video/mp4; codecs="avc1.42E01F, mp4a.40.2"';
 const TRANSCODE_VO_MIME = 'video/mp4; codecs="avc1.42E01F"';
 const videoControllers = new WeakMap();
@@ -1235,8 +1298,8 @@ function seekOnMetadata(el, state, restoreTime) {
 
 /**
  * Universal zero-long-socket media loader:
- * - Browser-native <= 96 MiB: sequential 2 MiB /api/video-chunk -> RAM Blob URL (0 sockets!).
- * - Browser-native > 96 MiB: `-c copy` keyframe fMP4 segments via MediaSource (MSE).
+ * - Browser-native <= 16 MiB: sequential 2 MiB /api/video-chunk -> RAM Blob URL (0 sockets!).
+ * - Browser-native > 16 MiB: `-c copy` keyframe fMP4 segments via MediaSource (MSE).
  * - Non-native codecs (HEVC/hev1, ProRes, 10-bit, MKV, AC3/DTS, odd-dim): automatic `transcode=1`
  *   ultrafast H.264+AAC fMP4 segments via MediaSource (MSE) — 0 black screens, 0 persistent sockets!
  */
@@ -1272,7 +1335,7 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
   };
   videoControllers.set(el, state);
 
-  // Path A: Browser-native <= 96 MiB -> fast sequential 2 MiB chunk fetch into RAM Blob URL
+  // Path A: Browser-native <= 16 MiB -> fast sequential 2 MiB chunk fetch into RAM Blob URL
   if (!useTranscode && totalBytes > 0 && totalBytes <= BLOB_VIDEO_MAX_BYTES) {
     try {
       const chunks = [];
@@ -3236,6 +3299,8 @@ function renderComments() {
   countPill.textContent = String(annotations.length);
   btnSendToAI.disabled = Boolean(sidecarCorruptMsg) || openCount === 0;
   sendAILabel.textContent = openCount > 0 ? t('sendAICount', openCount) : t('sendAI');
+  btnExport.disabled = exportInFlight || !sessionId || annotations.length === 0 || Boolean(sidecarCorruptMsg);
+  exportBtnLabel.textContent = exportInFlight ? t('exporting') : t('export');
 
   if (sidecarCorruptMsg) {
     corruptBanner.classList.add('visible');
@@ -4160,6 +4225,56 @@ btnClearSelection.onclick = () => {
 btnCancelEdit.onclick = cancelEdit;
 btnSubmit.onclick = submitComment;
 btnSendToAI.onclick = sendBatchToAI;
+
+function closeExportMenu() {
+  exportMenu.classList.remove('open');
+  btnExport.setAttribute('aria-expanded', 'false');
+}
+
+async function runExport(format) {
+  closeExportMenu();
+  if (exportInFlight || !sessionId || !annotations.length) return;
+  exportInFlight = true;
+  renderComments();
+  try {
+    const saved = await persistAnnotations();
+    if (!saved) throw new Error(t('saveFailed'));
+    const res = await apiFetch('/api/export', {
+      method: 'POST',
+      timeoutMs: format === 'burned_mp4' ? 300000 : 15000,
+      body: JSON.stringify({ sid: sessionId, format }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+    const outPath = String(body.output_path || '');
+    const fileName = outPath.split(/[\\/]/).pop() || outPath;
+    if (outPath && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(outPath).catch(() => {});
+    }
+    showToast(t('exportDone', fileName));
+  } catch (err) {
+    showToast(t('exportFail', err?.message || String(err)));
+  } finally {
+    exportInFlight = false;
+    renderComments();
+  }
+}
+
+btnExport.onclick = (e) => {
+  e.stopPropagation();
+  if (btnExport.disabled) return;
+  const open = !exportMenu.classList.contains('open');
+  exportMenu.classList.toggle('open', open);
+  btnExport.setAttribute('aria-expanded', open ? 'true' : 'false');
+};
+exportMenu.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-export]');
+  if (!btn) return;
+  runExport(btn.dataset.export);
+});
+document.addEventListener('click', (e) => {
+  if (exportMenu.classList.contains('open') && !exportWrap.contains(e.target)) closeExportMenu();
+});
 commentInput.addEventListener('input', updateComposerControls);
 commentInput.addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229) return;
@@ -4190,6 +4305,11 @@ function applyLanguage() {
   btnCompare.title = t('compareTitle');
   refreshBtnLabel.textContent = t('refresh');
   btnRefresh.title = t('refreshTitle');
+  exportBtnLabel.textContent = exportInFlight ? t('exporting') : t('export');
+  btnExport.title = t('exportTitle');
+  exportMenu.querySelector('button[data-export="markdown"]').textContent = t('exportMd');
+  exportMenu.querySelector('button[data-export="srt"]').textContent = t('exportSrt');
+  exportMenu.querySelector('button[data-export="burned_mp4"]').textContent = t('exportMp4');
   btnShortcuts.title = t('shortcutsBtnTitle');
   btnSendToAI.title = t('sendAITitle');
   compareTagA.textContent = t('compareA');
@@ -4247,6 +4367,7 @@ btnToggleSingleKeys.onclick = () => {
 
 function handleEscapeAction() {
   if (jumpMode !== null) { closeJumpInput(); return true; }
+  if (exportMenu.classList.contains('open')) { closeExportMenu(); return true; }
   if (shortcutsBackdrop.classList.contains('open')) { shortcutsBackdrop.classList.remove('open'); return true; }
   if (pickerBackdrop.classList.contains('open')) {
     closePicker();

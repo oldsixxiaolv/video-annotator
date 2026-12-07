@@ -1,5 +1,5 @@
 /**
- * Full-stack native Node.js test suite for Video Annotator v0.5.8.
+ * Full-stack native Node.js test suite for Video Annotator v0.6.0.
  * Zero external dependencies — uses built-in `node:test` and `node:assert/strict`.
  */
 import assert from 'node:assert/strict';
@@ -349,7 +349,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.5.8');
+    assert.equal(expectedVersion, '0.6.0');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
@@ -1350,4 +1350,33 @@ test('19. Hardening: AppleDouble/LongLink tar filter, GitHub API digest fallback
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('20. Workbench fast-start MSE threshold (16 MiB), UI export menu, /api/export route, and EN/ZH I18N parity', () => {
+  const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'web/index.html must have inline script');
+  // Parse-check full inline script syntax
+  new Function(scriptMatch[1]);
+
+  // Item 1: 16 MiB Blob threshold for fast MSE first-frame on medium/large videos
+  assert.match(html, /const BLOB_VIDEO_MAX_BYTES = 16 \* 1024 \* 1024;/);
+
+  // Item 2: Export dropdown UI + /api/export backend endpoint
+  assert.ok(html.includes('id="btnExport"') && html.includes('id="exportMenu"'));
+  for (const fmt of ['markdown', 'srt', 'burned_mp4']) {
+    assert.ok(html.includes(`data-export="${fmt}"`), `missing data-export="${fmt}"`);
+  }
+  const sidecarSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'workbench', 'main.mjs'), 'utf-8');
+  assert.match(sidecarSrc, /app\.api\('\/api\/export',/);
+  assert.match(sidecarSrc, /exportAnnotations\(entry\.meta,\s*items,\s*fmt,\s*\{\s*allowExternalOutput:\s*false\s*\}\)/);
+
+  // Exact EN/ZH I18N key parity
+  const i18nMatch = scriptMatch[1].match(/const I18N = (\{[\s\S]*?\n\});/);
+  assert.ok(i18nMatch, 'I18N object must exist');
+  const ctx = vm.createContext({});
+  const i18n = vm.runInContext(`(${i18nMatch[1]})`, ctx);
+  const zhKeys = Object.keys(i18n.zh).sort();
+  const enKeys = Object.keys(i18n.en).sort();
+  assert.deepEqual(zhKeys, enKeys, 'I18N.zh and I18N.en keys must match exactly');
 });
