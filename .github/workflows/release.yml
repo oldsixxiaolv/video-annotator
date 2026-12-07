@@ -51,23 +51,46 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Package release zip and generate latest.json
+      - name: Verify version parity, build manifest, zip, tgz, and latest.json
         env:
           TAG_NAME: ${{ github.ref_name }}
           REPO_SLUG: ${{ github.repository }}
         run: |
           VERSION="${TAG_NAME#v}"
           ZIP_NAME="video-annotator-${TAG_NAME}.zip"
-          mkdir -p dist
-          git archive --format=zip --output="dist/${ZIP_NAME}" HEAD -- . ':!.github' ':!tests'
-          SHA256=$(sha256sum "dist/${ZIP_NAME}" | awk '{print $1}')
+          TGZ_NAME="video-annotator-${TAG_NAME}.tgz"
+          mkdir -p dist stage
+          # Verify plugin.json version strictly matches tag
+          PKG_VER=$(node -e "console.log(JSON.parse(require('fs').readFileSync('plugin.json','utf8')).version)")
+          if [ "$PKG_VER" != "$VERSION" ]; then
+            echo "ERROR: plugin.json version ($PKG_VER) != tag ($VERSION)" >&2
+            exit 1
+          fi
+          git archive --format=tar HEAD -- . ':!.github' ':!tests' | tar -x -C stage
+          node -e '
+            const fs = require("fs"), path = require("path"), crypto = require("crypto");
+            const files = {};
+            function walk(dir, rel = "") {
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const p = path.join(dir, ent.name);
+                const r = rel ? `${rel}/${ent.name}` : ent.name;
+                if (ent.isDirectory()) walk(p, r);
+                else if (ent.isFile()) files[r] = crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+              }
+            }
+            walk("stage");
+            fs.writeFileSync("stage/.va-manifest.json", JSON.stringify({ manifest_version: 1, version: process.argv[1], files }, null, 2) + "\n");
+          ' "$VERSION"
+          (cd stage && zip -qr "../dist/${ZIP_NAME}" .)
+          tar -czf "dist/${TGZ_NAME}" -C stage .
+          ZIP_SHA=$(sha256sum "dist/${ZIP_NAME}" | awk '{print $1}')
+          TGZ_SHA=$(sha256sum "dist/${TGZ_NAME}" | awk '{print $1}')
           node -e '
             const fs = require("fs");
             const ver = process.env.TAG_NAME.replace(/^v/, "");
             const tag = process.env.TAG_NAME;
             const repo = process.env.REPO_SLUG;
-            const sha = process.argv[1];
-            const zipName = process.argv[2];
+            const [zipSha, tgzSha, zipName, tgzName] = process.argv.slice(1);
             const cl = fs.existsSync("CHANGELOG.md") ? fs.readFileSync("CHANGELOG.md", "utf8") : "";
             const secMatch = cl.match(new RegExp(`##\\s+v?${ver.replace(/\./g, "\\.")}[\\s\\S]*?(?=\\n##\\s+|$)`));
             const section = secMatch ? secMatch[0] : "";
@@ -79,15 +102,18 @@ jobs:
               version: ver,
               published_at: new Date().toISOString(),
               zip_url: `https://github.com/${repo}/releases/download/${tag}/${zipName}`,
+              sha256: zipSha,
+              tgz_url: `https://github.com/${repo}/releases/download/${tag}/${tgzName}`,
+              tgz_sha256: tgzSha,
+              manifest_version: 1,
               release_url: `https://github.com/${repo}/releases/tag/${tag}`,
-              sha256: sha,
               min_node: "20",
               notes: { zh: zhNotes, en: enNotes },
               critical: false
             };
             fs.writeFileSync("dist/latest.json", JSON.stringify(latest, null, 2) + "\n");
             fs.writeFileSync("dist/release_notes.md", section.trim() || `Release ${tag}\n`);
-          ' "$SHA256" "$ZIP_NAME"
+          ' "$ZIP_SHA" "$TGZ_SHA" "$ZIP_NAME" "$TGZ_NAME"
 
       - name: Publish GitHub Release
         env:
@@ -95,10 +121,11 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           ZIP_NAME="video-annotator-${TAG_NAME}.zip"
+          TGZ_NAME="video-annotator-${TAG_NAME}.tgz"
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
-            gh release upload "${TAG_NAME}" "dist/${ZIP_NAME}" "dist/latest.json" --clobber
+            gh release upload "${TAG_NAME}" "dist/${ZIP_NAME}" "dist/${TGZ_NAME}" "dist/latest.json" --clobber
           else
-            gh release create "${TAG_NAME}" "dist/${ZIP_NAME}" "dist/latest.json" \
+            gh release create "${TAG_NAME}" "dist/${ZIP_NAME}" "dist/${TGZ_NAME}" "dist/latest.json" \
               --title "${TAG_NAME}" \
               --notes-file dist/release_notes.md
           fi

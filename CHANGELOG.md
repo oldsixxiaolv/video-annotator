@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.5.7
+### English
+- One-click in-panel self-update (`Update Now`) & chat-driven `apply_update` MCP tool: downloads `.tgz` release, verifies SHA-256, extracts with path-traversal/symlink protection, writes per-file atomically (safe on Windows), prunes obsolete manifest files without touching user files or `<plugin_data>`, auto-restores on mid-install errors, and supports 1-click rollback.
+- Restart & activation detection (`BOOT_VERSION` vs disk `plugin.json`): shows a **Restart Panel** button after install and a one-time `✅ Updated to vX.Y.Z` confirmation banner on first launch.
+- Improved update reach: PreInvocation hook now reminds once per version on any video-bound conversation (even with 0 open annotations), and frontend re-polls when background startup check is still in flight or panel regains focus.
+- Release workflow now validates `plugin.json` against the tag, embeds `.va-manifest.json`, and publishes both `.zip` and `.tgz` alongside `latest.json`.
+
+### 中文
+- 面板内一键更新（「立即更新」）与对话 `apply_update` MCP 工具：自动下载 `.tgz` 包、校验 SHA-256、纯 Node 安全解压（防路径穿越与符号链接）、逐文件原子替换（Windows 侧边栏运行中也不报占用）、按 `.va-manifest.json` 精准清理旧文件且不碰用户文件与 `<plugin_data>`、出错自动逐字节还原并支持一键回滚。
+- 更新生效检测与「重启面板」按钮：自动对比内存启动版本与磁盘版本，装完提示一键重启，重启后首次启动弹出「✅ 已更新到 vX.Y.Z」确认提示。
+- 提醒触达修复：绑定视频会话的对话即使暂无未处理批注也会按版本静默提醒一次；后台检查未完成或切回面板时自动补拉更新状态。
+- 发布流程自动校验 `plugin.json` 与 tag 一致性，生成 `.va-manifest.json` 并同步发布 `.zip`、`.tgz` 与 `latest.json`。
+
 ## v0.5.6
 ### English
 - Hi-res zoomed waveform: caches ~25 peaks/sec envelope (`.detail.bin`) with zero extra FFmpeg calls and lazy-loads crisp bars when zooming >2×.

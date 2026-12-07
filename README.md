@@ -27,7 +27,7 @@ Frame-accurate video annotation, visual markup, and `v1 ↔ v2` A/B acceptance w
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
-*(Or download `video-annotator-v0.5.6.zip` from [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) and extract to `~/.gemini/config/plugins/video-annotator/` on macOS/Linux, or `%USERPROFILE%\.gemini\config\plugins\video-annotator\` on Windows.)*
+*(Or download `video-annotator-v0.5.7.zip` from [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) and extract to `~/.gemini/config/plugins/video-annotator/` on macOS/Linux, or `%USERPROFILE%\.gemini\config\plugins\video-annotator\` on Windows.)*
 
 ---
 
@@ -55,8 +55,8 @@ agy plugin install https://github.com/oldsixxiaolv/video-annotator
 
 ## 🔄 Updates
 
-- **Automatic Notifications** — Video Annotator checks `latest.json` from GitHub Releases at most once every 24 hours in the background (3 s timeout, completely silent when offline) and shows a dismissible banner with release notes, **Later (24h)**, and **Skip Version**.
-- **Manual Check** — Ask your AI agent to run `check_for_updates(force=true)`, or re-run `agy plugin install` / extract the latest release ZIP into the plugin directory. Your annotations and cache live in `<plugin_data>` and are never touched during updates.
+- **One-Click In-Panel Update** — Video Annotator checks `latest.json` at most once every 24h in the background (3 s timeout, silent offline). Click **Update Now** in the banner to download, verify SHA-256, atomically update files (safe on Windows/macOS/Linux), and click **Restart Panel** — with one-click **Rollback** inside Release Notes.
+- **Ask AI to Update** — Tell your Antigravity agent *"Update Video Annotator"* (`check_for_updates` → `apply_update`). Your annotations, caches, and FFmpeg live in `<plugin_data>` and are never modified.
 
 ## License
 

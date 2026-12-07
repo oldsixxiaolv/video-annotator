@@ -14,7 +14,7 @@ import {
   SharedSessionRegistry,
 } from '../lib/registry.mjs';
 import { AnnotationStore } from '../lib/store.mjs';
-import { checkForUpdate } from '../lib/updater.mjs';
+import { applyUpdate, checkForUpdate } from '../lib/updater.mjs';
 
 const PKG_VERSION = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf-8')
@@ -113,6 +113,14 @@ export const TOOLS = [
       'Check if a newer Video Annotator release is available on GitHub Releases (uses 24h cache unless force=true).',
     inputSchema: objSchema({
       force: { type: 'boolean', description: 'Bypass the 24-hour cache and check immediately.' },
+    }),
+  },
+  {
+    name: 'apply_update',
+    description:
+      'Download, SHA-256 verify, and atomically install the latest Video Annotator release (or rollback=true to restore the previous backup). Only call when the user explicitly requests an update or rollback.',
+    inputSchema: objSchema({
+      rollback: { type: 'boolean', description: 'Set true to roll back to the previous backed-up version.' },
     }),
   },
 ];
@@ -309,6 +317,16 @@ export class VideoAnnotatorMCP {
 
     if (name === 'check_for_updates') {
       return await checkForUpdate({ force: Boolean(args.force) });
+    }
+
+    if (name === 'apply_update') {
+      const res = await applyUpdate({ rollback: Boolean(args.rollback) });
+      return {
+        ...res,
+        next_step: res.ok && res.needs_restart
+          ? 'Reopen the Video Annotator right pane (or reload Antigravity window for MCP) to activate the new version.'
+          : undefined,
+      };
     }
 
     throw new Error(`Unknown tool: ${name}`);

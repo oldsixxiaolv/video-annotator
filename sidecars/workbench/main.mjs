@@ -26,7 +26,7 @@ import {
 } from '../../lib/registry.mjs';
 import { extractMseSegment } from '../../lib/segment.mjs';
 import { AnnotationStore, CorruptAnnotationsError } from '../../lib/store.mjs';
-import { checkForUpdate, dismissUpdate, getCachedUpdateStatusSync } from '../../lib/updater.mjs';
+import { applyUpdate, checkForUpdate, dismissUpdate, getCachedUpdateStatusSync, getLocalVersion } from '../../lib/updater.mjs';
 import { extractWaveformPeaks, getCachedWaveformSync, getWaveformDetail } from '../../lib/waveform.mjs';
 
 const __dirname = resolve(fileURLToPath(new URL('.', import.meta.url)));
@@ -38,6 +38,8 @@ const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'
 
 const registry = new SharedSessionRegistry();
 const waveformCacheDir = () => join(resolveDataDir(), 'waveforms');
+const BOOT_VERSION = getLocalVersion();
+let updateProgress = { phase: 'idle', pct: 0, error: '', result: null };
 
 let activeWaveformAbort = null;
 let activeWaveformDetailAbort = null;
@@ -612,17 +614,50 @@ app.api('/api/ensure-ffmpeg', async () => {
 
 app.api('/api/update-status', async (data) => {
   const force = String(data.force || '') === '1' || data.force === true;
-  if (force) return await checkForUpdate({ force: true });
-  return getCachedUpdateStatusSync();
+  if (force) return await checkForUpdate({ force: true, bootVersion: BOOT_VERSION });
+  return getCachedUpdateStatusSync({ bootVersion: BOOT_VERSION });
 }, 'GET');
 
 app.api('/api/update-dismiss', async (data) => {
-  const mode = String(data.mode || 'snooze') === 'skip' ? 'skip' : 'snooze';
+  const rawMode = String(data.mode || 'snooze');
+  const mode = rawMode === 'skip' || rawMode === 'ack_installed' ? rawMode : 'snooze';
   return dismissUpdate({
     mode,
     version: String(data.version || ''),
     hours: Number(data.hours) || 24,
+    bootVersion: BOOT_VERSION,
   });
+}, 'POST');
+
+app.api('/api/update-apply', async (data) => {
+  if (updateProgress.phase === 'check' || updateProgress.phase === 'download' || updateProgress.phase === 'verify' || updateProgress.phase === 'install') {
+    return { started: false, busy: true, progress: updateProgress };
+  }
+  const rollback = Boolean(data.rollback);
+  updateProgress = { phase: rollback ? 'install' : 'check', pct: 5, error: '', result: null };
+  applyUpdate({
+    rollback,
+    onProgress: (p) => {
+      updateProgress = { ...updateProgress, ...p };
+    },
+  }).then((res) => {
+    updateProgress = {
+      phase: res.ok ? 'done' : 'error',
+      pct: res.ok ? 100 : 0,
+      error: res.ok ? '' : String(res.error || 'Update failed'),
+      result: res,
+    };
+  }).catch((err) => {
+    updateProgress = { phase: 'error', pct: 0, error: String(err?.message || err), result: { ok: false } };
+  });
+  return { started: true, progress: updateProgress };
+}, 'POST');
+
+app.api('/api/update-progress', async () => updateProgress, 'GET');
+
+app.api('/api/update-restart', async () => {
+  setTimeout(() => process.exit(0), 150);
+  return { restarting: true };
 }, 'POST');
 
 app.api('/api/parent-review-action', async (data) => {
