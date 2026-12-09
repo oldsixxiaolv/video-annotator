@@ -1,5 +1,5 @@
 /**
- * Full-stack native Node.js test suite for Video Annotator v0.7.2.
+ * Full-stack native Node.js test suite for Video Annotator v0.7.3.
  * Zero external dependencies — uses built-in `node:test` and `node:assert/strict`.
  */
 import assert from 'node:assert/strict';
@@ -368,7 +368,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.7.2');
+    assert.equal(expectedVersion, '0.7.3');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
@@ -1698,7 +1698,7 @@ test('23. 20-round audit regression guards: FFmpeg 4.1 flag, Level 4.1 MIME, Win
     // 4. Dirty-git working tree guard protects developer edits while allowing clean/managed repos
     const gitRepo = join(dir, 'dev-repo');
     mkdirSync(gitRepo, { recursive: true });
-    writeFileSync(join(gitRepo, 'plugin.json'), JSON.stringify({ name: 'video-annotator', version: '0.7.2' }));
+    writeFileSync(join(gitRepo, 'plugin.json'), JSON.stringify({ name: 'video-annotator', version: '0.7.3' }));
     try {
       await execFileAsync('git', ['init', gitRepo], { env: AUGMENTED_ENV, timeout: 5000 });
       const dirtyRes = await applyUpdate({ pluginRoot: gitRepo, dataDir: join(dir, 'data') });
@@ -1716,7 +1716,7 @@ test('23. 20-round audit regression guards: FFmpeg 4.1 flag, Level 4.1 MIME, Win
     new Function(scriptMatch[1]);
     for (const snippet of [
       'pendingHotReloadStamp',
-      '(pa.time || 0) - compareOffsetSec',
+      '(pa.time || 0) - cmp.offsetSec',
       'if (!(loopRangeEnabled && getActiveLoopSpan())) activeId = null;',
       "ms.readyState === 'open'",
       'reportSegErr',

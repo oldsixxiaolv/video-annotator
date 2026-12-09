@@ -474,6 +474,39 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     assert.equal(persisted.text, 'E2E browser smoke box');
     assert.ok(persisted.box && persisted.box.w > 0.2 && persisted.box.h > 0.2, `expected drawn box persisted, got ${JSON.stringify(persisted.box)}`);
 
+    // 4b. Real mouse drag in Arrow tool + Loop I/O toggle check -> verify arrow persisted on disk!
+    await cdp.eval(`document.getElementById('btnToolArrow').click()`, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x2, y: y1, button: 'left', clickCount: 1 }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y2, buttons: 1 }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y2, button: 'left', clickCount: 1 }, sessionId);
+    await cdp.eval(
+      `(() => {
+        const inp = document.getElementById('commentInput');
+        inp.value = 'E2E arrow note';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('btnSubmit').click();
+      })()`,
+      sessionId
+    );
+    const arrowItem = await waitUntil(() => {
+      const items = store.listSync();
+      return items.find((a) => a.text === 'E2E arrow note') || null;
+    }, 6000, 'arrow annotation persisted on disk');
+    assert.ok(arrowItem.arrow && Math.hypot(arrowItem.arrow.x2 - arrowItem.arrow.x1, arrowItem.arrow.y2 - arrowItem.arrow.y1) > 0.2, `expected drawn arrow persisted, got ${JSON.stringify(arrowItem.arrow)}`);
+
+    const loopToggleOk = await cdp.eval(
+      `(() => {
+        const btn = document.getElementById('btnLoopRange');
+        btn.click();
+        const on = btn.classList.contains('btn-compare-active');
+        btn.click();
+        const off = !btn.classList.contains('btn-compare-active');
+        return { on, off };
+      })()`,
+      sessionId
+    );
+    assert.deepEqual(loopToggleOk, { on: true, off: true });
+
     // 5. Export menu blocks single-key Space playback shortcut while open
     const exportGuardOk = await cdp.eval(
       `(() => {
@@ -517,6 +550,21 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     for (const b of narrowAudit.btns) {
       assert.ok(b.w > 6 && b.h > 6 && b.insideTag && b.right <= 341, `A/B toolbar button clipped: ${JSON.stringify(b)}`);
     }
+
+    // 7. Exit A/B compare via button -> verify atomic cmp state reset & HUD hidden
+    const exitedOk = await cdp.eval(
+      `(() => {
+        document.getElementById('btnExitCompare').click();
+        return {
+          hudActive: document.getElementById('compareHud').classList.contains('active'),
+          cmpSid: cmp.sid,
+          cmpDiff: cmp.diffMode,
+          cmpOffset: cmp.offsetSec,
+        };
+      })()`,
+      sessionId
+    );
+    assert.deepEqual(exitedOk, { hudActive: false, cmpSid: null, cmpDiff: false, cmpOffset: 0 });
 
     assert.deepEqual(uncaught, [], `Uncaught browser JS exceptions: ${JSON.stringify(uncaught)}`);
   } finally {

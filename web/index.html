@@ -707,6 +707,14 @@
 <div class="toast" id="toast"></div>
 
 <script>
+/* ── Workbench Section Index (search "// ──" to jump) ────────────────────
+ * 1. I18N Dictionary                  7. Undo / Redo History Stack
+ * 2. DOM References ($)               8. Direct Timecode / Frame Jump
+ * 3. Application State & Resetters    9. Canvas Box / Arrow Pointer Drawing
+ * 4. Helpers & API Client / MSE      10. Timeline Scrubbing & Zoombar
+ * 5. Transport & Media Lifecycle     11. Annotations Persistence & Rendering
+ * 6. A/B Split Compare (cmp)         12. Session Activation, Sync, Picker, Shortcuts
+ * ─────────────────────────────────────────────────────────────────────── */
 const I18N = {
   zh: {
     open: '打开',
@@ -806,8 +814,6 @@ const I18N = {
     updateAvail: (lat, cur) => `🎉 Video Annotator v${lat} 可用（当前 v${cur}）`,
     updateNotesBtn: '更新内容',
     updateNowBtn: '立即更新',
-    updateCopyGitBtn: '复制 git pull',
-    updateCopiedGitToast: '已复制 git pull origin main',
     updateLaterBtn: '稍后',
     updateSkipBtn: '跳过此版本',
     updateNoNotes: '查看 GitHub Releases 获取完整更新说明。',
@@ -993,8 +999,6 @@ const I18N = {
     updateAvail: (lat, cur) => `🎉 Video Annotator v${lat} available (current v${cur})`,
     updateNotesBtn: 'Release Notes',
     updateNowBtn: 'Update Now',
-    updateCopyGitBtn: 'Copy git pull',
-    updateCopiedGitToast: 'Copied git pull origin main',
     updateLaterBtn: 'Later',
     updateSkipBtn: 'Skip',
     updateNoNotes: 'Visit GitHub Releases for full release notes.',
@@ -1099,95 +1103,53 @@ function t(key, ...args) {
 }
 
 // ── DOM References ──────────────────────────────────────────────────
-const player = document.getElementById('player');
-const comparePlayer = document.getElementById('comparePlayer');
-const compareHud = document.getElementById('compareHud');
-const compareDivider = document.getElementById('compareDivider');
-const compareTagA = document.getElementById('compareTagA');
-const compareTagB = document.getElementById('compareTagB');
-const btnExitCompare = document.getElementById('btnExitCompare');
-const viewport = document.getElementById('viewport');
-const videoFrame = document.getElementById('videoFrame');
-const overlay = document.getElementById('overlay');
-const ctx = overlay.getContext('2d');
-const waveformCanvas = document.getElementById('waveformCanvas');
-const wfCtx = waveformCanvas.getContext('2d');
-const transportPanel = document.getElementById('transportPanel');
-const timeline = document.getElementById('timeline');
-const tlRangeStart = document.getElementById('tlRangeStart');
-const tlRangeEnd = document.getElementById('tlRangeEnd');
-const zoombar = document.getElementById('zoombar');
-const zoombarMarks = document.getElementById('zoombarMarks');
-const zbCtx = zoombarMarks.getContext('2d');
-const zoombarThumb = document.getElementById('zoombarThumb');
-const trackFill = document.getElementById('trackFill');
-const trackRange = document.getElementById('trackRange');
-const pinsLayer = document.getElementById('pinsLayer');
-const playhead = document.getElementById('playhead');
-const iconPlay = document.getElementById('iconPlay');
-const iconPause = document.getElementById('iconPause');
-const timeNow = document.getElementById('timeNow');
-const jumpInput = document.getElementById('jumpInput');
-const timeTotal = document.getElementById('timeTotal');
-const frameNow = document.getElementById('frameNow');
-const btnZoomCycle = document.getElementById('btnZoomCycle');
-const btnLoopRange = document.getElementById('btnLoopRange');
-const btnSpeedCycle = document.getElementById('btnSpeedCycle');
-const btnCompareDiff = document.getElementById('btnCompareDiff');
-const btnOffsetMinus = document.getElementById('btnOffsetMinus');
-const btnOffsetReset = document.getElementById('btnOffsetReset');
-const btnOffsetPlus = document.getElementById('btnOffsetPlus');
-const liveDot = document.getElementById('liveDot');
-const sessionSelect = document.getElementById('sessionSelect');
-const btnOpenPicker = document.getElementById('btnOpenPicker');
-const openPickerLabel = document.getElementById('openPickerLabel');
-const btnCompare = document.getElementById('btnCompare');
-const compareBtnLabel = document.getElementById('compareBtnLabel');
-const btnRefresh = document.getElementById('btnRefresh');
-const refreshBtnLabel = document.getElementById('refreshBtnLabel');
-const exportWrap = document.getElementById('exportWrap');
-const btnExport = document.getElementById('btnExport');
-const exportBtnLabel = document.getElementById('exportBtnLabel');
-const exportMenu = document.getElementById('exportMenu');
-const btnShortcuts = document.getElementById('btnShortcuts');
-const shortcutsBackdrop = document.getElementById('shortcutsBackdrop');
-const shortcutsTitleText = document.getElementById('shortcutsTitleText');
-const shortcutsGrid = document.getElementById('shortcutsGrid');
-const btnCloseShortcuts = document.getElementById('btnCloseShortcuts');
-const btnToggleLang = document.getElementById('btnToggleLang');
-const btnToggleSingleKeys = document.getElementById('btnToggleSingleKeys');
-const btnSendToAI = document.getElementById('btnSendToAI');
-const sendAILabel = document.getElementById('sendAILabel');
-const ffmpegBanner = document.getElementById('ffmpegBanner');
-const updateBanner = document.getElementById('updateBanner');
-const corruptBanner = document.getElementById('corruptBanner');
-const parentReviewBanner = document.getElementById('parentReviewBanner');
-const composerTc = document.getElementById('composerTc');
-const btnToolBox = document.getElementById('btnToolBox');
-const btnToolArrow = document.getElementById('btnToolArrow');
-const btnSpanToggle = document.getElementById('btnSpanToggle');
-const btnClearSelection = document.getElementById('btnClearSelection');
-const commentInput = document.getElementById('commentInput');
-const composerHint = document.getElementById('composerHint');
-const btnCancelEdit = document.getElementById('btnCancelEdit');
-const btnSubmit = document.getElementById('btnSubmit');
-const submitLabel = document.getElementById('submitLabel');
-const railTitleText = document.getElementById('railTitleText');
-const countPill = document.getElementById('countPill');
-const commentsList = document.getElementById('commentsList');
-const toastEl = document.getElementById('toast');
-const pickerBackdrop = document.getElementById('pickerBackdrop');
-const pickerTitleText = document.getElementById('pickerTitleText');
-const btnBrowseFinder = document.getElementById('btnBrowseFinder');
-const browseNativeLabel = document.getElementById('browseNativeLabel');
-const btnClosePicker = document.getElementById('btnClosePicker');
-const tabRecentVideos = document.getElementById('tabRecentVideos');
-const tabBrowseFolders = document.getElementById('tabBrowseFolders');
-const folderShortcuts = document.getElementById('folderShortcuts');
-const pickerPathInput = document.getElementById('pickerPathInput');
-const btnLoadPath = document.getElementById('btnLoadPath');
-const pickerSubhead = document.getElementById('pickerSubhead');
-const pickerList = document.getElementById('pickerList');
+const $ = (id) => document.getElementById(id);
+function el(tag, cls = '', text = null, props = null) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== null && text !== undefined) n.textContent = text;
+  if (props) {
+    const { style, ...rest } = props;
+    if (style) n.style.cssText = style;
+    Object.assign(n, rest);
+  }
+  return n;
+}
+// Viewport & A/B Compare
+const player = $('player'), comparePlayer = $('comparePlayer'), compareHud = $('compareHud'),
+  compareDivider = $('compareDivider'), compareTagA = $('compareTagA'), compareTagB = $('compareTagB'),
+  btnExitCompare = $('btnExitCompare'), btnCompareDiff = $('btnCompareDiff'),
+  btnOffsetMinus = $('btnOffsetMinus'), btnOffsetReset = $('btnOffsetReset'), btnOffsetPlus = $('btnOffsetPlus'),
+  viewport = $('viewport'), videoFrame = $('videoFrame'), overlay = $('overlay'), ctx = overlay.getContext('2d');
+// Timeline, Waveform & Transport
+const waveformCanvas = $('waveformCanvas'), wfCtx = waveformCanvas.getContext('2d'),
+  transportPanel = $('transportPanel'), timeline = $('timeline'), tlRangeStart = $('tlRangeStart'), tlRangeEnd = $('tlRangeEnd'),
+  zoombar = $('zoombar'), zoombarMarks = $('zoombarMarks'), zbCtx = zoombarMarks.getContext('2d'), zoombarThumb = $('zoombarThumb'),
+  trackFill = $('trackFill'), trackRange = $('trackRange'), pinsLayer = $('pinsLayer'), playhead = $('playhead'),
+  iconPlay = $('iconPlay'), iconPause = $('iconPause'), timeNow = $('timeNow'), jumpInput = $('jumpInput'),
+  timeTotal = $('timeTotal'), frameNow = $('frameNow'), btnZoomCycle = $('btnZoomCycle'),
+  btnLoopRange = $('btnLoopRange'), btnSpeedCycle = $('btnSpeedCycle');
+// Header, Export & Banners
+const liveDot = $('liveDot'), sessionSelect = $('sessionSelect'), btnOpenPicker = $('btnOpenPicker'),
+  openPickerLabel = $('openPickerLabel'), btnCompare = $('btnCompare'), compareBtnLabel = $('compareBtnLabel'),
+  btnRefresh = $('btnRefresh'), refreshBtnLabel = $('refreshBtnLabel'), exportWrap = $('exportWrap'),
+  btnExport = $('btnExport'), exportBtnLabel = $('exportBtnLabel'), exportMenu = $('exportMenu'),
+  btnShortcuts = $('btnShortcuts'), btnSendToAI = $('btnSendToAI'), sendAILabel = $('sendAILabel'),
+  ffmpegBanner = $('ffmpegBanner'), updateBanner = $('updateBanner'),
+  corruptBanner = $('corruptBanner'), parentReviewBanner = $('parentReviewBanner'), toastEl = $('toast');
+// Composer & Comments Rail
+const composerTc = $('composerTc'), btnToolBox = $('btnToolBox'), btnToolArrow = $('btnToolArrow'),
+  btnSpanToggle = $('btnSpanToggle'), btnClearSelection = $('btnClearSelection'), commentInput = $('commentInput'),
+  composerHint = $('composerHint'), btnCancelEdit = $('btnCancelEdit'), btnSubmit = $('btnSubmit'),
+  submitLabel = $('submitLabel'), railTitleText = $('railTitleText'), countPill = $('countPill'), commentsList = $('commentsList');
+// Picker & Shortcuts Modals
+const shortcutsBackdrop = $('shortcutsBackdrop'), shortcutsTitleText = $('shortcutsTitleText'),
+  shortcutsGrid = $('shortcutsGrid'), btnCloseShortcuts = $('btnCloseShortcuts'),
+  btnToggleLang = $('btnToggleLang'), btnToggleSingleKeys = $('btnToggleSingleKeys'),
+  pickerBackdrop = $('pickerBackdrop'), pickerTitleText = $('pickerTitleText'), btnBrowseFinder = $('btnBrowseFinder'),
+  browseNativeLabel = $('browseNativeLabel'), btnClosePicker = $('btnClosePicker'),
+  tabRecentVideos = $('tabRecentVideos'), tabBrowseFolders = $('tabBrowseFolders'), folderShortcuts = $('folderShortcuts'),
+  pickerPathInput = $('pickerPathInput'), btnLoadPath = $('btnLoadPath'), pickerSubhead = $('pickerSubhead'), pickerList = $('pickerList');
 
 // ── Single-Source Application State ─────────────────────────────────
 const sidecarMode = Boolean(window.sidecar && typeof window.sidecar.fetch === 'function');
@@ -1196,86 +1158,43 @@ const currentConvId =
   new URLSearchParams(window.location.search).get('conversationId') ||
   '';
 
-let sessionId = null;
-let sessionsList = [];
+// 1) Session, Revisions & Banners
+let sessionId = null, sessionsList = [], annotations = [], serverBaseStates = {};
 let meta = { name: '', fps: 30, duration: 0, width: 1920, height: 1080, size_bytes: 0, mtime_ms: 0 };
-let annotations = [];
-let serverBaseStates = {};
-let lastKnownRev = '';
-let pendingHotReloadStamp = '';
-let sidecarCorruptMsg = '';
-let parentReview = null;
-let prevSnapshot = null;
-let activeParentAnnId = null;
-let lastFfmpegStatus = null;
-let ffmpegInstallRunning = false;
-let updateStatusCache = null;
-let updateNotesExpanded = false;
-let updateRunState = null; // { phase, pct, error, result }
-let updateProgTimer = null;
-let updateFollowupScheduled = false;
+let lastKnownRev = '', pendingHotReloadStamp = '', annVersion = 0;
+let sidecarCorruptMsg = '', parentReview = null, prevSnapshot = null, activeParentAnnId = null;
+let lastFfmpegStatus = null, ffmpegInstallRunning = false;
+let updateStatusCache = null, updateNotesExpanded = false, updateRunState = null, updateProgTimer = null, updateFollowupScheduled = false;
 const transcodeSessions = new Set();
 
-let timelineZoom = 1;
-let timelineViewStart = 0;
-let userViewLock = false;
-let lastPlayheadSec = 0;
+// 2) A/B Split Compare (single cohesive state object + atomic reset)
+const cmp = { sid: null, name: '', split: 0.5, dragging: false, peekHidden: false, diffMode: false, offsetSec: 0, lastSeekAt: 0 };
+function resetCompareState() {
+  Object.assign(cmp, { sid: null, name: '', dragging: false, peekHidden: false, diffMode: false, offsetSec: 0, lastSeekAt: 0 });
+}
 
+// 3) Timeline, Playback & Waveform
+let timelineZoom = 1, timelineViewStart = 0, userViewLock = false, lastPlayheadSec = 0;
+let loopRangeEnabled = false, selectedBaseRate = 1.0;
+let waveformPeaks = [], waveformCeilingRatio = 0, waveformDetail = null, waveformDetailSid = null;
+let waveformDetailLoading = false, waveformDetailAbort = null;
+
+// 4) Composer, Draft Shapes & Pointer Drag
+let filterMode = 'all', activeId = null, editingId = null, reopenOnSubmit = false, drawTool = 'box';
+let draftBox = null, draftBoxFrame = null, draftArrow = null, draftArrowFrame = null;
+let spanStart = null, spanEnd = null;
+let boxDragging = false, dragOrigin = null, dragPointerId = null, dragEditMode = null;
+
+// 5) Undo / Redo Stack
 const MAX_UNDO = 30;
-let undoStack = [];
-let redoStack = [];
-let dragUndoSnap = null;
+let undoStack = [], redoStack = [], dragUndoSnap = null;
 
-let filterMode = 'all';
-let activeId = null;
-let editingId = null;
-let reopenOnSubmit = false;
-let drawTool = 'box';
-let draftBox = null;
-let draftBoxFrame = null;
-let draftArrow = null;
-let draftArrowFrame = null;
-let spanStart = null;
-let spanEnd = null;
-let boxDragging = false;
-let dragOrigin = null;
-let dragPointerId = null;
-
-let waveformPeaks = [];
-let waveformCeilingRatio = 0;
-let waveformDetail = null;
-let waveformDetailSid = null;
-let waveformDetailLoading = false;
-let waveformDetailAbort = null;
-let annVersion = 0;
-let compareSid = null;
-let compareName = '';
-let compareSplit = 0.5;
-let compareDragging = false;
-let comparePeekHidden = false;
-let compareDiffMode = false;
-let compareOffsetSec = 0;
-let loopRangeEnabled = false;
-let dragEditMode = null;
-let selectedBaseRate = 1.0;
-
-let activateSeq = 0;
-let compareSeq = 0;
-let lastActivateStatus = 0;
-let activateAbort = null;
-let waveformAbort = null;
-let pickerAbort = null;
-let finderAbort = null;
-let persistInFlight = false;
-let persistPending = false;
-let exportInFlight = false;
-let revPollTimer = null;
-let revCheckInFlight = false;
-let mediaAutoRetryKey = '';
-let rafId = null;
+// 6) Async Requests, Timers & Layout Cache
+let activateSeq = 0, compareSeq = 0, lastActivateStatus = 0;
+let activateAbort = null, waveformAbort = null, pickerAbort = null, finderAbort = null;
+let persistInFlight = false, persistPending = false, exportInFlight = false;
+let revPollTimer = null, revCheckInFlight = false, mediaAutoRetryKey = '', rafId = null, toastTimer = null;
 let lastDpr = window.devicePixelRatio || 1;
-let toastTimer = null;
-let lastCompareSeekAt = 0;
 // Layout sizes cached by ResizeObserver so the rAF path never forces a synchronous reflow.
 const layoutCache = { wfW: 0, wfH: 0, tlW: 1, zbW: 0, zbH: 0 };
 
@@ -1763,7 +1682,7 @@ function togglePlayPause() {
 
 function setPlaybackSpeed(rate, updateBase = true) {
   player.playbackRate = rate;
-  if (compareSid) comparePlayer.playbackRate = rate;
+  if (cmp.sid) comparePlayer.playbackRate = rate;
   if (updateBase && rate <= 2) selectedBaseRate = rate;
   btnSpeedCycle.textContent = `${rate}×`;
 }
@@ -1855,7 +1774,7 @@ player.addEventListener('play', () => {
     clearShapes();
     updateComposerControls();
   }
-  if (compareSid && comparePlayer.style.display !== 'none') {
+  if (cmp.sid && comparePlayer.style.display !== 'none') {
     syncCompareTime(true);
     comparePlayer.playbackRate = player.playbackRate || 1;
     comparePlayer.play().catch(() => {});
@@ -1864,7 +1783,7 @@ player.addEventListener('play', () => {
 });
 const onPlayerStopped = () => {
   syncTransportUI();
-  if (compareSid) comparePlayer.pause();
+  if (cmp.sid) comparePlayer.pause();
   updateTimelineVisual();
 };
 player.addEventListener('pause', onPlayerStopped);
@@ -1900,23 +1819,23 @@ btnSpeedCycle.onclick = () => {
 
 // ── A/B Split Compare ───────────────────────────────────────────────
 function updateCompareClip() {
-  if (compareDiffMode) {
+  if (cmp.diffMode) {
     comparePlayer.style.mixBlendMode = 'difference';
     comparePlayer.style.clipPath = 'none';
     compareDivider.style.display = 'none';
   } else {
     comparePlayer.style.mixBlendMode = 'normal';
-    const pct = Math.min(98, Math.max(2, compareSplit * 100));
+    const pct = Math.min(98, Math.max(2, cmp.split * 100));
     comparePlayer.style.clipPath = `inset(0 0 0 ${pct}%)`;
     compareDivider.style.left = `${pct}%`;
     compareDivider.style.display = 'flex';
   }
-  btnCompareDiff.classList.toggle('active', compareDiffMode);
+  btnCompareDiff.classList.toggle('active', cmp.diffMode);
 }
 
 function updateCompareOffsetUI() {
-  const frames = Math.round(compareOffsetSec * (meta.fps || 30));
-  if (Math.abs(compareOffsetSec) < 1e-4) {
+  const frames = Math.round(cmp.offsetSec * (meta.fps || 30));
+  if (Math.abs(cmp.offsetSec) < 1e-4) {
     btnOffsetReset.style.display = 'none';
   } else {
     btnOffsetReset.style.display = 'inline-flex';
@@ -1925,22 +1844,22 @@ function updateCompareOffsetUI() {
 }
 
 function stepCompareOffset(deltaSec) {
-  compareOffsetSec = Math.round((compareOffsetSec + deltaSec) * 1e6) / 1e6;
+  cmp.offsetSec = Math.round((cmp.offsetSec + deltaSec) * 1e6) / 1e6;
   updateCompareOffsetUI();
   syncCompareTime(true);
 }
 
 function syncCompareTime(force = false) {
-  if (!compareSid || comparePlayer.style.display === 'none') return;
-  const target = Math.max(0, (player.currentTime || 0) + compareOffsetSec);
+  if (!cmp.sid || comparePlayer.style.display === 'none') return;
+  const target = Math.max(0, (player.currentTime || 0) + cmp.offsetSec);
   if (Number.isFinite(comparePlayer.duration) && comparePlayer.duration > 0 && target >= comparePlayer.duration) {
     if (!comparePlayer.paused) comparePlayer.pause();
     return;
   }
   const drift = Math.abs((comparePlayer.currentTime || 0) - target);
   const now = performance.now();
-  if (force || (drift > 0.22 && now - lastCompareSeekAt >= 250)) {
-    lastCompareSeekAt = now;
+  if (force || (drift > 0.22 && now - cmp.lastSeekAt >= 250)) {
+    cmp.lastSeekAt = now;
     try { comparePlayer.currentTime = target; } catch {}
   }
   if (!player.paused && comparePlayer.paused) {
@@ -1949,14 +1868,14 @@ function syncCompareTime(force = false) {
 }
 
 function activateCompareVideo(sid, name, vMeta = {}) {
-  compareSid = sid;
-  compareName = name || 'B';
-  comparePeekHidden = false;
+  cmp.sid = sid;
+  cmp.name = name || 'B';
+  cmp.peekHidden = false;
   comparePlayer.style.display = 'block';
   compareHud.classList.add('active');
   btnCompare.classList.add('btn-compare-active');
   compareBtnLabel.textContent = t('comparing');
-  compareTagB.textContent = t('compareB', compareName);
+  compareTagB.textContent = t('compareB', cmp.name);
   comparePlayer.playbackRate = player.playbackRate || 1;
   updateCompareClip();
   comparePlayer.onloadedmetadata = () => {
@@ -1967,11 +1886,7 @@ function activateCompareVideo(sid, name, vMeta = {}) {
 }
 
 function exitCompareMode() {
-  compareSid = null;
-  compareName = '';
-  comparePeekHidden = false;
-  compareDiffMode = false;
-  compareOffsetSec = 0;
+  resetCompareState();
   updateCompareOffsetUI();
   resetPlayerStream(comparePlayer);
   comparePlayer.style.mixBlendMode = 'normal';
@@ -1983,9 +1898,9 @@ function exitCompareMode() {
 
 btnCompareDiff.onclick = (e) => {
   e.stopPropagation();
-  compareDiffMode = !compareDiffMode;
+  cmp.diffMode = !cmp.diffMode;
   updateCompareClip();
-  showToast(compareDiffMode ? t('compareDiffOn') : t('compareDiffOff'));
+  showToast(cmp.diffMode ? t('compareDiffOn') : t('compareDiffOff'));
 };
 btnOffsetMinus.onclick = (e) => {
   e.stopPropagation();
@@ -1997,7 +1912,7 @@ btnOffsetPlus.onclick = (e) => {
 };
 btnOffsetReset.onclick = (e) => {
   e.stopPropagation();
-  compareOffsetSec = 0;
+  cmp.offsetSec = 0;
   updateCompareOffsetUI();
   syncCompareTime(true);
 };
@@ -2008,7 +1923,7 @@ btnLoopRange.onclick = () => {
 };
 
 function toggleComparePeek() {
-  if (!compareSid) {
+  if (!cmp.sid) {
     if (prevSnapshot?.session_id) {
       activateCompareVideo(prevSnapshot.session_id, prevSnapshot.name, prevSnapshot.meta || {});
       showToast(t('compareBToast', prevSnapshot.name));
@@ -2018,8 +1933,8 @@ function toggleComparePeek() {
     openVideoPicker();
     return;
   }
-  comparePeekHidden = !comparePeekHidden;
-  if (comparePeekHidden) {
+  cmp.peekHidden = !cmp.peekHidden;
+  if (cmp.peekHidden) {
     comparePlayer.pause();
     comparePlayer.style.display = 'none';
     compareHud.classList.remove('active');
@@ -2034,27 +1949,27 @@ function toggleComparePeek() {
 }
 
 btnCompare.onclick = () => {
-  if (compareSid) { exitCompareMode(); return; }
+  if (cmp.sid) { exitCompareMode(); return; }
   pickerTarget = 'compare';
   openVideoPicker();
 };
 btnExitCompare.onclick = (e) => { e.stopPropagation(); exitCompareMode(); };
 compareDivider.addEventListener('pointerdown', (e) => {
   e.preventDefault(); e.stopPropagation();
-  compareDragging = true;
+  cmp.dragging = true;
   compareDivider.setPointerCapture(e.pointerId);
 });
 compareDivider.addEventListener('pointermove', (e) => {
-  if (!compareDragging) return;
+  if (!cmp.dragging) return;
   const rect = videoFrame.getBoundingClientRect();
   if (rect.width > 0) {
-    compareSplit = Math.min(0.98, Math.max(0.02, (e.clientX - rect.left) / rect.width));
+    cmp.split = Math.min(0.98, Math.max(0.02, (e.clientX - rect.left) / rect.width));
     updateCompareClip();
   }
 });
 compareDivider.addEventListener('pointerup', (e) => {
-  if (!compareDragging) return;
-  compareDragging = false;
+  if (!cmp.dragging) return;
+  cmp.dragging = false;
   try { compareDivider.releasePointerCapture(e.pointerId); } catch {}
 });
 
@@ -3307,20 +3222,10 @@ function renderUpdateBanner() {
   updateBanner.classList.toggle('err', Boolean(isError));
   updateBanner.replaceChildren();
 
-  const mkBtn = (text, cls, onclick) => {
-    const b = document.createElement('button');
-    b.className = cls;
-    b.style.cssText = 'padding:2px 7px;font-size:11px;';
-    b.textContent = text;
-    b.onclick = onclick;
-    return b;
-  };
-
-  const row = document.createElement('div');
-  row.className = 'update-banner-row';
-  const title = document.createElement('span');
-  const btns = document.createElement('span');
-  btns.style.cssText = 'display:inline-flex;gap:4px;flex-wrap:wrap;';
+  const mkBtn = (text, cls, onclick) => el('button', cls, text, { style: 'padding:2px 7px;font-size:11px;', onclick });
+  const row = el('div', 'update-banner-row');
+  const title = el('span');
+  const btns = el('span', '', null, { style: 'display:inline-flex;gap:4px;flex-wrap:wrap;' });
 
   if (isRunning) {
     const pct = Math.min(100, Math.max(0, Number(run.pct) || 0));
@@ -3330,14 +3235,9 @@ function renderUpdateBanner() {
       : run.phase === 'install' ? t('updatePhaseInstall')
       : t('updatePhaseCheck');
     row.append(title);
-    updateBanner.appendChild(row);
-    const track = document.createElement('div');
-    track.className = 'update-prog-track';
-    const fill = document.createElement('div');
-    fill.className = 'update-prog-fill';
-    fill.style.width = `${pct}%`;
-    track.appendChild(fill);
-    updateBanner.appendChild(track);
+    const track = el('div', 'update-prog-track');
+    track.appendChild(el('div', 'update-prog-fill', null, { style: `width:${pct}%` }));
+    updateBanner.append(row, track);
     return;
   }
 
@@ -3353,37 +3253,24 @@ function renderUpdateBanner() {
     return;
   }
 
+  const toggleNotesBtn = () => mkBtn(t('updateNotesBtn'), 'btn-subtle', () => { updateNotesExpanded = !updateNotesExpanded; renderUpdateBanner(); });
   if (needsRestart) {
     const ver = run?.result?.to_version || st?.installed_version || st?.disk_version || st?.latest || '';
     title.textContent = t('updateNeedsRestart', ver);
-    btns.append(mkBtn(t('updateNotesBtn'), 'btn-subtle', () => { updateNotesExpanded = !updateNotesExpanded; renderUpdateBanner(); }));
-    row.append(title, btns);
-    updateBanner.appendChild(row);
-    if (updateNotesExpanded && st) {
-      const body = document.createElement('div');
-      body.className = 'update-notes';
-      const text = (lang === 'en' ? st.notes?.en : st.notes?.zh) || st.notes?.en || st.notes?.zh || t('updateNoNotes');
-      body.textContent = text;
-      updateBanner.appendChild(body);
-    }
-    return;
-  }
-
-  if (justUpdated) {
+    btns.append(toggleNotesBtn());
+  } else if (justUpdated) {
     title.textContent = t('updateJustUpdated', st.current);
     btns.append(
-      mkBtn(t('updateNotesBtn'), 'btn-subtle', () => { updateNotesExpanded = !updateNotesExpanded; renderUpdateBanner(); }),
+      toggleNotesBtn(),
       mkBtn('×', 'btn-subtle', () => {
         if (updateStatusCache) updateStatusCache.just_updated = false;
         renderUpdateBanner();
         apiFetch('/api/update-dismiss', { method: 'POST', body: JSON.stringify({ mode: 'ack_installed' }) }).catch(() => {});
       })
     );
-    row.append(title, btns);
-    updateBanner.appendChild(row);
   } else {
     title.textContent = t('updateAvail', st.latest, st.current);
-    btns.append(mkBtn(t('updateNotesBtn'), 'btn-subtle', () => { updateNotesExpanded = !updateNotesExpanded; renderUpdateBanner(); }));
+    btns.append(toggleNotesBtn());
     if (st.can_apply) {
       btns.append(mkBtn(t('updateNowBtn'), 'btn-primary', () => startOneClickUpdate(false)));
     } else if (st.release_url) {
@@ -3405,19 +3292,15 @@ function renderUpdateBanner() {
         apiFetch('/api/update-dismiss', { method: 'POST', body: JSON.stringify({ mode: 'skip', version: ver }) }).catch(() => {});
       }));
     }
-    row.append(title, btns);
-    updateBanner.appendChild(row);
   }
+  row.append(title, btns);
+  updateBanner.appendChild(row);
 
   if (updateNotesExpanded && st) {
-    const body = document.createElement('div');
-    body.className = 'update-notes';
-    const text = (lang === 'en' ? st.notes?.en : st.notes?.zh) || st.notes?.en || st.notes?.zh || t('updateNoNotes');
-    body.textContent = text;
-    updateBanner.appendChild(body);
-    if (st.backup_version && st.backup_version !== st.current) {
-      const rbRow = document.createElement('div');
-      rbRow.style.cssText = 'display:flex;justify-content:flex-end;';
+    const notesText = (lang === 'en' ? st.notes?.en : st.notes?.zh) || st.notes?.en || st.notes?.zh || t('updateNoNotes');
+    updateBanner.appendChild(el('div', 'update-notes', notesText));
+    if (!needsRestart && st.backup_version && st.backup_version !== st.current) {
+      const rbRow = el('div', '', null, { style: 'display:flex;justify-content:flex-end;' });
       rbRow.appendChild(mkBtn(t('updateRollbackBtn', st.backup_version), 'btn-subtle', () => startOneClickUpdate(true)));
       updateBanner.appendChild(rbRow);
     }
@@ -3468,22 +3351,12 @@ function handleFfmpegStatus(ffStatus, forceRetry = false) {
       const hint = ffStatus.manual_hint || 'ffmpeg';
       ffmpegBanner.classList.add('visible', 'err');
       ffmpegBanner.replaceChildren();
-      const msg = document.createElement('span');
-      msg.textContent = t('ffmpegOfflineHint', hint);
-      const btns = document.createElement('span');
-      btns.style.cssText = 'display:inline-flex;gap:4px;';
-      const copyB = document.createElement('button');
-      copyB.className = 'btn-subtle';
-      copyB.style.cssText = 'padding:2px 7px;font-size:11px;';
-      copyB.textContent = t('copyCmd');
-      copyB.onclick = () => { navigator.clipboard?.writeText(hint); showToast(t('copiedCmd')); };
-      const retryB = document.createElement('button');
-      retryB.className = 'btn-primary';
-      retryB.style.cssText = 'padding:2px 8px;font-size:11px;';
-      retryB.textContent = t('retry');
-      retryB.onclick = () => handleFfmpegStatus(ffStatus, true);
-      btns.append(copyB, retryB);
-      ffmpegBanner.append(msg, btns);
+      const btns = el('span', '', null, { style: 'display:inline-flex;gap:4px;' });
+      btns.append(
+        el('button', 'btn-subtle', t('copyCmd'), { style: 'padding:2px 7px;font-size:11px;', onclick: () => { navigator.clipboard?.writeText(hint); showToast(t('copiedCmd')); } }),
+        el('button', 'btn-primary', t('retry'), { style: 'padding:2px 8px;font-size:11px;', onclick: () => handleFfmpegStatus(ffStatus, true) })
+      );
+      ffmpegBanner.append(el('span', '', t('ffmpegOfflineHint', hint)), btns);
     })
     .finally(() => { ffmpegInstallRunning = false; });
 }
@@ -3492,11 +3365,11 @@ function focusParentItem(pa) {
   if (!pa || !parentReview) return;
   activeParentAnnId = pa.id;
   activeId = null;
-  if (compareSid !== parentReview.session_id) {
+  if (cmp.sid !== parentReview.session_id) {
     activateCompareVideo(parentReview.session_id, parentReview.name, parentReview.meta || {});
   }
   player.pause();
-  seekToTime(Math.max(0, (pa.time || 0) - compareOffsetSec), { ensureVisible: true, centerView: true });
+  seekToTime(Math.max(0, (pa.time || 0) - cmp.offsetSec), { ensureVisible: true, centerView: true });
   renderAll();
 }
 
@@ -3514,9 +3387,9 @@ async function resolveParentItem(pa, carryToCurrent = false) {
       pushUndo();
       const fps = meta.fps || 30;
       const dur = player.duration || meta.duration || pa.time || 0;
-      const mappedTime = Math.max(0, (pa.time || 0) - compareOffsetSec);
+      const mappedTime = Math.max(0, (pa.time || 0) - cmp.offsetSec);
       const t0 = Math.min(dur > 0 ? dur : mappedTime, mappedTime);
-      const mappedEnd = pa.end_time ? Math.max(0, pa.end_time - compareOffsetSec) : null;
+      const mappedEnd = pa.end_time ? Math.max(0, pa.end_time - cmp.offsetSec) : null;
       const tEnd = mappedEnd && mappedEnd > t0 ? Math.min(dur > 0 ? dur : mappedEnd, mappedEnd) : null;
       const now = new Date().toISOString();
       const cloned = {
@@ -3547,7 +3420,7 @@ async function resolveParentItem(pa, carryToCurrent = false) {
       focusParentItem(parentReview.items[0]);
     } else {
       activeParentAnnId = null;
-      if (compareSid) exitCompareMode();
+      if (cmp.sid) exitCompareMode();
       showToast(t('parentAllApproved'));
       renderAll();
     }
@@ -3566,44 +3439,33 @@ function renderParentReviewBanner() {
   }
   parentReviewBanner.classList.add('visible');
   parentReviewBanner.replaceChildren();
-  const label = document.createElement('span');
-  label.textContent = items.length
-    ? t('parentBannerText', parentReview.name, items.length)
-    : t('inPlaceBannerText', snapPending.length);
-  const actions = document.createElement('span');
-  actions.style.cssText = 'display:inline-flex;gap:4px;flex-shrink:0;';
-  const revBtn = document.createElement('button');
-  revBtn.className = 'btn-primary';
-  revBtn.style.cssText = 'padding:2px 8px;font-size:11px;';
-  revBtn.textContent = t('parentReviewBtn');
-  revBtn.onclick = () => {
-    if (items.length) {
-      focusParentItem(items[0]);
-    } else if (prevSnapshot?.session_id) {
-      activateCompareVideo(prevSnapshot.session_id, prevSnapshot.name, prevSnapshot.meta || {});
-      const target = snapPending.find((a) => a.status === 'needs_review') || snapPending[0];
-      if (target) jumpToAnnotation(target.id);
-    }
-  };
-  const closeB = document.createElement('button');
-  closeB.className = 'btn-subtle';
-  closeB.style.cssText = 'padding:2px 6px;font-size:11px;';
-  closeB.textContent = '×';
-  closeB.onclick = async () => {
-    const hadParent = Boolean(items.length);
-    parentReview = null;
-    prevSnapshot = null;
-    activeParentAnnId = null;
-    if (compareSid) exitCompareMode();
-    renderAll();
-    if (hadParent && sessionId) {
-      apiFetch('/api/link-parent', {
-        method: 'POST',
-        body: JSON.stringify({ sid: sessionId, parent_video_path: null }),
-      }).catch(() => {});
-    }
-  };
-  actions.append(revBtn, closeB);
+  const label = el('span', '', items.length ? t('parentBannerText', parentReview.name, items.length) : t('inPlaceBannerText', snapPending.length));
+  const actions = el('span', '', null, { style: 'display:inline-flex;gap:4px;flex-shrink:0;' });
+  actions.append(
+    el('button', 'btn-primary', t('parentReviewBtn'), {
+      style: 'padding:2px 8px;font-size:11px;',
+      onclick: () => {
+        if (items.length) focusParentItem(items[0]);
+        else if (prevSnapshot?.session_id) {
+          activateCompareVideo(prevSnapshot.session_id, prevSnapshot.name, prevSnapshot.meta || {});
+          const target = snapPending.find((a) => a.status === 'needs_review') || snapPending[0];
+          if (target) jumpToAnnotation(target.id);
+        }
+      },
+    }),
+    el('button', 'btn-subtle', '×', {
+      style: 'padding:2px 6px;font-size:11px;',
+      onclick: async () => {
+        const hadParent = Boolean(items.length);
+        parentReview = null; prevSnapshot = null; activeParentAnnId = null;
+        if (cmp.sid) exitCompareMode();
+        renderAll();
+        if (hadParent && sessionId) {
+          apiFetch('/api/link-parent', { method: 'POST', body: JSON.stringify({ sid: sessionId, parent_video_path: null }) }).catch(() => {});
+        }
+      },
+    })
+  );
   parentReviewBanner.append(label, actions);
 }
 
@@ -3616,177 +3478,73 @@ function renderComments() {
   btnExport.disabled = exportInFlight || !sessionId || annotations.length === 0 || Boolean(sidecarCorruptMsg);
   exportBtnLabel.textContent = exportInFlight ? t('exporting') : t('export');
 
-  if (sidecarCorruptMsg) {
-    corruptBanner.classList.add('visible');
-    corruptBanner.textContent = t('corruptPrefix', sidecarCorruptMsg);
-  } else {
-    corruptBanner.classList.remove('visible');
-  }
+  corruptBanner.classList.toggle('visible', Boolean(sidecarCorruptMsg));
+  if (sidecarCorruptMsg) corruptBanner.textContent = t('corruptPrefix', sidecarCorruptMsg);
 
-  const parentItems =
-    (filterMode === 'all' || filterMode === 'needs_review') && parentReview?.items?.length
-      ? parentReview.items
-      : [];
+  const parentItems = (filterMode === 'all' || filterMode === 'needs_review') && parentReview?.items?.length ? parentReview.items : [];
   const visible = annotations.filter((a) => filterMode === 'all' || a.status === filterMode);
   commentsList.replaceChildren();
   if (!visible.length && !parentItems.length) {
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    empty.innerHTML = annotations.length === 0 ? t('emptyNoAnnHtml') : t('emptyFiltered');
-    commentsList.appendChild(empty);
+    commentsList.appendChild(el('div', 'empty-state', null, { innerHTML: annotations.length === 0 ? t('emptyNoAnnHtml') : t('emptyFiltered') }));
     return;
   }
 
+  const cardBtn = (text, cls, fn, title = '') =>
+    el('button', cls, text, { ...(title ? { title } : {}), onclick: (e) => { e.stopPropagation(); fn(); } });
+  const fmtSpan = (x) => (x.end_time ? `${fmtTime(x.time)} → ${fmtTime(x.end_time)}` : fmtTime(x.time));
+
   if (parentItems.length) {
-    const sec = document.createElement('div');
-    sec.className = 'parent-section-label';
-    sec.textContent = t('parentSectionTitle', parentReview.name);
-    commentsList.appendChild(sec);
+    commentsList.appendChild(el('div', 'parent-section-label', t('parentSectionTitle', parentReview.name)));
     for (const pa of parentItems) {
-      const card = document.createElement('div');
-      card.className = `comment-card parent-card${pa.id === activeParentAnnId ? ' active' : ''}`;
-      card.onclick = () => focusParentItem(pa);
-      const head = document.createElement('div');
-      head.className = 'card-head';
-      const tcSpan = document.createElement('span');
-      tcSpan.className = 'card-tc';
-      tcSpan.textContent = pa.end_time ? `${fmtTime(pa.time)} → ${fmtTime(pa.end_time)}` : fmtTime(pa.time);
-      const bSpan = document.createElement('span');
-      bSpan.className = 'mini-badge review';
-      bSpan.textContent = parentReview.name;
-      head.append(tcSpan, bSpan);
+      const card = el('div', `comment-card parent-card${pa.id === activeParentAnnId ? ' active' : ''}`, null, { onclick: () => focusParentItem(pa) });
+      const head = el('div', 'card-head');
+      head.append(el('span', 'card-tc', fmtSpan(pa)), el('span', 'mini-badge review', parentReview.name));
       card.appendChild(head);
-      if (pa.text) {
-        const body = document.createElement('div');
-        body.className = 'card-body';
-        body.textContent = pa.text;
-        card.appendChild(body);
-      }
-      if (pa.resolution_note) {
-        const note = document.createElement('div');
-        note.className = 'card-note';
-        note.textContent = `✓ ${pa.resolution_note}`;
-        card.appendChild(note);
-      }
-      const actions = document.createElement('div');
-      actions.className = 'card-actions';
-      const okB = document.createElement('button');
-      okB.className = 'approve';
-      okB.textContent = t('approve');
-      okB.onclick = (e) => { e.stopPropagation(); resolveParentItem(pa, false); };
-      const carryB = document.createElement('button');
-      carryB.textContent = t('carryToNew');
-      carryB.onclick = (e) => { e.stopPropagation(); resolveParentItem(pa, true); };
-      actions.append(okB, carryB);
+      if (pa.text) card.appendChild(el('div', 'card-body', pa.text));
+      if (pa.resolution_note) card.appendChild(el('div', 'card-note', `✓ ${pa.resolution_note}`));
+      const actions = el('div', 'card-actions');
+      actions.append(cardBtn(t('approve'), 'approve', () => resolveParentItem(pa, false)), cardBtn(t('carryToNew'), '', () => resolveParentItem(pa, true)));
       card.appendChild(actions);
       commentsList.appendChild(card);
     }
   }
 
   for (const a of visible) {
-    const card = document.createElement('div');
     const stCls = a.status === 'resolved' ? ' resolved' : a.status === 'needs_review' ? ' review' : '';
-    card.className = `comment-card${a.id === activeId ? ' active' : ''}${stCls}`;
-    card.onclick = () => jumpToAnnotation(a.id);
-
-    const head = document.createElement('div');
-    head.className = 'card-head';
-    const tcSpan = document.createElement('span');
-    tcSpan.className = 'card-tc';
-    tcSpan.textContent = a.end_time ? `${fmtTime(a.time)} → ${fmtTime(a.end_time)}` : fmtTime(a.time);
-
-    const badges = document.createElement('span');
-    badges.className = 'card-badges';
-    if (a.status === 'needs_review') {
-      const rv = document.createElement('span'); rv.className = 'mini-badge review'; rv.textContent = t('badgeReview'); badges.appendChild(rv);
-    }
-    const fBadge = document.createElement('span');
-    fBadge.className = 'mini-badge';
-    fBadge.textContent = t('frameShort', a.frame);
-    badges.appendChild(fBadge);
-    if (a.box) {
-      const b = document.createElement('span'); b.className = 'mini-badge box'; b.textContent = t('badgeBox'); badges.appendChild(b);
-    }
-    if (a.arrow) {
-      const ar = document.createElement('span'); ar.className = 'mini-badge arrow'; ar.textContent = t('badgeArrow'); badges.appendChild(ar);
-    }
-    head.append(tcSpan, badges);
+    const card = el('div', `comment-card${a.id === activeId ? ' active' : ''}${stCls}`, null, { onclick: () => jumpToAnnotation(a.id) });
+    const head = el('div', 'card-head');
+    const badges = el('span', 'card-badges');
+    if (a.status === 'needs_review') badges.appendChild(el('span', 'mini-badge review', t('badgeReview')));
+    badges.appendChild(el('span', 'mini-badge', t('frameShort', a.frame)));
+    if (a.box) badges.appendChild(el('span', 'mini-badge box', t('badgeBox')));
+    if (a.arrow) badges.appendChild(el('span', 'mini-badge arrow', t('badgeArrow')));
+    head.append(el('span', 'card-tc', fmtSpan(a)), badges);
     card.appendChild(head);
+    if (a.text) card.appendChild(el('div', 'card-body', a.text));
+    if (a.resolution_note) card.appendChild(el('div', 'card-note', `✓ ${a.resolution_note}`));
 
-    if (a.text) {
-      const body = document.createElement('div');
-      body.className = 'card-body';
-      body.textContent = a.text;
-      card.appendChild(body);
-    }
-    if (a.resolution_note) {
-      const note = document.createElement('div');
-      note.className = 'card-note';
-      note.textContent = `✓ ${a.resolution_note}`;
-      card.appendChild(note);
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'card-actions';
+    const actions = el('div', 'card-actions');
     if (sidecarMode && window.sidecar?.ui?.addArtifactComment) {
-      const chipBtn = document.createElement('button');
-      chipBtn.textContent = '🗨️';
-      chipBtn.title = t('attachChipTitle');
-      chipBtn.onclick = (e) => { e.stopPropagation(); attachCommentChip(a); showToast(t('attachedToast')); };
-      actions.appendChild(chipBtn);
+      actions.appendChild(cardBtn('🗨️', '', () => { attachCommentChip(a); showToast(t('attachedToast')); }, t('attachChipTitle')));
     }
+    const setStatus = (next) => { pushUndo(); a.status = next; a.updated_at = new Date().toISOString(); persistAnnotations(); renderAll(); };
     if (a.status === 'needs_review') {
-      const okBtn = document.createElement('button');
-      okBtn.className = 'approve';
-      okBtn.textContent = t('approve');
-      okBtn.onclick = (e) => {
-        e.stopPropagation();
-        pushUndo();
-        a.status = 'resolved';
-        a.updated_at = new Date().toISOString();
-        persistAnnotations();
-        renderAll();
-      };
-      const rejBtn = document.createElement('button');
-      rejBtn.textContent = t('reject');
-      rejBtn.onclick = (e) => { e.stopPropagation(); startEdit(a, true); };
-      actions.append(okBtn, rejBtn);
+      actions.append(cardBtn(t('approve'), 'approve', () => setStatus('resolved')), cardBtn(t('reject'), '', () => startEdit(a, true)));
     } else {
-      const toggleBtn = document.createElement('button');
-      toggleBtn.textContent = a.status === 'resolved' ? t('reopen') : t('resolved');
-      toggleBtn.onclick = (e) => {
-        e.stopPropagation();
+      actions.appendChild(cardBtn(a.status === 'resolved' ? t('reopen') : t('resolved'), '', () => setStatus(a.status === 'resolved' ? 'open' : 'resolved')));
+      if (a.status === 'resolved') actions.appendChild(cardBtn(t('followup'), '', () => startEdit(a, true)));
+    }
+    actions.append(
+      cardBtn(t('edit'), '', () => startEdit(a, false)),
+      cardBtn(t('del'), 'danger', () => {
         pushUndo();
-        a.status = a.status === 'resolved' ? 'open' : 'resolved';
-        a.updated_at = new Date().toISOString();
+        annotations = annotations.filter((x) => x.id !== a.id);
+        if (activeId === a.id) activeId = null;
+        if (editingId === a.id) cancelEdit();
         persistAnnotations();
         renderAll();
-      };
-      actions.appendChild(toggleBtn);
-
-      if (a.status === 'resolved') {
-        const replyBtn = document.createElement('button');
-        replyBtn.textContent = t('followup');
-        replyBtn.onclick = (e) => { e.stopPropagation(); startEdit(a, true); };
-        actions.appendChild(replyBtn);
-      }
-    }
-    const editBtn = document.createElement('button');
-    editBtn.textContent = t('edit');
-    editBtn.onclick = (e) => { e.stopPropagation(); startEdit(a, false); };
-    const delBtn = document.createElement('button');
-    delBtn.className = 'danger';
-    delBtn.textContent = t('del');
-    delBtn.onclick = (e) => {
-      e.stopPropagation();
-      pushUndo();
-      annotations = annotations.filter((x) => x.id !== a.id);
-      if (activeId === a.id) activeId = null;
-      if (editingId === a.id) cancelEdit();
-      persistAnnotations();
-      renderAll();
-    };
-    actions.append(editBtn, delBtn);
+      })
+    );
     card.appendChild(actions);
     commentsList.appendChild(card);
   }
@@ -4087,7 +3845,7 @@ async function activateSession({
 
   if (activateAbort) activateAbort.abort();
   if (waveformAbort) { waveformAbort.abort(); waveformAbort = null; }
-  if (compareSid) exitCompareMode();
+  if (cmp.sid) exitCompareMode();
   resetPlayerStream(player);
 
   const ctrl = new AbortController();
@@ -4468,12 +4226,7 @@ async function loadFolderBrowser(targetDir = '') {
 
     folderShortcuts.replaceChildren();
     for (const sc of data.shortcuts || []) {
-      const b = document.createElement('button');
-      b.className = 'btn-subtle';
-      b.style.cssText = 'padding:2px 8px;font-size:11px;';
-      b.textContent = sc.label;
-      b.onclick = () => loadFolderBrowser(sc.path);
-      folderShortcuts.appendChild(b);
+      folderShortcuts.appendChild(el('button', 'btn-subtle', sc.label, { style: 'padding:2px 8px;font-size:11px;', onclick: () => loadFolderBrowser(sc.path) }));
     }
 
     pickerList.replaceChildren();
@@ -4551,7 +4304,7 @@ pickerBackdrop.addEventListener('click', (e) => {
 btnLoadPath.onclick = () => {
   const val = (pickerPathInput.value || '').trim();
   if (!val) return;
-  if (/\.(mp4|mov|webm|m4v|mkv)$/i.test(val.replace(/['"]/g, ''))) selectVideoFromPicker(val);
+  if (/\.(mp4|mov|webm|m4v|mkv|avi)$/i.test(val.replace(/['"]/g, ''))) selectVideoFromPicker(val);
   else loadFolderBrowser(val);
 };
 pickerPathInput.addEventListener('keydown', (e) => {
@@ -4665,7 +4418,7 @@ function applyLanguage() {
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
   openPickerLabel.textContent = t('open');
   btnOpenPicker.title = t('openTitle');
-  compareBtnLabel.textContent = compareSid ? t('comparing') : t('compare');
+  compareBtnLabel.textContent = cmp.sid ? t('comparing') : t('compare');
   btnCompare.title = t('compareTitle');
   refreshBtnLabel.textContent = t('refresh');
   btnRefresh.title = t('refreshTitle');
@@ -4677,7 +4430,7 @@ function applyLanguage() {
   btnShortcuts.title = t('shortcutsBtnTitle');
   btnSendToAI.title = t('sendAITitle');
   compareTagA.textContent = t('compareA');
-  if (compareSid) compareTagB.textContent = t('compareB', compareName);
+  if (cmp.sid) compareTagB.textContent = t('compareB', cmp.name);
   btnCompareDiff.title = t('compareDiffTitle');
   btnOffsetMinus.title = t('compareOffsetMinusTitle');
   btnOffsetPlus.title = t('compareOffsetPlusTitle');
@@ -4764,7 +4517,7 @@ function handleEscapeAction() {
   }
   if (editingId !== null) { cancelEdit(); return true; }
   if (document.activeElement === commentInput) { commentInput.blur(); return true; }
-  if (compareSid !== null) { exitCompareMode(); return true; }
+  if (cmp.sid !== null) { exitCompareMode(); return true; }
   return false;
 }
 

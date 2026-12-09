@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.7.3
+### English
+- **Codebase Simplification & Maintainability (-267 net production LOC, zero behavior change)**: consolidated all 8 A/B compare globals into a single `cmp` state object with atomic `resetCompareState()` (also clearing `dragging` on exit), added a top-level Section Index and compact `$()`/`el()` DOM builders in `web/index.html`, deduplicated shared `ffmpeg`/`ffprobe` binary resolution via `resolveMediaBin()` across `lib/`, removed 2 obsolete I18N keys, and added `.avi` recognition to the direct path input box.
+- **Zero-Dependency 3-OS Headless Chromium E2E Smoke Test in CI**: added `tests/browser_smoke.mjs` (excluded from release archives) verifying real Chromium MSE Level 4.1 first-frame decode, box & arrow canvas drag-to-disk persistence, `Loop I/O` toggle, export-menu shortcut guard, 340px narrow A/B layout, and atomic compare exit across Ubuntu, macOS, and Windows.
+
+### 中文
+- **全仓零回归精简与可维护性提升（生产代码净删 267 行）**：将 A/B 对比 8 个散落全局变量收拢为单一 `cmp` 状态对象与原子复位 `resetCompareState()`（同步补清退出时的拖拽态）；为 `web/index.html` 增加 12 段顶部导航目录与轻量 `$()` / `el()` DOM 构造器；后端 4 个媒体模块统一复用 `resolveMediaBin()` 消除重复二进制查找；清除 2 个废弃 I18N 键，并补齐路径输入框粘贴 `.avi` 扩展名识别。
+- **三端零依赖真实无头浏览器 E2E 回归验证**：新增 `tests/browser_smoke.mjs`（发布包自动排除），在 Ubuntu / macOS / Windows CI 上实测真实 Chromium 的 MSE Level 4.1 首帧出画、红框与箭头拖拽落盘、`Loop I/O` 开关、导出菜单防按键穿透、340px 窄栏 A/B 零裁切与退出对比状态复位。
+
 ## v0.7.2
 ### English
 - **Auto-FFmpeg 4.1 Burned MP4 Export & 1080p Level Fix**: detect `-filter_script:v`, `-/vf`, and inline `-vf` cleanly so burned-in MP4 exports work on pinned FFmpeg 4.1 installations without a system FFmpeg; upgrade MSE H.264 transcode profile level from `3.1` to `4.1` (`avc1.42E029`) for 1080p streams.
