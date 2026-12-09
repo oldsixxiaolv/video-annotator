@@ -9,7 +9,7 @@
 
 面向 **Google Antigravity** 的逐帧视频审片插件 —— 在画面上直接画框与箭头、将高清证据包发给 AI 修改，并本地进行 `v1 ↔ v2` 分屏验收。纯 Node.js（`>= 20`）零 npm/Python 依赖，支持 **Windows / macOS / Linux 免配置自动安装 FFmpeg**，通吃 H.264 / HEVC / ProRes / MKV / AVI 全编码格式。
 
-![Video Annotator 实操演示](./assets/demo-live.gif)
+![Video Annotator 实操演示](./assets/demo-live.webp)
 
 *真实 Antigravity 录屏演示：打开 `Plugins > Video Annotator` → 逐帧框选批注 → 点击 `Send to AI` → AI 渲染 `v2` 并自检 → 同帧 A/B 分屏对比 → 点击 `✓ Approve` 验收 + Premiere/Resolve 快捷键。*
 

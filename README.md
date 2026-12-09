@@ -9,7 +9,7 @@
 
 Frame-accurate video review plugin for **Google Antigravity** — draw boxes & arrows on exact frames, send visual evidence packs to AI, and A/B split-compare renders locally. Pure Node.js (`>= 20`), zero npm/Python dependencies, and **zero-touch automatic FFmpeg setup** on **Windows, macOS, and Linux**.
 
-![Video Annotator Live Workflow Demo](./assets/demo-live.gif)
+![Video Annotator Live Workflow Demo](./assets/demo-live.webp)
 
 *Real Antigravity session: open `Plugins > Video Annotator` → box exact frames → `Send to AI` → agent renders `v2` & self-verifies → split-screen A/B compare → `✓ Approve` + Premiere/Resolve shortcuts.*
 
