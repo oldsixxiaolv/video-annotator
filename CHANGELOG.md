@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.1
+### English
+- Enable true one-click automatic in-panel update (**Update Now**) and rollback on `.git`-cloned plugin directories (such as `agy plugin install` and `git clone` installs) instead of falling back to a `Copy git pull` button.
+
+### 中文
+- 修复通过 `agy plugin install` 或 `git clone` 安装（含 `.git` 目录）时更新横幅显示「复制 git pull」的问题：统一放行面板一键自动下载安装（**立即更新**）与一键回滚。
+
 ## v0.7.0
 ### English
 - **In-Place Re-Render Snapshots & Auto A/B Hot-Reload**: automatically captures pre-render CoW snapshots (`COPYFILE_FICLONE`, bounded 6-file GC) before AI edits; when tools like Remotion or FFmpeg overwrite the same output path in place, the workbench automatically hot-reloads the new stream and links the pre-render snapshot for 1-click A/B split compare.

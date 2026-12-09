@@ -1,5 +1,5 @@
 /**
- * Full-stack native Node.js test suite for Video Annotator v0.7.0.
+ * Full-stack native Node.js test suite for Video Annotator v0.7.1.
  * Zero external dependencies — uses built-in `node:test` and `node:assert/strict`.
  */
 import assert from 'node:assert/strict';
@@ -360,7 +360,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.7.0');
+    assert.equal(expectedVersion, '0.7.1');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
@@ -1050,12 +1050,18 @@ test('17. Atomic applyUpdate: upgrade, manifest prune, user-file preserve, SHA/t
     await new Promise((r) => srv.listen(0, '127.0.0.1', r));
     const latestUrl = `http://127.0.0.1:${srv.address().port}/latest.json`;
 
-    // 1. Git repo guard rejects by default, allows when VA_UPDATE_ALLOW_GIT=1
+    // 1. .git directory (created by `agy plugin install` / `git clone`) allows one-click applyUpdate by default;
+    //    only blocks when VA_UPDATE_BLOCK_GIT=1 is explicitly set.
     mkdirSync(join(pluginRoot, '.git'));
-    const gitBlocked = await applyUpdate({ pluginRoot, dataDir, endpoints: [latestUrl], allowLocalhostForTest: true });
-    assert.equal(gitBlocked.ok, false);
-    assert.equal(gitBlocked.code, 'GIT_REPO');
-    rmSync(join(pluginRoot, '.git'), { recursive: true, force: true });
+    process.env.VA_UPDATE_BLOCK_GIT = '1';
+    try {
+      const gitBlocked = await applyUpdate({ pluginRoot, dataDir, endpoints: [latestUrl], allowLocalhostForTest: true });
+      assert.equal(gitBlocked.ok, false);
+      assert.equal(gitBlocked.code, 'GIT_REPO');
+    } finally {
+      delete process.env.VA_UPDATE_BLOCK_GIT;
+    }
+    // Leave `.git` present during all subsequent upgrade + rollback tests to prove `.git` installs update in 1 click!
 
     // 2. SHA-256 mismatch rejects and leaves pluginRoot untouched
     serveSha = 'f'.repeat(64);

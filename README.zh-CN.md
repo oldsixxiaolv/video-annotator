@@ -27,7 +27,7 @@
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
-*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.7.0.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
+*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.7.1.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
 
 ---
 

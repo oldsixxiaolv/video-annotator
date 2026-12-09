@@ -3347,12 +3347,7 @@ function renderUpdateBanner() {
   } else {
     title.textContent = t('updateAvail', st.latest, st.current);
     btns.append(mkBtn(t('updateNotesBtn'), 'btn-subtle', () => { updateNotesExpanded = !updateNotesExpanded; renderUpdateBanner(); }));
-    if (st.is_git_repo) {
-      btns.append(mkBtn(t('updateCopyGitBtn'), 'btn-primary', () => {
-        navigator.clipboard?.writeText('git pull origin main');
-        showToast(t('updateCopiedGitToast'));
-      }));
-    } else if (st.can_apply) {
+    if (st.can_apply) {
       btns.append(mkBtn(t('updateNowBtn'), 'btn-primary', () => startOneClickUpdate(false)));
     } else if (st.release_url) {
       btns.append(mkBtn(t('updateOpenReleaseBtn'), 'btn-primary', () => {
@@ -3383,7 +3378,7 @@ function renderUpdateBanner() {
     const text = (lang === 'en' ? st.notes?.en : st.notes?.zh) || st.notes?.en || st.notes?.zh || t('updateNoNotes');
     body.textContent = text;
     updateBanner.appendChild(body);
-    if (st.backup_version && st.backup_version !== st.current && !st.is_git_repo) {
+    if (st.backup_version && st.backup_version !== st.current) {
       const rbRow = document.createElement('div');
       rbRow.style.cssText = 'display:flex;justify-content:flex-end;';
       rbRow.appendChild(mkBtn(t('updateRollbackBtn', st.backup_version), 'btn-subtle', () => startOneClickUpdate(true)));
