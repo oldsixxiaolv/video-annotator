@@ -3,7 +3,7 @@
     "va": {
       "command": "node",
       "args": [
-        "mcp_server/server.mjs"
+        "${PLUGIN_ROOT}/mcp_server/server.mjs"
       ]
     }
   }

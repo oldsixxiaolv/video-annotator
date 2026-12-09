@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.7.5
+### English
+- **Marketplace Compliance — Explicit User Consent for Portable FFmpeg**: removed silent automatic binary downloads; when system `ffmpeg`/`ffprobe` is missing, the workbench shows a consent banner (with `Download Portable FFmpeg`, `Copy`, and `Dismiss`) and `/api/ensure-ffmpeg` enforces `{ confirm: true }` before downloading SHA-512 verified portable binaries into `<plugin_data>/bin/`. Auto-reloads the pending target video once installation completes.
+- **Marketplace Compliance — Removed Built-In Self-Updater**: removed `lib/updater.mjs`, background `latest.json` polling, `/api/update-*` endpoints, the in-panel update banner, and the `check_for_updates` / `apply_update` MCP tools so plugin lifecycle and updates are managed cleanly by the Antigravity Marketplace / CLI without self-modifying plugin files.
+- **Cross-Surface MCP Path Portability**: updated `mcp_config.json` to launch `${PLUGIN_ROOT}/mcp_server/server.mjs` per the official Antigravity plugin specification.
+
+### 中文
+- **Marketplace 安全合规 — 便携版 FFmpeg 改为显式用户授权下载**：移除静默自动下载逻辑；本机缺少系统 `ffmpeg`/`ffprobe` 时，工作台弹出明确授权横幅（支持「允许并下载便携版 FFmpeg」「复制命令」「暂不」），后端 `/api/ensure-ffmpeg` 强制校验 `{ confirm: true }` 后才下载经 SHA-512 校验的便携二进制到 `<plugin_data>/bin/`，安装完成后自动续载目标视频。
+- **Marketplace 安全合规 — 移除插件内置自更新器**：移除 `lib/updater.mjs`、后台 `latest.json` 轮询、`/api/update-*` 接口、面板更新横幅以及 `check_for_updates` / `apply_update` MCP 工具，杜绝插件自修改自身文件，版本更新完全交由 Antigravity Marketplace / CLI 托管。
+- **跨平台 MCP 路径规范化**：按 Antigravity 官方插件规范，将 `mcp_config.json` 入口参数更新为 `${PLUGIN_ROOT}/mcp_server/server.mjs`。
+
 ## v0.7.4
 ### English
 - **Fix A/B Compare Split Divider & Toolbar Occlusion**: raise `.compare-hud` from `z-index: 3` to `z-index: 5` (above `#overlay`'s `z-index: 4`) so the `⇄` split divider and top-right `Δ / − / + / ×` buttons receive pointer events while keeping box/arrow drawing unobstructed across the rest of the frame; bind divider `pointermove`/`pointerup`/`pointercancel` to `window` for reliable fast dragging.

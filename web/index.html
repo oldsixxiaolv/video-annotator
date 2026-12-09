@@ -337,23 +337,6 @@
   }
   .ffmpeg-banner.visible { display: flex; }
   .ffmpeg-banner.err { background: rgba(245, 158, 11, 0.14); border-bottom-color: rgba(245, 158, 11, 0.38); color: #fef3c7; }
-  .update-banner {
-    display: none; flex-direction: column; gap: 6px;
-    background: rgba(59, 130, 246, 0.12); border-bottom: 1px solid rgba(59, 130, 246, 0.34);
-    color: #dbeafe; padding: 7px 10px; font-size: 11.5px; line-height: 1.4; flex-shrink: 0;
-  }
-  .update-banner.visible { display: flex; }
-  .update-banner.critical { background: rgba(245, 158, 11, 0.15); border-bottom-color: rgba(245, 158, 11, 0.44); color: #fef3c7; }
-  .update-banner.done { background: rgba(34, 197, 94, 0.13); border-bottom-color: rgba(34, 197, 94, 0.36); color: #dcfce7; }
-  .update-banner.err { background: rgba(244, 63, 94, 0.13); border-bottom-color: rgba(244, 63, 94, 0.36); color: #fecdd3; }
-  .update-banner-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-  .update-prog-track { width: 100%; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
-  .update-prog-fill { height: 100%; background: var(--accent); transition: width 180ms ease; }
-  .update-notes {
-    font-size: 11px; color: var(--text-2); background: rgba(0, 0, 0, 0.24);
-    border: 1px solid var(--hairline); border-radius: 6px; padding: 6px 8px;
-    white-space: pre-wrap; word-break: break-word; max-height: 110px; overflow-y: auto;
-  }
   .parent-review-banner {
     display: none; align-items: center; justify-content: space-between; gap: 6px;
     background: rgba(56, 189, 248, 0.12); border-bottom: 1px solid rgba(56, 189, 248, 0.34);
@@ -654,7 +637,6 @@
 
   <aside class="rail">
     <div class="ffmpeg-banner" id="ffmpegBanner"></div>
-    <div class="update-banner" id="updateBanner"></div>
     <div class="corrupt-banner" id="corruptBanner"></div>
     <div class="parent-review-banner" id="parentReviewBanner"></div>
 
@@ -815,23 +797,6 @@ const I18N = {
     copyCmd: '复制命令',
     copiedCmd: '已复制安装命令',
     retry: '重试',
-    updateAvail: (lat, cur) => `🎉 Video Annotator v${lat} 可用（当前 v${cur}）`,
-    updateNotesBtn: '更新内容',
-    updateNowBtn: '立即更新',
-    updateLaterBtn: '稍后',
-    updateSkipBtn: '跳过此版本',
-    updateNoNotes: '查看 GitHub Releases 获取完整更新说明。',
-    updatePhaseCheck: '正在检查更新…',
-    updatePhaseDownload: (pct) => `正在下载更新包 (${pct}%)…`,
-    updatePhaseVerify: '正在校验 SHA-256 与完整性…',
-    updatePhaseInstall: '正在原子替换安装…',
-    updateNeedsRestart: (ver) => `✅ 已安装 v${ver} · 请关闭并重新打开右侧面板生效`,
-    updateOpenReleaseBtn: '复制发布页',
-    updateCopiedReleaseToast: '已复制 GitHub Release 链接',
-    updateJustUpdated: (ver) => `✅ 已更新到 v${ver}`,
-    updateFailed: (msg) => `更新失败：${msg}`,
-    updateAskAiBtn: '让 AI 帮我看看',
-    updateRollbackBtn: (ver) => `↩ 回滚到 v${ver}`,
     parentBannerText: (name, n) => `🔀 基于 ${name} 修改（${n} 条待验收）`,
     inPlaceBannerText: (n) => `🔀 视频已原地重新渲染（${n} 条可对比旧版验收）`,
     hotReloadedToast: '🎬 视频已更新，已自动热重载',
@@ -1004,23 +969,6 @@ const I18N = {
     copyCmd: 'Copy',
     copiedCmd: 'Copied install command',
     retry: 'Retry',
-    updateAvail: (lat, cur) => `🎉 Video Annotator v${lat} available (current v${cur})`,
-    updateNotesBtn: 'Release Notes',
-    updateNowBtn: 'Update Now',
-    updateLaterBtn: 'Later',
-    updateSkipBtn: 'Skip',
-    updateNoNotes: 'Visit GitHub Releases for full release notes.',
-    updatePhaseCheck: 'Checking release metadata…',
-    updatePhaseDownload: (pct) => `Downloading update (${pct}%)…`,
-    updatePhaseVerify: 'Verifying SHA-256 checksum…',
-    updatePhaseInstall: 'Installing atomically…',
-    updateNeedsRestart: (ver) => `✅ Installed v${ver} · Close & reopen the panel to apply`,
-    updateOpenReleaseBtn: 'Copy Release URL',
-    updateCopiedReleaseToast: 'Copied GitHub Release URL',
-    updateJustUpdated: (ver) => `✅ Updated to v${ver}`,
-    updateFailed: (msg) => `Update failed: ${msg}`,
-    updateAskAiBtn: 'Ask AI',
-    updateRollbackBtn: (ver) => `↩ Rollback to v${ver}`,
     parentBannerText: (name, n) => `🔀 Revised from ${name} (${n} to verify)`,
     inPlaceBannerText: (n) => `🔀 Video re-rendered in-place (${n} ready for A/B compare)`,
     hotReloadedToast: '🎬 Video re-rendered — hot-reloaded',
@@ -1143,7 +1091,7 @@ const liveDot = $('liveDot'), sessionSelect = $('sessionSelect'), btnOpenPicker 
   btnRefresh = $('btnRefresh'), refreshBtnLabel = $('refreshBtnLabel'), exportWrap = $('exportWrap'),
   btnExport = $('btnExport'), exportBtnLabel = $('exportBtnLabel'), exportMenu = $('exportMenu'),
   btnShortcuts = $('btnShortcuts'), btnSendToAI = $('btnSendToAI'), sendAILabel = $('sendAILabel'),
-  ffmpegBanner = $('ffmpegBanner'), updateBanner = $('updateBanner'),
+  ffmpegBanner = $('ffmpegBanner'),
   corruptBanner = $('corruptBanner'), parentReviewBanner = $('parentReviewBanner'), toastEl = $('toast');
 // Composer & Comments Rail
 const composerTc = $('composerTc'), btnToolBox = $('btnToolBox'), btnToolArrow = $('btnToolArrow'),
@@ -1172,7 +1120,6 @@ let meta = { name: '', fps: 30, duration: 0, width: 1920, height: 1080, size_byt
 let lastKnownRev = '', pendingHotReloadStamp = '', annVersion = 0;
 let sidecarCorruptMsg = '', parentReview = null, prevSnapshot = null, activeParentAnnId = null;
 let lastFfmpegStatus = null, ffmpegInstallRunning = false, ffmpegDismissed = false, ffmpegLastError = '', pendingFfmpegActivate = null;
-let updateStatusCache = null, updateNotesExpanded = false, updateRunState = null, updateProgTimer = null, updateFollowupScheduled = false;
 const transcodeSessions = new Set();
 
 // 2) A/B Split Compare (single cohesive state object + atomic reset)
@@ -3159,182 +3106,6 @@ function renderPins() {
   }
 }
 
-function sendUpdateErrorToAI(errMsg) {
-  const msg = lang === 'en'
-    ? `Video Annotator update failed with error: \`${errMsg}\`. Please run \`check_for_updates(force=true)\` and help diagnose or run \`apply_update\`.`
-    : `Video Annotator 更新失败，错误信息：\`${errMsg}\`。请帮我调用 \`check_for_updates(force=true)\` 排查原因或协助更新。`;
-  if (sidecarMode && window.sidecar) {
-    const agentApi = window.sidecar.agent || window.sidecar;
-    if (currentConvId && typeof agentApi.sendMessage === 'function') {
-      agentApi.sendMessage(msg, currentConvId).catch(() => {});
-      return;
-    }
-    if (typeof agentApi.startConversation === 'function') {
-      agentApi.startConversation(msg, 'Video Annotator Update Help').catch(() => {});
-      return;
-    }
-  }
-  navigator.clipboard?.writeText(msg);
-  showToast(t('copiedCmd'));
-}
-
-async function startOneClickUpdate(rollback = false) {
-  if (updateProgTimer) { clearInterval(updateProgTimer); updateProgTimer = null; }
-  updateRunState = { phase: rollback ? 'install' : 'check', pct: 5, error: '', result: null };
-  renderUpdateBanner();
-  try {
-    const res = await apiFetch('/api/update-apply', {
-      method: 'POST',
-      body: JSON.stringify({ rollback }),
-      timeoutMs: 8000,
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const poll = async () => {
-      try {
-        const pr = await apiFetch('/api/update-progress', { timeoutMs: 3000 });
-        if (!pr.ok) return;
-        const p = await pr.json();
-        updateRunState = p;
-        if (p.phase === 'done' || p.phase === 'error') {
-          clearInterval(updateProgTimer);
-          updateProgTimer = null;
-          if (p.phase === 'done') await pollUpdateStatusOnce();
-        }
-        renderUpdateBanner();
-      } catch {}
-    };
-    updateProgTimer = setInterval(poll, 450);
-    poll();
-  } catch (err) {
-    updateRunState = { phase: 'error', pct: 0, error: String(err?.message || err), result: null };
-    renderUpdateBanner();
-  }
-}
-
-function renderUpdateBanner() {
-  const st = updateStatusCache;
-  const run = updateRunState;
-  const isRunning = Boolean(run && ['check', 'download', 'verify', 'install'].includes(run.phase));
-  const isError = Boolean(run && run.phase === 'error');
-  const needsRestart = Boolean(st?.needs_restart || (run && run.phase === 'done' && run.result?.needs_restart));
-  const justUpdated = Boolean(!needsRestart && st?.just_updated && !isRunning && !isError);
-  const showAvail = Boolean(!needsRestart && !justUpdated && !isRunning && !isError && st?.visible && st?.latest);
-
-  if (!isRunning && !isError && !needsRestart && !justUpdated && !showAvail) {
-    updateBanner.classList.remove('visible', 'critical', 'done', 'err');
-    updateBanner.replaceChildren();
-    return;
-  }
-
-  updateBanner.classList.add('visible');
-  updateBanner.classList.toggle('critical', Boolean(showAvail && st?.critical));
-  updateBanner.classList.toggle('done', Boolean(needsRestart || justUpdated));
-  updateBanner.classList.toggle('err', Boolean(isError));
-  updateBanner.replaceChildren();
-
-  const mkBtn = (text, cls, onclick) => el('button', cls, text, { style: 'padding:2px 7px;font-size:11px;', onclick });
-  const row = el('div', 'update-banner-row');
-  const title = el('span');
-  const btns = el('span', '', null, { style: 'display:inline-flex;gap:4px;flex-wrap:wrap;' });
-
-  if (isRunning) {
-    const pct = Math.min(100, Math.max(0, Number(run.pct) || 0));
-    title.textContent =
-      run.phase === 'download' ? t('updatePhaseDownload', pct)
-      : run.phase === 'verify' ? t('updatePhaseVerify')
-      : run.phase === 'install' ? t('updatePhaseInstall')
-      : t('updatePhaseCheck');
-    row.append(title);
-    const track = el('div', 'update-prog-track');
-    track.appendChild(el('div', 'update-prog-fill', null, { style: `width:${pct}%` }));
-    updateBanner.append(row, track);
-    return;
-  }
-
-  if (isError) {
-    title.textContent = t('updateFailed', run.error || 'unknown');
-    btns.append(
-      mkBtn(t('retry'), 'btn-primary', () => startOneClickUpdate(false)),
-      mkBtn(t('updateAskAiBtn'), 'btn-subtle', () => sendUpdateErrorToAI(run.error || 'unknown')),
-      mkBtn('×', 'btn-subtle', () => { updateRunState = null; renderUpdateBanner(); })
-    );
-    row.append(title, btns);
-    updateBanner.appendChild(row);
-    return;
-  }
-
-  const toggleNotesBtn = () => mkBtn(t('updateNotesBtn'), 'btn-subtle', () => { updateNotesExpanded = !updateNotesExpanded; renderUpdateBanner(); });
-  if (needsRestart) {
-    const ver = run?.result?.to_version || st?.installed_version || st?.disk_version || st?.latest || '';
-    title.textContent = t('updateNeedsRestart', ver);
-    btns.append(toggleNotesBtn());
-  } else if (justUpdated) {
-    title.textContent = t('updateJustUpdated', st.current);
-    btns.append(
-      toggleNotesBtn(),
-      mkBtn('×', 'btn-subtle', () => {
-        if (updateStatusCache) updateStatusCache.just_updated = false;
-        renderUpdateBanner();
-        apiFetch('/api/update-dismiss', { method: 'POST', body: JSON.stringify({ mode: 'ack_installed' }) }).catch(() => {});
-      })
-    );
-  } else {
-    title.textContent = t('updateAvail', st.latest, st.current);
-    btns.append(toggleNotesBtn());
-    if (st.can_apply) {
-      btns.append(mkBtn(t('updateNowBtn'), 'btn-primary', () => startOneClickUpdate(false)));
-    } else if (st.release_url) {
-      btns.append(mkBtn(t('updateOpenReleaseBtn'), 'btn-primary', () => {
-        navigator.clipboard?.writeText(st.release_url);
-        showToast(t('updateCopiedReleaseToast'));
-      }));
-    }
-    btns.append(mkBtn(t('updateLaterBtn'), 'btn-subtle', () => {
-      updateStatusCache = null;
-      renderUpdateBanner();
-      apiFetch('/api/update-dismiss', { method: 'POST', body: JSON.stringify({ mode: 'snooze', hours: 24 }) }).catch(() => {});
-    }));
-    if (!st.critical) {
-      btns.append(mkBtn(t('updateSkipBtn'), 'btn-subtle', () => {
-        const ver = st.latest;
-        updateStatusCache = null;
-        renderUpdateBanner();
-        apiFetch('/api/update-dismiss', { method: 'POST', body: JSON.stringify({ mode: 'skip', version: ver }) }).catch(() => {});
-      }));
-    }
-  }
-  row.append(title, btns);
-  updateBanner.appendChild(row);
-
-  if (updateNotesExpanded && st) {
-    const notesText = (lang === 'en' ? st.notes?.en : st.notes?.zh) || st.notes?.en || st.notes?.zh || t('updateNoNotes');
-    updateBanner.appendChild(el('div', 'update-notes', notesText));
-    if (!needsRestart && st.backup_version && st.backup_version !== st.current) {
-      const rbRow = el('div', '', null, { style: 'display:flex;justify-content:flex-end;' });
-      rbRow.appendChild(mkBtn(t('updateRollbackBtn', st.backup_version), 'btn-subtle', () => startOneClickUpdate(true)));
-      updateBanner.appendChild(rbRow);
-    }
-  }
-}
-
-async function pollUpdateStatusOnce(force = false) {
-  try {
-    const res = await apiFetch(force ? '/api/update-status?force=1' : '/api/update-status', {
-      timeoutMs: force ? 7000 : 2000,
-    });
-    if (!res.ok) return;
-    const st = await res.json();
-    updateStatusCache = st;
-    renderUpdateBanner();
-    // P4 fix: if startup/background check is still in flight, re-poll at 4s and 15s
-    if (st.checking && !updateFollowupScheduled) {
-      updateFollowupScheduled = true;
-      setTimeout(() => { updateFollowupScheduled = false; pollUpdateStatusOnce(); }, 4000);
-      setTimeout(pollUpdateStatusOnce, 15000);
-    }
-  } catch {}
-}
-
 function renderFfmpegBanner() {
   const ffStatus = lastFfmpegStatus;
   if (!ffStatus || ffStatus.ready || (ffmpegDismissed && !ffmpegInstallRunning)) {
@@ -4085,7 +3856,6 @@ async function recoverWorkbench() {
     restoreDraft(draftSnap);
     if (ok) {
       showToast(t('refreshed'));
-      pollUpdateStatusOnce(true);
     } else if (lastActivateStatus !== 401) {
       setLiveDot('offline');
       showToast(t('offlineMsg'));
@@ -4190,7 +3960,6 @@ function startRevSyncLoop() {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     checkExternalRev();
-    pollUpdateStatusOnce();
   }
 });
 
@@ -4550,7 +4319,6 @@ function applyLanguage() {
   pickerPathInput.placeholder = t('pathPlaceholder');
   btnLoadPath.textContent = t('open');
   renderShortcutsModal();
-  renderUpdateBanner();
   renderFfmpegBanner();
   lastText.frame = '';
   lastOverlayKey = '';
@@ -4723,8 +4491,6 @@ async function boot() {
   const requestedSid = new URLSearchParams(window.location.search).get('session') || '';
   await activateSession({ sid: requestedSid });
   if (!sessionId) openVideoPicker();
-  pollUpdateStatusOnce();
-  setTimeout(pollUpdateStatusOnce, 4000);
 }
 
 boot();

@@ -67,17 +67,6 @@ import {
   getWaveformDetail,
   pruneWaveformCacheDir,
 } from '../lib/waveform.mjs';
-import {
-  applyUpdate,
-  checkForUpdate,
-  compareSemver,
-  dismissUpdate,
-  extractAllFromTgzBuffer,
-  getCachedUpdateStatusSync,
-  isTrustedDownloadUrl,
-  MANIFEST_FILENAME,
-  sha256Hex,
-} from '../lib/updater.mjs';
 import { startStdioServer, VideoAnnotatorMCP } from '../mcp_server/server.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -370,13 +359,13 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.7.4');
+    assert.equal(expectedVersion, '0.7.5');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
 
     const toolsResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
-    assert.equal(toolsResp.result.tools.length, 7);
+    assert.equal(toolsResp.result.tools.length, 5);
 
     const openResp = await mcp.handleRequest({
       jsonrpc: '2.0',
@@ -856,484 +845,9 @@ test('15. HD waveform detail (.detail.bin) extraction, ceiling parity, legacy ca
   }
 });
 
-test('16. Update notifier: semver compare, trusted URLs, 24h throttle, dismiss/skip, timeout, and offline hook reminder', async () => {
-  assert.equal(compareSemver('0.5.10', '0.5.9'), 1);
-  assert.equal(compareSemver('1.0.0', '0.9.9'), 1);
-  assert.equal(compareSemver('0.6.0-beta', '0.6.0'), -1);
-  assert.equal(compareSemver('v0.5.5', '0.5.5'), 0);
-
-  assert.equal(isTrustedDownloadUrl('https://github.com/oldsixxiaolv/video-annotator/releases/download/v0.5.6/a.zip'), true);
-  assert.equal(isTrustedDownloadUrl('https://evil.example/video-annotator.zip'), false);
-  assert.equal(isTrustedDownloadUrl('http://github.com/oldsixxiaolv/video-annotator/releases/download/v0.5.6/a.zip'), false);
-
-  const dir = mkdtempSync(join(tmpdir(), 'va-upd-'));
-  const dataDir = join(dir, 'data');
-  const fakePluginJson = join(dir, 'plugin.json');
-  writeFileSync(fakePluginJson, JSON.stringify({ name: 'video-annotator', version: '0.5.0' }));
-
-  let mode = 'newer';
-  let hits = 0;
-  const srv = http.createServer((req, res) => {
-    hits++;
-    if (mode === 'newer') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        version: '0.9.0',
-        published_at: '2026-12-07T00:00:00Z',
-        zip_url: 'https://github.com/oldsixxiaolv/video-annotator/releases/download/v0.9.0/video-annotator-v0.9.0.zip',
-        sha256: 'a'.repeat(64),
-        notes: { zh: '新版功能', en: 'New features' },
-        critical: false,
-      }));
-    } else if (mode === 'corrupt') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end('{not valid json!!!');
-    } else if (mode === 'slow') {
-      setTimeout(() => { try { res.writeHead(200); res.end('{}'); } catch {} }, 1200);
-    }
-  });
-
-  try {
-    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-    const url = `http://127.0.0.1:${srv.address().port}/latest.json`;
-
-    // 1. Fresh check detects 0.9.0 > 0.5.0
-    const r1 = await checkForUpdate({ force: true, endpoints: [url], dataDir, pluginJsonPath: fakePluginJson });
-    assert.equal(r1.has_update, true);
-    assert.equal(r1.visible, true);
-    assert.equal(r1.latest, '0.9.0');
-    assert.equal(r1.notes.en, 'New features');
-    assert.equal(hits, 1);
-
-    // 2. 24h throttle skips network on non-forced repeat check
-    const r2 = await checkForUpdate({ force: false, endpoints: [url], dataDir, pluginJsonPath: fakePluginJson });
-    assert.equal(r2.from_cache, true);
-    assert.equal(hits, 1, 'throttled check must not hit network');
-
-    // 3. Skip suppresses visible until next version
-    const skipped = dismissUpdate({ mode: 'skip', version: '0.9.0', dataDir, pluginJsonPath: fakePluginJson });
-    assert.equal(skipped.has_update, true);
-    assert.equal(skipped.visible, false);
-
-    // 4. Corrupt JSON fails silently without throwing
-    mode = 'corrupt';
-    const rBad = await checkForUpdate({ force: true, endpoints: [url], dataDir, pluginJsonPath: fakePluginJson });
-    assert.ok(rBad.error);
-
-    // 5. Timeout returns fast without throwing
-    mode = 'slow';
-    const t0 = performance.now();
-    const rSlow = await checkForUpdate({ force: true, timeoutMs: 150, endpoints: [url], dataDir, pluginJsonPath: fakePluginJson });
-    assert.ok(rSlow.error);
-    assert.ok(performance.now() - t0 < 800, 'timeout should abort quickly');
-
-    // 6. Offline hook reads cached update state (0 network) and reminds at most once per version
-    const hookData = join(dir, 'hook_data');
-    mode = 'newer';
-    const rHookSeed = await checkForUpdate({ force: true, endpoints: [url], dataDir: hookData, pluginJsonPath: fakePluginJson });
-    assert.equal(rHookSeed.visible, true);
-
-    const clip = join(dir, 'h.mp4');
-    await makeTestVideo(clip, { duration: 1.0, size: '160x120', fps: 24 });
-    const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
-    process.env.VIDEO_ANNOTATOR_DATA_DIR = hookData;
-    try {
-      const reg = new SharedSessionRegistry();
-      await reg.registerVideo(clip, { conversationId: 'conv-upd' });
-      const store = new AnnotationStore(clip, 24);
-      await store.replaceAll([{ id: 'u1', time: 0.2, frame: 5, text: 'Check audio' }]);
-
-      const runHook = () =>
-        new Promise((resolveOut, rejectOut) => {
-          const child = spawn(process.execPath, [join(REPO_ROOT, 'scripts', 'pre_invocation_hook.mjs')], {
-            env: { ...process.env, VIDEO_ANNOTATOR_DATA_DIR: hookData },
-          });
-          let out = '';
-          child.stdout.on('data', (d) => { out += d.toString('utf-8'); });
-          child.on('error', rejectOut);
-          child.on('close', () => resolveOut(JSON.parse(out.trim() || '{}')));
-          child.stdin.end(JSON.stringify({ conversationId: 'conv-upd', lastUserInput: '看一下' }));
-        });
-
-      const h1 = await runHook();
-      assert.ok(h1.injectSteps[0].systemMessage.systemMessage.includes('Video Annotator v0.9.0 available'));
-      assert.equal(getCachedUpdateStatusSync({ dataDir: hookData, pluginJsonPath: fakePluginJson }).hook_notified_version, '0.9.0');
-
-      // New open annotation on 2nd turn should NOT duplicate the v0.9.0 update notice
-      await store.replaceAll([
-        { id: 'u1', time: 0.2, frame: 5, text: 'Check audio' },
-        { id: 'u2', time: 0.5, frame: 12, text: 'Second note' },
-      ]);
-      const h2 = await runHook();
-      assert.ok(!h2.injectSteps[0].systemMessage.systemMessage.includes('v0.9.0 available'));
-    } finally {
-      if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
-      else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
-    }
-  } finally {
-    srv.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-function buildTgzFromMap(entries) {
-  const blocks = [];
-  for (const [name, content, typeFlag = 0x30] of entries) {
-    const payload = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf-8');
-    const hdr = Buffer.alloc(512, 0);
-    hdr.write(name, 0, 'utf8');
-    hdr.write('0000644\0', 100, 'ascii');
-    hdr.write(`${payload.length.toString(8).padStart(11, '0')}\0`, 124, 'ascii');
-    hdr[156] = typeFlag;
-    hdr.write('        ', 148, 'ascii');
-    let sum = 0;
-    for (let i = 0; i < 512; i++) sum += hdr[i];
-    hdr.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
-    const pad = Buffer.alloc((512 - (payload.length % 512)) % 512, 0);
-    blocks.push(hdr, payload, pad);
-  }
-  blocks.push(Buffer.alloc(1024, 0));
-  return gzipSync(Buffer.concat(blocks));
-}
-
-test('17. Atomic applyUpdate: upgrade, manifest prune, user-file preserve, SHA/traversal/symlink/git guards, restore on error, rollback, concurrency', async () => {
-  // Security guards on tgz extraction: reject traversal and symlinks
-  assert.throws(() => extractAllFromTgzBuffer(buildTgzFromMap([['../evil.txt', 'pwn']])), /Unsafe archive path/i);
-  assert.throws(() => extractAllFromTgzBuffer(buildTgzFromMap([['link.txt', '', 0x32]])), /forbidden link/i);
-
-  const dir = mkdtempSync(join(tmpdir(), 'va-apply-'));
-  const pluginRoot = join(dir, 'plugin');
-  const dataDir = join(dir, 'data');
-  mkdirSync(join(pluginRoot, 'lib'), { recursive: true });
-  mkdirSync(dataDir, { recursive: true });
-
-  // Seed v0.5.0 plugin with old manifest, an obsolete file, a user custom file, and plugin_data file
-  writeFileSync(join(pluginRoot, 'plugin.json'), JSON.stringify({ name: 'video-annotator', version: '0.5.0' }));
-  writeFileSync(join(pluginRoot, 'lib', 'core.mjs'), 'export const VER = "0.5.0";\n');
-  writeFileSync(join(pluginRoot, 'lib', 'obsolete.mjs'), 'export const OLD = true;\n');
-  writeFileSync(join(pluginRoot, 'user_custom.txt'), 'keep me!');
-  writeFileSync(join(pluginRoot, MANIFEST_FILENAME), JSON.stringify({
-    manifest_version: 1,
-    version: '0.5.0',
-    files: { 'plugin.json': 'x', 'lib/core.mjs': 'y', 'lib/obsolete.mjs': 'z' },
-  }));
-  writeFileSync(join(dataDir, 'keep_annotations.json'), '{"safe":true}');
-
-  const goodTgz = buildTgzFromMap([
-    ['plugin.json', JSON.stringify({ name: 'video-annotator', version: '0.6.0' })],
-    ['lib/core.mjs', 'export const VER = "0.6.0";\n'],
-    ['lib/new_feature.mjs', 'export const NEW = 1;\n'],
-    [MANIFEST_FILENAME, JSON.stringify({ manifest_version: 1, version: '0.6.0', files: { 'plugin.json': 'a', 'lib/core.mjs': 'b', 'lib/new_feature.mjs': 'c' } })],
-  ]);
-  const badMetaTgz = buildTgzFromMap([
-    ['plugin.json', JSON.stringify({ name: 'wrong-plugin', version: '0.6.0' })],
-  ]);
-
-  let serveKind = 'good';
-  let serveSha = sha256Hex(goodTgz);
-  let delayTgzMs = 0;
-
-  const srv = http.createServer((req, res) => {
-    if (req.url === '/latest.json') {
-      const base = `http://127.0.0.1:${srv.address().port}`;
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        version: '0.6.0',
-        tgz_url: `${base}/pkg.tgz`,
-        tgz_sha256: serveSha,
-        min_node: '20',
-        notes: { zh: '升级测试', en: 'Upgrade test' },
-      }));
-      return;
-    }
-    if (req.url === '/pkg.tgz') {
-      const body = serveKind === 'badmeta' ? badMetaTgz : goodTgz;
-      const send = () => { res.writeHead(200, { 'Content-Type': 'application/gzip' }); res.end(body); };
-      if (delayTgzMs > 0) setTimeout(send, delayTgzMs);
-      else send();
-      return;
-    }
-    res.writeHead(404); res.end();
-  });
-
-  try {
-    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-    const latestUrl = `http://127.0.0.1:${srv.address().port}/latest.json`;
-
-    // 1. .git directory (created by `agy plugin install` / `git clone`) allows one-click applyUpdate by default;
-    //    only blocks when VA_UPDATE_BLOCK_GIT=1 is explicitly set.
-    mkdirSync(join(pluginRoot, '.git'));
-    process.env.VA_UPDATE_BLOCK_GIT = '1';
-    try {
-      const gitBlocked = await applyUpdate({ pluginRoot, dataDir, endpoints: [latestUrl], allowLocalhostForTest: true });
-      assert.equal(gitBlocked.ok, false);
-      assert.equal(gitBlocked.code, 'GIT_REPO');
-    } finally {
-      delete process.env.VA_UPDATE_BLOCK_GIT;
-    }
-    // Leave `.git` present during all subsequent upgrade + rollback tests to prove `.git` installs update in 1 click!
-
-    // 2. SHA-256 mismatch rejects and leaves pluginRoot untouched
-    serveSha = 'f'.repeat(64);
-    const badSha = await applyUpdate({ pluginRoot, dataDir, endpoints: [latestUrl], allowLocalhostForTest: true });
-    assert.equal(badSha.ok, false);
-    assert.equal(badSha.code, 'SHA256_MISMATCH');
-    assert.equal(JSON.parse(readFileSync(join(pluginRoot, 'plugin.json'), 'utf8')).version, '0.5.0');
-
-    // 3. Mismatched plugin.json name rejects
-    serveKind = 'badmeta';
-    serveSha = sha256Hex(badMetaTgz);
-    const badPkg = await applyUpdate({ pluginRoot, dataDir, endpoints: [latestUrl], allowLocalhostForTest: true });
-    assert.equal(badPkg.ok, false);
-    assert.equal(JSON.parse(readFileSync(join(pluginRoot, 'plugin.json'), 'utf8')).version, '0.5.0');
-
-    // 4. Mid-install write failure automatically restores byte-for-byte
-    serveKind = 'good';
-    serveSha = sha256Hex(goodTgz);
-    let writeCount = 0;
-    const midFail = await applyUpdate({
-      pluginRoot,
-      dataDir,
-      endpoints: [latestUrl],
-      allowLocalhostForTest: true,
-      writeFileHook: (dst, buf) => {
-        writeCount++;
-        if (writeCount === 2) throw new Error('Simulated disk full');
-        writeFileSync(dst, buf);
-      },
-    });
-    assert.equal(midFail.ok, false);
-    assert.equal(midFail.restored, true);
-    assert.equal(JSON.parse(readFileSync(join(pluginRoot, 'plugin.json'), 'utf8')).version, '0.5.0');
-    assert.equal(readFileSync(join(pluginRoot, 'lib', 'core.mjs'), 'utf8'), 'export const VER = "0.5.0";\n');
-
-    // 5. Concurrent calls: only one executes, second gets BUSY
-    delayTgzMs = 120;
-    const [c1, c2] = await Promise.all([
-      applyUpdate({ pluginRoot, dataDir, endpoints: [latestUrl], allowLocalhostForTest: true }),
-      applyUpdate({ pluginRoot, dataDir, endpoints: [latestUrl], allowLocalhostForTest: true }),
-    ]);
-    delayTgzMs = 0;
-    const okRes = c1.ok ? c1 : c2;
-    const busyRes = c1.ok ? c2 : c1;
-    assert.equal(okRes.ok, true);
-    assert.equal(okRes.to_version, '0.6.0');
-    assert.equal(busyRes.ok, false);
-    assert.equal(busyRes.code, 'BUSY');
-
-    // Verify normal upgrade results: updated files, pruned obsolete, kept user_custom & plugin_data
-    assert.equal(JSON.parse(readFileSync(join(pluginRoot, 'plugin.json'), 'utf8')).version, '0.6.0');
-    assert.equal(readFileSync(join(pluginRoot, 'lib', 'core.mjs'), 'utf8'), 'export const VER = "0.6.0";\n');
-    assert.ok(existsSync(join(pluginRoot, 'lib', 'new_feature.mjs')));
-    assert.ok(!existsSync(join(pluginRoot, 'lib', 'obsolete.mjs')), 'obsolete manifest file must be removed');
-    assert.equal(readFileSync(join(pluginRoot, 'user_custom.txt'), 'utf8'), 'keep me!');
-    assert.equal(readFileSync(join(dataDir, 'keep_annotations.json'), 'utf8'), '{"safe":true}');
-
-    // 6. Rollback restores v0.5.0 cleanly, removes newly added file, and consumes backup dir
-    const rb = await applyUpdate({ rollback: true, pluginRoot, dataDir });
-    assert.equal(rb.ok, true);
-    assert.equal(rb.to_version, '0.5.0');
-    assert.equal(JSON.parse(readFileSync(join(pluginRoot, 'plugin.json'), 'utf8')).version, '0.5.0');
-    assert.ok(existsSync(join(pluginRoot, 'lib', 'obsolete.mjs')), 'rollback restores deleted old file');
-    assert.ok(!existsSync(join(pluginRoot, 'lib', 'new_feature.mjs')), 'rollback removes added new file');
-    const stAfterRb = getCachedUpdateStatusSync({ dataDir, pluginRoot, bootVersion: '0.5.0' });
-    assert.equal(stAfterRb.backup_version, '', 'must not offer rolling back to current version');
-  } finally {
-    srv.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('18. P3 hook notifies on bound video conversation with 0 annotations & P5 boot vs disk restart detection', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'va-p3p5-'));
-  const dataDir = join(dir, 'data');
-  const pluginRoot = join(dir, 'plugin');
-  mkdirSync(dataDir, { recursive: true });
-  mkdirSync(pluginRoot, { recursive: true });
-  writeFileSync(join(pluginRoot, 'plugin.json'), JSON.stringify({ name: 'video-annotator', version: '0.5.7' }));
-  writeFileSync(join(dataDir, 'update_state.json'), JSON.stringify({
-    latest: '0.9.0',
-    installed_version: '0.5.7',
-    needs_restart: true,
-    notes: { zh: '更新', en: 'Update' },
-    last_check_at: Date.now(),
-  }));
-
-  try {
-    // P5: old Sidecar running 0.5.6 sees disk 0.5.7 -> needs_restart=true
-    const stOld = getCachedUpdateStatusSync({ dataDir, pluginRoot, bootVersion: '0.5.6' });
-    assert.equal(stOld.needs_restart, true);
-    assert.equal(stOld.just_updated, false);
-
-    // P5: restarted Sidecar running 0.5.7 sees needs_restart=false, just_updated=true until acknowledged
-    const stNew = getCachedUpdateStatusSync({ dataDir, pluginRoot, bootVersion: '0.5.7' });
-    assert.equal(stNew.needs_restart, false);
-    assert.equal(stNew.just_updated, true);
-    const stAck = dismissUpdate({ mode: 'ack_installed', dataDir, pluginRoot, bootVersion: '0.5.7' });
-    assert.equal(stAck.just_updated, false);
-
-    // P3: bound video conversation with 0 open annotations STILL gets 1-time update hint; unbound conv gets {}
-    const clip = join(dir, 'empty.mp4');
-    await makeTestVideo(clip, { duration: 0.6, size: '160x120', fps: 24 });
-    const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
-    process.env.VIDEO_ANNOTATOR_DATA_DIR = dataDir;
-    try {
-      const reg = new SharedSessionRegistry();
-      await reg.registerVideo(clip, { conversationId: 'conv-bound-empty' });
-
-      const runHook = (convId) =>
-        new Promise((resolveOut, rejectOut) => {
-          const child = spawn(process.execPath, [join(REPO_ROOT, 'scripts', 'pre_invocation_hook.mjs')], {
-            env: { ...process.env, VIDEO_ANNOTATOR_DATA_DIR: dataDir },
-          });
-          let out = '';
-          child.stdout.on('data', (d) => { out += d.toString('utf-8'); });
-          child.on('error', rejectOut);
-          child.on('close', () => resolveOut(JSON.parse(out.trim() || '{}')));
-          child.stdin.end(JSON.stringify({ conversationId: convId, lastUserInput: '你好' }));
-        });
-
-      const unbound = await runHook('conv-never-used-video');
-      assert.deepEqual(unbound, {});
-
-      const bound1 = await runHook('conv-bound-empty');
-      assert.ok(bound1.injectSteps[0].systemMessage.systemMessage.includes('Video Annotator v0.9.0 available'));
-      assert.ok(bound1.injectSteps[0].systemMessage.systemMessage.includes('apply_update'));
-
-      const bound2 = await runHook('conv-bound-empty');
-      assert.deepEqual(bound2, {}, 'must remind at most once per version');
-    } finally {
-      if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
-      else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('19. Hardening: AppleDouble/LongLink tar filter, GitHub API digest fallback, live-PID lock safety, script exec bit, and PLUGIN_DATA bin dir', async () => {
+test('16. Hardening: live-PID lock safety and PLUGIN_DATA bin dir', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-harden-'));
   try {
-    // 1. AppleDouble `._*` + `__MACOSX/` + GNU tar LongLink (`'L'`) handling
-    const longPath = `deep/${'segment_'.repeat(16)}file.mjs`;
-    assert.ok(longPath.length > 100);
-    const makeTarEntry = (name, content, typeFlag = 0x30) => {
-      const body = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf-8');
-      const hdr = Buffer.alloc(512, 0);
-      Buffer.from(name, 'utf-8').copy(hdr, 0, 0, Math.min(100, Buffer.byteLength(name)));
-      Buffer.from('0000644\0').copy(hdr, 100);
-      Buffer.from(body.length.toString(8).padStart(11, '0') + '\0').copy(hdr, 124);
-      hdr[156] = typeFlag;
-      Buffer.from('ustar\0').copy(hdr, 257);
-      const pad = (512 - (body.length % 512)) % 512;
-      return Buffer.concat([hdr, body, Buffer.alloc(pad, 0)]);
-    };
-    const tgzBuf = gzipSync(
-      Buffer.concat([
-        makeTarEntry('./._.', 'appledouble root junk'),
-        makeTarEntry('./rules/._AGENTS.md', 'appledouble rule junk'),
-        makeTarEntry('./__MACOSX/plugin.json', 'junk'),
-        makeTarEntry('./plugin.json', JSON.stringify({ name: 'video-annotator', version: '0.6.1' })),
-        makeTarEntry('./scripts/hook.mjs', '#!/usr/bin/env node\nconsole.log(1);\n'),
-        makeTarEntry('././@LongLink', `${longPath}\0`, 0x4c),
-        makeTarEntry(longPath.slice(0, 99), 'export const LONG = true;\n', 0x30),
-        Buffer.alloc(1024, 0),
-      ])
-    );
-    const extracted = extractAllFromTgzBuffer(tgzBuf);
-    assert.ok(extracted.has('plugin.json'));
-    assert.ok(extracted.has('scripts/hook.mjs'));
-    assert.ok(extracted.has(longPath), 'GNU tar LongLink >100-byte path must be decoded intact');
-    assert.equal(extracted.get(longPath).toString('utf8'), 'export const LONG = true;\n');
-    for (const k of extracted.keys()) {
-      assert.ok(!k.includes('._') && !k.includes('__MACOSX'), `AppleDouble junk leaked: ${k}`);
-    }
-
-    // 2. GitHub Releases API fallback extracts asset.digest (`sha256:...`) so can_apply stays true,
-    //    plus applyUpdate preserves 0o755 on shebang scripts and cleans up backup on mid-install failure
-    const shaHex = sha256Hex(tgzBuf);
-    const srv = http.createServer((req, res) => {
-      if (req.url === '/api-latest') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            tag_name: 'v0.6.1',
-            published_at: '2026-12-07T00:00:00Z',
-            body: 'Fallback API release notes',
-            assets: [
-              {
-                name: 'video-annotator-v0.6.1.tgz',
-                digest: `sha256:${shaHex}`,
-                browser_download_url: `http://127.0.0.1:${srv.address().port}/rel.tgz`,
-              },
-            ],
-          })
-        );
-        return;
-      }
-      if (req.url === '/rel.tgz') {
-        res.writeHead(200, { 'Content-Type': 'application/gzip' });
-        res.end(tgzBuf);
-        return;
-      }
-      res.writeHead(404);
-      res.end();
-    });
-    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-    try {
-      const base = `http://127.0.0.1:${srv.address().port}`;
-      const dataDir = join(dir, 'data');
-      const pluginRoot = join(dir, 'plugin');
-      mkdirSync(pluginRoot, { recursive: true });
-      writeFileSync(join(pluginRoot, 'plugin.json'), JSON.stringify({ name: 'video-annotator', version: '0.5.7' }));
-
-      const checked = await checkForUpdate({
-        force: true,
-        endpoints: [`${base}/missing-latest-json`, `${base}/api-latest`],
-        dataDir,
-        pluginRoot,
-        allowLocalhostForTest: true,
-      });
-      assert.equal(checked.latest, '0.6.1');
-      assert.equal(checked.tgz_sha256, shaHex);
-      assert.equal(checked.can_apply, true);
-
-      // Failed mid-install must NOT leave leaked backup-* directories behind
-      let writes = 0;
-      const failRes = await applyUpdate({
-        pluginRoot,
-        dataDir,
-        endpoints: [`${base}/api-latest`],
-        allowLocalhostForTest: true,
-        writeFileHook: (dst, buf) => {
-          writes++;
-          if (writes === 2) throw new Error('disk full');
-          mkdirSync(dirname(dst), { recursive: true });
-          writeFileSync(dst, buf);
-        },
-      });
-      assert.equal(failRes.ok, false);
-      assert.equal(failRes.restored, true);
-      const leftoverBackups = readdirSync(join(dataDir, 'updates')).filter((n) => n.startsWith('backup-'));
-      assert.equal(leftoverBackups.length, 0, 'failed upgrade must clean up its backup dir');
-
-      // Real upgrade succeeds and sets +x on shebang scripts on POSIX
-      const okRes = await applyUpdate({
-        pluginRoot,
-        dataDir,
-        endpoints: [`${base}/api-latest`],
-        allowLocalhostForTest: true,
-      });
-      assert.equal(okRes.ok, true);
-      assert.ok(existsSync(join(pluginRoot, longPath)));
-      if (process.platform !== 'win32') {
-        const hookMode = statSync(join(pluginRoot, 'scripts', 'hook.mjs')).mode & 0o777;
-        assert.equal(hookMode & 0o111, 0o111, 'shebang script should retain executable bits');
-      }
-    } finally {
-      srv.close();
-    }
-
     // 3. withFileLock NEVER steals a lock held by a live external PID even when mtime is old,
     //    and immediately evicts a lock owned by a dead PID
     const lockPath = join(dir, 'live.lock');
@@ -1388,10 +902,6 @@ test('20. Workbench fast-start MSE threshold (16 MiB), UI export menu, /api/expo
 
   // Item 1: 16 MiB Blob threshold for fast MSE first-frame on medium/large videos
   assert.match(html, /const BLOB_VIDEO_MAX_BYTES = 16 \* 1024 \* 1024;/);
-  // Refresh button triggers force update check; default auto-check interval is 6h
-  assert.match(html, /pollUpdateStatusOnce\(true\)/);
-  const updaterSrc = readFileSync(join(REPO_ROOT, 'lib', 'updater.mjs'), 'utf-8');
-  assert.match(updaterSrc, /export const CHECK_INTERVAL_MS = 6 \* 60 \* 60 \* 1000;/);
 
   // Item 2: Export dropdown UI + /api/export backend endpoint
   assert.ok(html.includes('id="btnExport"') && html.includes('id="exportMenu"'));
@@ -1697,21 +1207,7 @@ test('23. 20-round audit regression guards: FFmpeg 4.1 flag, Level 4.1 MIME, Win
     const remaining = readdirSync(wfDir).sort();
     assert.deepEqual(remaining, ['wf_03.json', 'wf_04.json', 'wf_05.json']);
 
-    // 4. Dirty-git working tree guard protects developer edits while allowing clean/managed repos
-    const gitRepo = join(dir, 'dev-repo');
-    mkdirSync(gitRepo, { recursive: true });
-    writeFileSync(join(gitRepo, 'plugin.json'), JSON.stringify({ name: 'video-annotator', version: '0.7.4' }));
-    try {
-      await execFileAsync('git', ['init', gitRepo], { env: AUGMENTED_ENV, timeout: 5000 });
-      const dirtyRes = await applyUpdate({ pluginRoot: gitRepo, dataDir: join(dir, 'data') });
-      assert.equal(dirtyRes.ok, false);
-      assert.equal(dirtyRes.code, 'GIT_DIRTY');
-    } catch (e) {
-      // Skip only if git binary is unavailable in a minimal CI container
-      if (e?.code !== 'ENOENT') throw e;
-    }
-
-    // 5. Frontend Workbench invariants (inline script parses cleanly + P0 fixes present)
+    // 4. Frontend Workbench invariants (inline script parses cleanly + P0 fixes present)
     const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
     const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(scriptMatch, 'inline script missing');
@@ -1772,4 +1268,11 @@ test('24. Explicit user-permission gate for portable FFmpeg download (no silent 
   assert.ok(!handleMatch[0].includes('/api/ensure-ffmpeg'), 'handleFfmpegStatus must never auto-call /api/ensure-ffmpeg');
   assert.ok(html.includes('body: JSON.stringify({ confirm: true })'), 'explicit user button must pass confirm: true');
   assert.ok(html.includes('ffmpegConsentPrompt'), 'consent prompt i18n key must be present');
+
+  // 5. Marketplace compliance: zero built-in self-updater code/routes/tools & PLUGIN_ROOT MCP path
+  assert.equal(existsSync(join(REPO_ROOT, 'lib', 'updater.mjs')), false, 'lib/updater.mjs must be removed');
+  assert.ok(!mainMjs.includes('/api/update-'), 'sidecar must not expose /api/update-* endpoints');
+  assert.ok(!html.includes('updateBanner') && !html.includes('pollUpdateStatusOnce'), 'frontend must not include self-update banner');
+  const mcpCfg = JSON.parse(readFileSync(join(REPO_ROOT, 'mcp_config.json'), 'utf-8'));
+  assert.deepEqual(mcpCfg.mcpServers.va.args, ['${PLUGIN_ROOT}/mcp_server/server.mjs']);
 });

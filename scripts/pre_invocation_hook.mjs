@@ -15,7 +15,6 @@ import {
   SharedSessionRegistry,
 } from '../lib/registry.mjs';
 import { AnnotationStore } from '../lib/store.mjs';
-import { getCachedUpdateStatusSync, markHookNotifiedSync } from '../lib/updater.mjs';
 
 function formatItemLine(idx, item) {
   const t0 = formatTimecode(Number(item.time) || 0);
@@ -68,32 +67,16 @@ async function main() {
     const doc = store.loadDocumentSync();
     const openItems = (doc.annotations || []).filter((a) => a && a.status === 'open');
 
-    // P3 fix: check cached update notice (0 network!) for any conversation bound to a video session
-    let updateLine = '';
-    const upd = getCachedUpdateStatusSync({ dataDir });
-    if (upd.visible && upd.latest && upd.hook_notified_version !== upd.latest) {
-      updateLine = `[Update] Video Annotator v${upd.latest} available (current v${upd.current}). If the user wants it, call apply_update.`;
-      markHookNotifiedSync(upd.latest, dataDir);
-    }
-
     if (openItems.length === 0) {
       await clearHookDelivered(convId, dataDir);
-      if (updateLine) {
-        process.stdout.write(`${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: updateLine } }] })}\n`);
-      } else {
-        process.stdout.write('{}\n');
-      }
+      process.stdout.write('{}\n');
       return;
     }
 
     const fingerprint = computeOpenFingerprint(entry.session_id, openItems);
     const delivered = readHookDelivered(dataDir);
     if (delivered[convId] === fingerprint) {
-      if (updateLine) {
-        process.stdout.write(`${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: updateLine } }] })}\n`);
-      } else {
-        process.stdout.write('{}\n');
-      }
+      process.stdout.write('{}\n');
       return;
     }
 
@@ -103,11 +86,7 @@ async function main() {
       lastInput.includes('Please address the video annotations')
     ) {
       await recordHookDelivered(convId, fingerprint, dataDir);
-      if (updateLine) {
-        process.stdout.write(`${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: updateLine } }] })}\n`);
-      } else {
-        process.stdout.write('{}\n');
-      }
+      process.stdout.write('{}\n');
       return;
     }
 
@@ -123,8 +102,7 @@ async function main() {
       `The user has ${count} open video annotation(s) in Video Annotator for \`${entry.video_path}\`:\n` +
       lines.join('\n') +
       '\n\nCall `list_annotations` and `extract_annotation_frames` to inspect the exact frames, red boxes, and arrows, ' +
-      'apply the requested changes if asked, and mark completed items `needs_review` via `update_annotation_status` (or pass `parent_video_path` to `open_video_annotator` if you rendered a new revision file).' +
-      (updateLine ? `\n\n${updateLine}` : '');
+      'apply the requested changes if asked, and mark completed items `needs_review` via `update_annotation_status` (or pass `parent_video_path` to `open_video_annotator` if you rendered a new revision file).';
 
     process.stdout.write(
       `${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: sysMsg } }] })}\n`
