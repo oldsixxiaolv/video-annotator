@@ -1,5 +1,5 @@
 /**
- * Full-stack native Node.js test suite for Video Annotator v0.7.1.
+ * Full-stack native Node.js test suite for Video Annotator v0.7.2.
  * Zero external dependencies — uses built-in `node:test` and `node:assert/strict`.
  */
 import assert from 'node:assert/strict';
@@ -24,7 +24,7 @@ import {
   resolveInstallerPackages,
   verifyTarballIntegrity,
 } from '../lib/ffmpeg_installer.mjs';
-import { VIDEO_EXTS } from '../lib/browse.mjs';
+import { isSkippedDirName, VIDEO_EXTS } from '../lib/browse.mjs';
 
 import {
   arrowToDrawboxFilters,
@@ -34,6 +34,7 @@ import {
   extractAnnotationFrames,
   formatSrtTime,
   formatTimecode,
+  pickFilterFlagFromHelp,
 } from '../lib/exporter.mjs';
 import { AUGMENTED_ENV, resolveManagedBinDir, whichBin, withFileLock } from '../lib/fs_atomic.mjs';
 import { normalizeVideoMetadata, parseFps, parseFpsWithFlag, probeVideo } from '../lib/probe.mjs';
@@ -55,8 +56,15 @@ import {
   clearMseSegmentCache,
   extractMseSegment,
   getMseSegmentCacheStats,
+  TRANSCODE_AV_MIME,
+  TRANSCODE_VIDEO_MIME,
 } from '../lib/segment.mjs';
-import { extractWaveformPeaks, getCachedWaveformSync, getWaveformDetail } from '../lib/waveform.mjs';
+import {
+  extractWaveformPeaks,
+  getCachedWaveformSync,
+  getWaveformDetail,
+  pruneWaveformCacheDir,
+} from '../lib/waveform.mjs';
 import {
   applyUpdate,
   checkForUpdate,
@@ -360,7 +368,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.7.1');
+    assert.equal(expectedVersion, '0.7.2');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
@@ -1648,6 +1656,76 @@ test('22. 10-round deep-elevation suite: exact frame lock, pinned FFmpeg SHA-512
   } finally {
     if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
     else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('23. 20-round audit regression guards: FFmpeg 4.1 flag, Level 4.1 MIME, Windows path/case guards, truncated MP4, waveform disk prune, dirty-git guard, and Workbench invariants', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-audit23-'));
+  try {
+    // 1. FFmpeg 4.1 / 4.4 / 7.1 filter flag detection & H.264 Level 4.1 MIME match
+    assert.equal(pickFilterFlagFromHelp('  -vf filter_graph   set video filters\n'), '-vf');
+    assert.equal(pickFilterFlagFromHelp('  -filter_script:v filename   read filtergraph\n'), '-filter_script:v');
+    assert.equal(pickFilterFlagFromHelp('  -/filter:v filename   load filtergraph from file\n'), '-/vf');
+    assert.equal(pickFilterFlagFromHelp(''), '-vf');
+    assert.ok(TRANSCODE_VIDEO_MIME.includes('avc1.42E029'));
+    assert.ok(TRANSCODE_AV_MIME.includes('avc1.42E029'));
+
+    // 2. Windows case-insensitive SKIP_DIRS + truncated MP4 fast-fail
+    assert.equal(isSkippedDirName('windows', true), true);
+    assert.equal(isSkippedDirName('appdata', true), true);
+    assert.equal(isSkippedDirName('$recycle.bin', true), true);
+    assert.equal(isSkippedDirName('Projects', true), false);
+    assert.equal(isSkippedDirName('.ssh', false), true);
+
+    const brokenMp4 = join(dir, 'half_written.mp4');
+    writeFileSync(brokenMp4, Buffer.concat([Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]), Buffer.alloc(4096)]));
+    await assert.rejects(() => probeVideo(brokenMp4), /ffprobe|invalid|moov|probe/i);
+
+    // 3. Waveform disk cache pruning caps file count and keeps newest entries
+    const wfDir = join(dir, 'waveforms');
+    mkdirSync(wfDir, { recursive: true });
+    for (let i = 0; i < 6; i++) {
+      const f = join(wfDir, `wf_${String(i).padStart(2, '0')}.json`);
+      writeFileSync(f, '{}');
+      const ts = new Date(1700000000000 + i * 10000);
+      utimesSync(f, ts, ts);
+    }
+    pruneWaveformCacheDir(wfDir, 3);
+    const remaining = readdirSync(wfDir).sort();
+    assert.deepEqual(remaining, ['wf_03.json', 'wf_04.json', 'wf_05.json']);
+
+    // 4. Dirty-git working tree guard protects developer edits while allowing clean/managed repos
+    const gitRepo = join(dir, 'dev-repo');
+    mkdirSync(gitRepo, { recursive: true });
+    writeFileSync(join(gitRepo, 'plugin.json'), JSON.stringify({ name: 'video-annotator', version: '0.7.2' }));
+    try {
+      await execFileAsync('git', ['init', gitRepo], { env: AUGMENTED_ENV, timeout: 5000 });
+      const dirtyRes = await applyUpdate({ pluginRoot: gitRepo, dataDir: join(dir, 'data') });
+      assert.equal(dirtyRes.ok, false);
+      assert.equal(dirtyRes.code, 'GIT_DIRTY');
+    } catch (e) {
+      // Skip only if git binary is unavailable in a minimal CI container
+      if (e?.code !== 'ENOENT') throw e;
+    }
+
+    // 5. Frontend Workbench invariants (inline script parses cleanly + P0 fixes present)
+    const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(scriptMatch, 'inline script missing');
+    new Function(scriptMatch[1]);
+    for (const snippet of [
+      'pendingHotReloadStamp',
+      '(pa.time || 0) - compareOffsetSec',
+      'if (!(loopRangeEnabled && getActiveLoopSpan())) activeId = null;',
+      "ms.readyState === 'open'",
+      'reportSegErr',
+      "exportMenu.classList.contains('open')",
+      '#compareTagB { min-width: 0;',
+    ]) {
+      assert.ok(html.includes(snippet), `web/index.html missing expected fix: ${snippet}`);
+    }
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -60,13 +60,16 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
     width: 100%;
   }
   .header-actions-left {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
+    min-width: 0;
   }
   .live-dot {
     width: 8px;
@@ -220,7 +223,8 @@
   }
   .compare-tag.left { left: 8px; }
   .compare-tag.right { right: 8px; display: inline-flex; align-items: center; gap: 5px; pointer-events: auto; max-width: 58%; }
-  .compare-close { padding: 0 4px; font-size: 11.5px; color: var(--text-2); background: transparent; border: none; border-radius: 4px; }
+  #compareTagB { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .compare-close { padding: 0 4px; font-size: 11.5px; color: var(--text-2); background: transparent; border: none; border-radius: 4px; flex-shrink: 0; }
   .compare-close:hover { color: #fff; background: rgba(255,255,255,0.1); }
   .compare-close.active { color: #fde047; background: rgba(250, 204, 21, 0.18); }
   #overlay { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; z-index: 4; }
@@ -850,6 +854,7 @@ const I18N = {
     peekRestored: '已恢复 A/B 分屏对比',
     tokenExpired: '会话令牌已更新，请关闭右侧标签重新打开一次',
     loadFail: '加载视频失败',
+    segLoadFail: (r) => `视频分片加载失败（${r}），请点 ↻ 刷新重试`,
     refreshed: '已刷新恢复',
     offlineMsg: '连接暂未恢复，请稍后再点 ↻ 或重开右侧面板',
     refreshErr: '刷新异常，请再点一次 ↻ 恢复',
@@ -1036,6 +1041,7 @@ const I18N = {
     peekRestored: 'A/B split compare restored',
     tokenExpired: 'Session token refreshed — close & reopen the right pane once',
     loadFail: 'Failed to load video',
+    segLoadFail: (r) => `Video segment failed (${r}) — click ↻ Refresh to retry`,
     refreshed: 'Workbench refreshed',
     offlineMsg: 'Still reconnecting — click ↻ again or reopen pane',
     refreshErr: 'Refresh error — click ↻ to retry',
@@ -1196,6 +1202,7 @@ let meta = { name: '', fps: 30, duration: 0, width: 1920, height: 1080, size_byt
 let annotations = [];
 let serverBaseStates = {};
 let lastKnownRev = '';
+let pendingHotReloadStamp = '';
 let sidecarCorruptMsg = '';
 let parentReview = null;
 let prevSnapshot = null;
@@ -1441,29 +1448,44 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
         };
 
         const evictDistant = async (curT, aggressive = false) => {
+          if (state.disposed || ms.readyState !== 'open') return;
           const b = sb.buffered;
+          const ranges = [];
           let totalBuf = 0;
-          for (let i = 0; i < b.length; i++) totalBuf += b.end(i) - b.start(i);
+          for (let i = 0; i < b.length; i++) {
+            const s = b.start(i);
+            const e = b.end(i);
+            ranges.push([s, e]);
+            totalBuf += e - s;
+          }
           if (!aggressive && totalBuf <= 32) return;
           const keepBack = aggressive ? 2 : 14;
           const keepFwd = aggressive ? 4 : 22;
-          for (let i = b.length - 1; i >= 0; i--) {
-            if (state.disposed || ms.readyState === 'closed') return;
-            const s = b.start(i);
-            const e = b.end(i);
+          for (let i = ranges.length - 1; i >= 0; i--) {
+            if (state.disposed || ms.readyState !== 'open') return;
+            const [s, e] = ranges[i];
             if (e < curT - keepBack || s > curT + keepFwd) {
               await waitSbIdle();
-              if (!state.disposed && ms.readyState !== 'closed') {
+              if (!state.disposed && ms.readyState === 'open') {
                 try { sb.remove(s, e); await waitSbIdle(); } catch {}
               }
             } else if (s < curT - (aggressive ? 4 : 32) && e >= curT) {
               // Preserve up to 32s behind playhead so sparse long-GOP clips never lose their active IDR
               await waitSbIdle();
-              if (!state.disposed && ms.readyState !== 'closed') {
+              if (!state.disposed && ms.readyState === 'open') {
                 try { sb.remove(s, curT - (aggressive ? 2 : 26)); await waitSbIdle(); } catch {}
               }
             }
           }
+        };
+
+        let lastSegErrAt = 0;
+        const reportSegErr = (reason) => {
+          if (state.disposed || el !== player) return;
+          const now = Date.now();
+          if (now - lastSegErrAt < 4000) return;
+          lastSegErrAt = now;
+          showToast(t('segLoadFail', reason));
         };
 
         const fetchAndAppend = async (targetT, isSeek = false) => {
@@ -1499,10 +1521,10 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
               { signal: segCtrl.signal, timeoutMs: 30000 }
             );
             if (state.disposed || ms.readyState === 'closed') return;
-            if (!res.ok) return;
+            if (!res.ok) { reportSegErr(`HTTP ${res.status}`); return; }
             const segOffset = parseFloat(res.headers.get('X-Seg-Offset') || '0');
             const segEnd = parseFloat(res.headers.get('X-Seg-End') || '0');
-            if (!ab || !ab.byteLength) return;
+            if (!ab || !ab.byteLength) { reportSegErr('empty'); return; }
 
             await evictDistant(el.currentTime || safeT);
             if (state.disposed || ms.readyState === 'closed') return;
@@ -1530,7 +1552,11 @@ async function attachVideoMedia(el, sid, vMeta, { slot = 'main', restoreTime = n
             if (segEnd >= dur - 0.25 && !eofCalled && ms.readyState === 'open') {
               try { ms.endOfStream(); eofCalled = true; } catch {}
             }
-          } catch {} finally {
+          } catch (segErr) {
+            if (!state.disposed && segErr?.name !== 'AbortError') {
+              reportSegErr(segErr?.name || 'decode');
+            }
+          } finally {
             busy = false;
             state.segAbort = null;
             if (!state.disposed && pendingSeek !== null) {
@@ -1824,7 +1850,7 @@ function clearShapes() {
 
 player.addEventListener('play', () => {
   syncTransportUI();
-  activeId = null;
+  if (!(loopRangeEnabled && getActiveLoopSpan())) activeId = null;
   if (!editingId && spanStart === null && (draftBox || draftArrow)) {
     clearShapes();
     updateComposerControls();
@@ -1842,7 +1868,17 @@ const onPlayerStopped = () => {
   updateTimelineVisual();
 };
 player.addEventListener('pause', onPlayerStopped);
-player.addEventListener('ended', onPlayerStopped);
+player.addEventListener('ended', () => {
+  if (loopRangeEnabled) {
+    const lsp = getActiveLoopSpan();
+    if (lsp) {
+      seekToTime(lsp[0]);
+      player.play().catch(() => {});
+      return;
+    }
+  }
+  onPlayerStopped();
+});
 player.addEventListener('seeked', () => {
   syncCompareTime(true);
   clearStaleDraftOnNavigate();
@@ -2710,7 +2746,8 @@ function updateTimelineVisual() {
   const tNow = Math.min(dur, Math.max(0, player.currentTime || 0));
   if (loopRangeEnabled && !player.paused && !player.ended) {
     const lsp = getActiveLoopSpan();
-    if (lsp && (tNow >= lsp[1] - 0.015 || tNow < lsp[0] - 0.15)) {
+    const lead = Math.max(0.015, 0.03 * (player.playbackRate || 1));
+    if (lsp && tNow >= lsp[1] - lead) {
       seekToTime(lsp[0]);
       return;
     }
@@ -3459,7 +3496,7 @@ function focusParentItem(pa) {
     activateCompareVideo(parentReview.session_id, parentReview.name, parentReview.meta || {});
   }
   player.pause();
-  seekToTime(pa.time, { ensureVisible: true, centerView: true });
+  seekToTime(Math.max(0, (pa.time || 0) - compareOffsetSec), { ensureVisible: true, centerView: true });
   renderAll();
 }
 
@@ -4095,6 +4132,7 @@ async function activateSession({
 
   sessionsList = Array.isArray(data.sessions) ? data.sessions : [];
   lastKnownRev = data.rev || '';
+  pendingHotReloadStamp = '';
   handleFfmpegStatus(data.ffmpeg_status);
 
   if (!data.session_id || !data.meta) {
@@ -4248,13 +4286,19 @@ async function checkExternalRev() {
     if (!lastKnownRev) { lastKnownRev = st.rev || ''; return; }
     if (st.rev === lastKnownRev) return;
 
-    // In-place video re-render detected on disk -> auto hot-reload stream & snapshot compare
+    // In-place video re-render detected on disk -> wait for 2 consecutive identical stamps so half-written MP4s settle
     const localVideoStamp = meta?.size_bytes ? `${meta.size_bytes}:${Math.trunc(meta.mtime_ms || 0)}` : '';
     if (sidAtStart && st.video_stamp && localVideoStamp && st.video_stamp !== localVideoStamp && !hasDirtyDraft()) {
+      if (pendingHotReloadStamp !== st.video_stamp) {
+        pendingHotReloadStamp = st.video_stamp;
+        return;
+      }
+      pendingHotReloadStamp = '';
       await activateSession({ sid: sidAtStart, forceReload: true, restoreTime: player.currentTime || 0 });
       showToast(t('hotReloadedToast'));
       return;
     }
+    pendingHotReloadStamp = '';
     if (currentConvId && st.conversation_session_id && st.conversation_session_id !== sidAtStart && !hasDirtyDraft()) {
       closePicker();
       await activateSession({ sid: st.conversation_session_id });
@@ -4692,8 +4736,8 @@ btnToggleSingleKeys.onclick = () => {
 
 function handleEscapeAction() {
   if (jumpMode !== null) { closeJumpInput(); return true; }
-  if (exportMenu.classList.contains('open')) { closeExportMenu(); return true; }
   if (shortcutsBackdrop.classList.contains('open')) { shortcutsBackdrop.classList.remove('open'); return true; }
+  if (exportMenu.classList.contains('open')) { closeExportMenu(); return true; }
   if (pickerBackdrop.classList.contains('open')) {
     closePicker();
     return true;
@@ -4757,7 +4801,7 @@ window.addEventListener('keydown', (e) => {
     shortcutsBackdrop.classList.toggle('open');
     return;
   }
-  if (shortcutsBackdrop.classList.contains('open') || !singleKeyShortcutsEnabled) return;
+  if (shortcutsBackdrop.classList.contains('open') || exportMenu.classList.contains('open') || !singleKeyShortcutsEnabled) return;
 
   if (e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); recoverWorkbench(); return; }
   if (e.code === 'Space') {

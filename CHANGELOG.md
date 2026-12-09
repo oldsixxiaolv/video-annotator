@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.7.2
+### English
+- **Auto-FFmpeg 4.1 Burned MP4 Export & 1080p Level Fix**: detect `-filter_script:v`, `-/vf`, and inline `-vf` cleanly so burned-in MP4 exports work on pinned FFmpeg 4.1 installations without a system FFmpeg; upgrade MSE H.264 transcode profile level from `3.1` to `4.1` (`avc1.42E029`) for 1080p streams.
+- **Workbench Playback, Loop I/O & A/B Compare Fixes**: keep selected range annotations active when starting `🔁` loop playback and seamlessly loop across `ended`; debounce in-place hot-reloads across 2 consecutive stable `video_stamp` polls so half-written MP4 renders never trigger premature reloads; apply `compareOffsetSec` when focusing parent-revision comments; prevent long filenames from clipping A/B toolbar controls (`Δ / − / + / ×`) and allow narrow-pane header wrapping.
+- **MSE, Windows Security & Cache Hardening**: snapshot `TimeRanges` before async MSE eviction (`readyState === 'open'`) and surface segment load errors via toast instead of stalling silently; harden Windows case-insensitive `SKIP_DIRS`, system-drive/UNC blocks, and cross-drive export confinement (`isAbsolute(rel)`); cap `waveforms/` disk cache (128 files), even-align ROI crops with failure warnings, block accidental self-update over uncommitted dirty git dev trees (while preserving seamless 1-click updates for managed `.git` installs), and prevent shortcut key-through while the Export menu is open.
+
+### 中文
+- **修复 Auto-FFmpeg 4.1 烧录导出与 1080p 编码级别冲突**：按 `-filter_script:v` → `-/vf` → 内联 `-vf` 逐级兼容探测，彻底修复仅靠自动下载版 FFmpeg 4.1 导出烧录 MP4 报错的问题；同步将 MSE 转码级别与 MIME 由 H.264 Level `3.1` 升级至 `4.1`（`avc1.42E029`）匹配 1080p。
+- **修复区间循环播放、原地热重载与 A/B 审阅交互**：选中已有区间批注后开启 `🔁` 循环播放不再失效且片尾 `ended` 自动续播；原地重渲染热重载增加连续 2 次 `video_stamp` 稳定防抖，避免加载到未写完 `moov` 的半截视频；点击旧版待验收批注同步应用 `compareOffsetSec` 帧偏移；修复长文件名裁掉 A/B 工具按钮（`Δ / − / + / ×`）与 340px 窄栏顶栏溢出。
+- **MSE、Windows 路径边界与磁盘缓存加固**：MSE 驱逐前先快照 `TimeRanges` 并限定 `open` 态，分片加载失败通过 Toast 明确报错不再静默卡死；Windows 端 `SKIP_DIRS` 改为大小写不敏感并拦截系统盘根/UNC 及跨盘符导出路径逃逸；`waveforms/` 盘缓存自动按 mtime 封顶 128 文件；ROI 裁切偶数对齐并透出缺件警告；保护本地未提交脏 `.git` 开发树不被一键更新误覆盖（普通用户后续一键更新不受影响）；导出菜单展开时阻断单键快捷键误播。
+
 ## v0.7.1
 ### English
 - Enable true one-click automatic in-panel update (**Update Now**) and rollback on `.git`-cloned plugin directories (such as `agy plugin install` and `git clone` installs) instead of falling back to a `Copy git pull` button.
