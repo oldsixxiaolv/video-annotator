@@ -17,11 +17,13 @@ import vm from 'node:vm';
 import { gzipSync } from 'node:zlib';
 
 import {
+  ensureFfmpeg,
   extractBinaryFromTgzBuffer,
   getFfmpegStatusSync,
   isTrustedInstallerUrl,
   PINNED_INSTALLER_SPECS,
   resolveInstallerPackages,
+  resolveMediaBin,
   verifyTarballIntegrity,
 } from '../lib/ffmpeg_installer.mjs';
 import { isSkippedDirName, VIDEO_EXTS } from '../lib/browse.mjs';
@@ -1728,4 +1730,46 @@ test('23. 20-round audit regression guards: FFmpeg 4.1 flag, Level 4.1 MIME, Win
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('24. Explicit user-permission gate for portable FFmpeg download (no silent binary installs)', async () => {
+  const missingStatus = () => ({
+    ready: false,
+    ffmpeg_path: null,
+    ffprobe_path: null,
+    installing: false,
+    auto_supported: true,
+    install_dir: '/tmp/va-test-bin',
+    manual_hint: 'brew install ffmpeg',
+  });
+
+  // 1. ensureFfmpeg() must refuse to download when userConfirmed is omitted or false
+  await assert.rejects(
+    () => ensureFfmpeg({ statusProvider: missingStatus }),
+    (err) => err?.code === 'FFMPEG_CONSENT_REQUIRED' && err?.status === 400
+  );
+  await assert.rejects(
+    () => ensureFfmpeg({ userConfirmed: false, statusProvider: missingStatus }),
+    (err) => err?.code === 'FFMPEG_CONSENT_REQUIRED'
+  );
+
+  // 2. resolveMediaBin() must never silently download when a binary is missing
+  await assert.rejects(
+    () => resolveMediaBin('va_nonexistent_ffmpeg_binary_for_test'),
+    (err) => err?.code === 'FFMPEG_NOT_INSTALLED'
+  );
+  assert.equal(await resolveMediaBin('va_nonexistent_ffmpeg_binary_for_test', { required: false }), null);
+
+  // 3. Sidecar API /api/ensure-ffmpeg requires confirm: true and passes userConfirmed: true
+  const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'workbench', 'main.mjs'), 'utf-8');
+  assert.ok(mainMjs.includes('data?.confirm !== true'), '/api/ensure-ffmpeg must reject requests without confirm: true');
+  assert.ok(mainMjs.includes('ensureFfmpeg({ userConfirmed: true })'), '/api/ensure-ffmpeg must pass userConfirmed: true');
+
+  // 4. Frontend handleFfmpegStatus renders consent prompt and never auto-triggers /api/ensure-ffmpeg
+  const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
+  const handleMatch = html.match(/function handleFfmpegStatus\([\s\S]*?\n\}/);
+  assert.ok(handleMatch, 'handleFfmpegStatus must exist');
+  assert.ok(!handleMatch[0].includes('/api/ensure-ffmpeg'), 'handleFfmpegStatus must never auto-call /api/ensure-ffmpeg');
+  assert.ok(html.includes('body: JSON.stringify({ confirm: true })'), 'explicit user button must pass confirm: true');
+  assert.ok(html.includes('ffmpegConsentPrompt'), 'consent prompt i18n key must be present');
 });

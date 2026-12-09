@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933.svg)](https://nodejs.org/)
 
-Frame-accurate video review plugin for **Google Antigravity** — draw boxes & arrows on exact frames, send visual evidence packs to AI, and A/B split-compare renders locally. Pure Node.js (`>= 20`), zero npm/Python dependencies, and **zero-touch automatic FFmpeg setup** on **Windows, macOS, and Linux**.
+Frame-accurate video review plugin for **Google Antigravity** — draw boxes & arrows on exact frames, send visual evidence packs to AI, and A/B split-compare renders locally. Pure Node.js (`>= 20`), zero npm/Python dependencies, and **one-click user-confirmed portable FFmpeg setup** on **Windows, macOS, and Linux**.
 
 ![Video Annotator Live Workflow Demo](./assets/demo-live.webp)
 
@@ -17,7 +17,7 @@ Frame-accurate video review plugin for **Google Antigravity** — draw boxes & a
 
 ## ✨ Highlights
 
-- **Zero-Setup Auto FFmpeg (`Windows / macOS / Linux`)** — Uses your existing system `ffmpeg` if installed (`< 1 ms`), or automatically downloads and verifies standalone portable binaries into `<plugin_data>/bin/` on first launch. No `brew`, `winget`, `7z`, admin privileges, or `PATH` setup required.
+- **One-Click Portable FFmpeg (`Windows / macOS / Linux`, User-Confirmed)** — Uses your existing system `ffmpeg` if installed (`< 1 ms`). If missing, prompts you in the panel before downloading and SHA-512 verifying standalone portable binaries into `<plugin_data>/bin/` (never installs binaries silently), or lets you copy a manual install command. No `brew`, `winget`, `7z`, admin privileges, or `PATH` setup required.
 - **Universal Codec Playback (`0` Black Screens, `0` Long Sockets)** — Plays standard H.264/WebM at `0%` CPU overhead, and seamlessly transcodes non-browser codecs (**HEVC / `hev1`, Apple ProRes `.mov`, 10-bit, `.mkv`, `.avi`, AC3/EAC3/DTS/PCM**, odd dimensions) on demand via stateless MSE fMP4 segments with bounded server-side LRU caching.
 - **Frame-Accurate Canvas, Clipping Waveform & Premiere-Style Zoombar** — Draw & drag-resize bounding boxes (`▭ Box`) and directional arrows (`↗ Arrow`) on exact frames, loop `[In, Out]` spans (`🔁`), spot `>= -1 dBFS` clipping peaks in red on the HD waveform, resize/pan the timeline with the Premiere-style zoombar (zoom up to ~30 frames on screen), smooth scroll/pinch zoom, click timecode/frame to jump directly, and `Cmd/Ctrl + Z` (`30`-step) undo/redo.
 - **Closed-Loop `v1 ↔ v2` & In-Place Overwrite A/B Acceptance** — Automatically snapshots pre-render videos (`COPYFILE_FICLONE`) so even in-place re-renders (`out/demo.mp4`) hot-reload and open A/B compare with `Δ` GPU pixel-diff highlight and `±1f` time-offset slip (`Needs Review → ✓ Approve`).

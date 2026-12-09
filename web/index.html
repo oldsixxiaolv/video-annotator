@@ -805,9 +805,13 @@ const I18N = {
     approve: '✓ 通过',
     reject: '↩ 打回',
     carryToNew: '↩ 打回到新版',
-    ffmpegAutoInstalling: '正在自动下载并配置内置 FFmpeg 组件（支持 Windows / macOS / Linux），无需手动安装…',
-    ffmpegAutoReady: 'FFmpeg 组件已自动配置就绪',
-    ffmpegOfflineHint: (cmd) => `网络受限未能自动下载 FFmpeg，可点右侧重试或手动执行：${cmd}`,
+    ffmpegConsentPrompt: '未检测到系统 FFmpeg。是否允许下载已校验的便携版 FFmpeg 到插件数据目录？（也可手动安装）',
+    ffmpegUnsupportedPrompt: (cmd) => `未检测到系统 FFmpeg，请先手动安装：${cmd}`,
+    ffmpegDownloadBtn: '允许并下载便携版 FFmpeg',
+    ffmpegAutoInstalling: '正在下载并校验便携版 FFmpeg 组件（保存到插件数据目录）…',
+    ffmpegAutoReady: '便携版 FFmpeg 已安装就绪',
+    ffmpegOfflineHint: (cmd) => `下载失败，可点右侧重试或手动执行：${cmd}`,
+    ffmpegDismiss: '暂不',
     copyCmd: '复制命令',
     copiedCmd: '已复制安装命令',
     retry: '重试',
@@ -990,9 +994,13 @@ const I18N = {
     approve: '✓ Approve',
     reject: '↩ Reject',
     carryToNew: '↩ Carry to v2',
-    ffmpegAutoInstalling: 'Auto-installing portable FFmpeg (Windows / macOS / Linux) — no manual setup needed…',
-    ffmpegAutoReady: 'FFmpeg auto-installed and ready',
-    ffmpegOfflineHint: (cmd) => `Offline — click Retry or install manually: ${cmd}`,
+    ffmpegConsentPrompt: 'FFmpeg not found. Allow downloading verified portable FFmpeg into the plugin data folder, or install manually?',
+    ffmpegUnsupportedPrompt: (cmd) => `FFmpeg not found. Please install manually: ${cmd}`,
+    ffmpegDownloadBtn: 'Download Portable FFmpeg',
+    ffmpegAutoInstalling: 'Downloading and verifying portable FFmpeg into plugin data folder…',
+    ffmpegAutoReady: 'Portable FFmpeg installed and ready',
+    ffmpegOfflineHint: (cmd) => `Download failed — click Retry or install manually: ${cmd}`,
+    ffmpegDismiss: 'Dismiss',
     copyCmd: 'Copy',
     copiedCmd: 'Copied install command',
     retry: 'Retry',
@@ -1163,7 +1171,7 @@ let sessionId = null, sessionsList = [], annotations = [], serverBaseStates = {}
 let meta = { name: '', fps: 30, duration: 0, width: 1920, height: 1080, size_bytes: 0, mtime_ms: 0 };
 let lastKnownRev = '', pendingHotReloadStamp = '', annVersion = 0;
 let sidecarCorruptMsg = '', parentReview = null, prevSnapshot = null, activeParentAnnId = null;
-let lastFfmpegStatus = null, ffmpegInstallRunning = false;
+let lastFfmpegStatus = null, ffmpegInstallRunning = false, ffmpegDismissed = false, ffmpegLastError = '', pendingFfmpegActivate = null;
 let updateStatusCache = null, updateNotesExpanded = false, updateRunState = null, updateProgTimer = null, updateFollowupScheduled = false;
 const transcodeSessions = new Set();
 
@@ -3327,40 +3335,106 @@ async function pollUpdateStatusOnce(force = false) {
   } catch {}
 }
 
-function handleFfmpegStatus(ffStatus, forceRetry = false) {
-  lastFfmpegStatus = ffStatus || null;
-  if (!ffStatus || ffStatus.ready) {
+function renderFfmpegBanner() {
+  const ffStatus = lastFfmpegStatus;
+  if (!ffStatus || ffStatus.ready || (ffmpegDismissed && !ffmpegInstallRunning)) {
     ffmpegBanner.classList.remove('visible', 'err');
     ffmpegBanner.replaceChildren();
     return;
   }
-  if (ffmpegInstallRunning && !forceRetry) return;
-  ffmpegBanner.classList.remove('err');
+  const hint = ffStatus.manual_hint || 'ffmpeg';
   ffmpegBanner.classList.add('visible');
-  ffmpegBanner.textContent = t('ffmpegAutoInstalling');
+  ffmpegBanner.replaceChildren();
+
+  if (ffmpegInstallRunning) {
+    ffmpegBanner.classList.remove('err');
+    ffmpegBanner.textContent = t('ffmpegAutoInstalling');
+    return;
+  }
+
+  const btns = el('span', '', null, { style: 'display:inline-flex;gap:4px;flex-wrap:wrap;' });
+  const copyBtn = el('button', 'btn-subtle', t('copyCmd'), {
+    style: 'padding:2px 7px;font-size:11px;',
+    onclick: () => { navigator.clipboard?.writeText(hint); showToast(t('copiedCmd')); },
+  });
+  const dismissBtn = el('button', 'btn-subtle', t('ffmpegDismiss'), {
+    style: 'padding:2px 7px;font-size:11px;',
+    onclick: () => { ffmpegDismissed = true; ffmpegLastError = ''; renderFfmpegBanner(); },
+  });
+
+  if (ffmpegLastError) {
+    ffmpegBanner.classList.add('err');
+    btns.append(copyBtn);
+    if (ffStatus.auto_supported !== false) {
+      btns.append(
+        el('button', 'btn-primary', t('retry'), {
+          style: 'padding:2px 8px;font-size:11px;',
+          onclick: () => requestPortableFfmpegInstall(),
+        })
+      );
+    }
+    btns.append(dismissBtn);
+    ffmpegBanner.append(el('span', '', t('ffmpegOfflineHint', hint)), btns);
+    return;
+  }
+
+  ffmpegBanner.classList.remove('err');
+  if (ffStatus.auto_supported !== false) {
+    btns.append(
+      el('button', 'btn-primary', t('ffmpegDownloadBtn'), {
+        style: 'padding:2px 8px;font-size:11px;',
+        onclick: () => requestPortableFfmpegInstall(),
+      }),
+      copyBtn,
+      dismissBtn
+    );
+    ffmpegBanner.append(el('span', '', t('ffmpegConsentPrompt')), btns);
+  } else {
+    btns.append(copyBtn, dismissBtn);
+    ffmpegBanner.append(el('span', '', t('ffmpegUnsupportedPrompt', hint)), btns);
+  }
+}
+
+function requestPortableFfmpegInstall() {
+  if (!lastFfmpegStatus || lastFfmpegStatus.ready || ffmpegInstallRunning) return;
+  ffmpegDismissed = false;
+  ffmpegLastError = '';
   ffmpegInstallRunning = true;
-  apiFetch('/api/ensure-ffmpeg', { method: 'POST', timeoutMs: 185000 })
+  renderFfmpegBanner();
+  apiFetch('/api/ensure-ffmpeg', {
+    method: 'POST',
+    body: JSON.stringify({ confirm: true }),
+    timeoutMs: 185000,
+  })
     .then(async (res) => {
       const body = await res.json().catch(() => ({}));
-      if (!res.ok || !body.ready) throw new Error(body.error || 'ffmpeg failed');
+      if (!res.ok || !body.ready) throw new Error(body.error || 'ffmpeg install failed');
       lastFfmpegStatus = body;
-      ffmpegBanner.classList.remove('visible', 'err');
-      ffmpegBanner.replaceChildren();
+      ffmpegLastError = '';
+      ffmpegInstallRunning = false;
+      renderFfmpegBanner();
       showToast(t('ffmpegAutoReady'));
-      if (sessionId) activateSession({ sid: sessionId, forceReload: true, restoreTime: player.currentTime || 0 });
+      const retryTarget = pendingFfmpegActivate;
+      pendingFfmpegActivate = null;
+      if (retryTarget) activateSession(retryTarget);
+      else if (sessionId) activateSession({ sid: sessionId, forceReload: true, restoreTime: player.currentTime || 0 });
     })
-    .catch(() => {
-      const hint = ffStatus.manual_hint || 'ffmpeg';
-      ffmpegBanner.classList.add('visible', 'err');
-      ffmpegBanner.replaceChildren();
-      const btns = el('span', '', null, { style: 'display:inline-flex;gap:4px;' });
-      btns.append(
-        el('button', 'btn-subtle', t('copyCmd'), { style: 'padding:2px 7px;font-size:11px;', onclick: () => { navigator.clipboard?.writeText(hint); showToast(t('copiedCmd')); } }),
-        el('button', 'btn-primary', t('retry'), { style: 'padding:2px 8px;font-size:11px;', onclick: () => handleFfmpegStatus(ffStatus, true) })
-      );
-      ffmpegBanner.append(el('span', '', t('ffmpegOfflineHint', hint)), btns);
-    })
-    .finally(() => { ffmpegInstallRunning = false; });
+    .catch((err) => {
+      ffmpegInstallRunning = false;
+      ffmpegLastError = String(err?.message || err || 'failed');
+      renderFfmpegBanner();
+    });
+}
+
+function handleFfmpegStatus(ffStatus, { forceShow = false } = {}) {
+  lastFfmpegStatus = ffStatus || null;
+  if (!ffStatus || ffStatus.ready) {
+    ffmpegDismissed = false;
+    ffmpegLastError = '';
+  } else if (forceShow) {
+    ffmpegDismissed = false;
+  }
+  renderFfmpegBanner();
 }
 
 function focusParentItem(pa) {
@@ -3834,7 +3908,11 @@ async function activateSession({
       if (myCmpSeq !== compareSeq) return false;
       const data = await res.json();
       if (myCmpSeq !== compareSeq) return false;
-      if (!res.ok || data.error) { showToast(data.error || t('openCompareFail')); return false; }
+      if (!res.ok || data.error) {
+        if (data.ffmpeg_status) handleFfmpegStatus(data.ffmpeg_status, { forceShow: data.code === 'FFMPEG_NOT_INSTALLED' });
+        showToast(data.error || t('openCompareFail'));
+        return false;
+      }
       activateCompareVideo(data.session_id, data.meta?.name || 'B', data.meta || {});
       showToast(t('compareBToast', data.meta?.name || 'B'));
       return true;
@@ -3886,9 +3964,14 @@ async function activateSession({
   const data = await res.json();
   if (mySeq !== activateSeq) return false;
   if (!res.ok || data.error) {
+    if (data.ffmpeg_status) handleFfmpegStatus(data.ffmpeg_status, { forceShow: data.code === 'FFMPEG_NOT_INSTALLED' });
+    if (data.code === 'FFMPEG_NOT_INSTALLED') {
+      pendingFfmpegActivate = { sid, videoPath, forceReload: true, restoreTime };
+    }
     showToast(data.error || t('loadFail'));
     return false;
   }
+  pendingFfmpegActivate = null;
 
   sessionsList = Array.isArray(data.sessions) ? data.sessions : [];
   lastKnownRev = data.rev || '';
@@ -4468,6 +4551,7 @@ function applyLanguage() {
   btnLoadPath.textContent = t('open');
   renderShortcutsModal();
   renderUpdateBanner();
+  renderFfmpegBanner();
   lastText.frame = '';
   lastOverlayKey = '';
   renderAll();

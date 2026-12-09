@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933.svg)](https://nodejs.org/)
 
-面向 **Google Antigravity** 的逐帧视频审片插件 —— 在画面上直接画框与箭头、将高清证据包发给 AI 修改，并本地进行 `v1 ↔ v2` 分屏验收。纯 Node.js（`>= 20`）零 npm/Python 依赖，支持 **Windows / macOS / Linux 免配置自动安装 FFmpeg**，通吃 H.264 / HEVC / ProRes / MKV / AVI 全编码格式。
+面向 **Google Antigravity** 的逐帧视频审片插件 —— 在画面上直接画框与箭头、将高清证据包发给 AI 修改，并本地进行 `v1 ↔ v2` 分屏验收。纯 Node.js（`>= 20`）零 npm/Python 依赖，支持 **Windows / macOS / Linux 一键授权安装便携版 FFmpeg**，通吃 H.264 / HEVC / ProRes / MKV / AVI 全编码格式。
 
 ![Video Annotator 实操演示](./assets/demo-live.webp)
 
@@ -17,7 +17,7 @@
 
 ## ✨ 核心亮点
 
-- **跨平台零配置自动 FFmpeg（Windows / macOS / Linux）** — 电脑已有 `ffmpeg` 直接秒用（`< 1 ms`）；未安装时首次打开自动静默下载并校验独立便携版到 `<plugin_data>/bin/`，无需 `brew` / `winget` / `7z` / 管理员权限或配置 `PATH`。
+- **跨平台一键授权便携 FFmpeg（Windows / macOS / Linux）** — 电脑已有 `ffmpeg` 直接秒用（`< 1 ms`）；未安装时绝不静默下载，会在面板提示并经你点击确认后下载且 SHA-512 校验独立便携版到 `<plugin_data>/bin/`（也可一键复制手动安装命令），无需 `brew` / `winget` / `7z` / 管理员权限或配置 `PATH`。
 - **全编码格式流畅播放（零黑屏、零长连接）** — 标准 H.264/WebM 零转码开销；遇到 **HEVC / `hev1`、Apple ProRes `.mov`、10-bit、`.mkv`、`.avi`、AC3/EAC3/DTS/PCM** 或奇数分辨率时，自动通过无状态 MSE fMP4 切片按需极速转码播放，并带服务端有界 LRU 分片缓存。
 - **逐帧画框箭头、削波波形与 Premiere 式缩放细条** — 画面直接绘制并拖拽缩放红框（`▭ 框选`）与方向箭头（`↗ 箭头`），支持 `[入点, 出点]` 区间循环播放（`🔁`）与 `>= -1 dBFS` 音频削波红柱告警；底部内置 PR 式时间轴缩放细条（拖两端伸缩、拖中间平移、最高放大至一屏约 30 帧），支持滚轮/双指捏合平滑缩放、点击时间码/帧号直跳以及 `30` 步 `Cmd/Ctrl + Z` 撤销重做。
 - **闭环 `v1 ↔ v2` 与原地覆盖重渲染 A/B 验收** — 发送批注或 AI 读帧时自动保存写时复制快照（`COPYFILE_FICLONE`），即使 Remotion/FFmpeg 原地覆盖同名成片也能自动防抖热重载并一键开启 A/B 分屏对比，支持 `Δ` GPU 像素差异高亮与 `±1f` 逐帧时移对齐（`待验收 → ✓ 通过`）。

@@ -292,11 +292,14 @@ async function buildSnapshotCompareInfo(videoPath, annotationsDoc) {
   }
 }
 
-function jsonError(message, status = 400) {
-  return new Response(JSON.stringify({ error: message, status }), {
-    contentType: 'application/json',
-    status,
-  });
+function jsonError(message, status = 400, extra = null) {
+  return new Response(
+    JSON.stringify({ error: message, status, ...(extra && typeof extra === 'object' ? extra : {}) }),
+    {
+      contentType: 'application/json',
+      status,
+    }
+  );
 }
 
 let cachedHtmlMtime = -1;
@@ -461,7 +464,10 @@ app.api('/api/activate', async (data) => {
       forceReload: Boolean(data.forceReload),
     });
   } catch (err) {
-    return jsonError(String(err?.message || err), err?.status || 400);
+    return jsonError(String(err?.message || err), err?.status || 400, {
+      code: err?.code || '',
+      ffmpeg_status: getFfmpegStatusSync(),
+    });
   }
 }, 'POST');
 
@@ -636,12 +642,18 @@ app.api('/api/session-submit', async (data) => {
   }
 }, 'POST');
 
-app.api('/api/ensure-ffmpeg', async () => {
+app.api('/api/ensure-ffmpeg', async (data) => {
   try {
-    const status = await ensureFfmpeg();
+    if (data?.confirm !== true) {
+      return jsonError(
+        'Explicit user confirmation (confirm: true) is required before downloading portable FFmpeg binaries.',
+        400
+      );
+    }
+    const status = await ensureFfmpeg({ userConfirmed: true });
     return { ok: true, ...status };
   } catch (err) {
-    return jsonError(String(err?.message || err), 500);
+    return jsonError(String(err?.message || err), err?.status || 500);
   }
 }, 'POST');
 
