@@ -2,5 +2,9 @@
   "name": "video-annotator",
   "version": "0.7.2",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/video_annotator.test.mjs",
+    "test:browser": "node --test tests/browser_smoke.mjs"
+  }
 }

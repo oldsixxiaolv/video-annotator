@@ -1,0 +1,530 @@
+/**
+ * Zero-dependency Headless Chromium CDP End-to-End Smoke Test for Video Annotator.
+ * - Developer / CI test only (never bundled in release .zip/.tgz archives).
+ * - Boots the real `sidecars/workbench/main.mjs` via a tiny in-memory `sidecar_sdk` ESM loader hook.
+ * - Drives real Chromium (macOS/Linux/Windows pre-installed Chrome/Edge) over pure-Node RFC 6455 CDP.
+ * - Verifies:
+ *   1. Real MSE `MediaSource` + `SourceBuffer.appendBuffer` fMP4 decode (`videoWidth > 0`, `error === null`)
+ *      using an odd-dim H.264 clip (`321x181` -> transcode Level 4.1 `avc1.42E029`).
+ *   2. Real mouse drag on `<canvas id="overlay">` + comment submit -> persisted `.annotations.json` on disk.
+ *   3. 340px narrow Sidecar viewport & long-filename A/B compare toolbar (`Δ / − / + / ×`, `Send to AI`) unclipped.
+ *   4. Export menu blocks single-key Space playback shortcut while open & zero uncaught JS exceptions.
+ */
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { connect as netConnect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { AUGMENTED_ENV, whichBin } from '../lib/fs_atomic.mjs';
+import { SharedSessionRegistry } from '../lib/registry.mjs';
+import { AnnotationStore } from '../lib/store.mjs';
+
+const execFileAsync = promisify(execFile);
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(__dirname, '..');
+const FFMPEG = whichBin('ffmpeg');
+
+function findChromiumBinary() {
+  const candidates = [
+    process.env.VA_CHROME_BIN,
+    process.env.CHROME_PATH,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    'google-chrome',
+    'google-chrome-stable',
+    'chromium',
+    'chromium-browser',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (c.includes('/') || c.includes('\\')) {
+      if (existsSync(c)) return c;
+    } else {
+      const found = whichBin(c);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/** Minimal pure-Node RFC 6455 WebSocket client for CDP (Node 20+ compatible, zero deps). */
+class CdpClient {
+  constructor(socket) {
+    this.socket = socket;
+    this.buf = Buffer.alloc(0);
+    this.nextId = 1;
+    this.pending = new Map();
+    this.listeners = new Map();
+    socket.on('data', (chunk) => this.#onData(chunk));
+    socket.on('close', () => {
+      for (const [, { reject }] of this.pending) reject(new Error('CDP socket closed'));
+      this.pending.clear();
+    });
+  }
+
+  static connect(wsUrl) {
+    return new Promise((resolveClient, rejectClient) => {
+      const u = new URL(wsUrl);
+      const sock = netConnect(Number(u.port), u.hostname);
+      const key = randomBytes(16).toString('base64');
+      let handshake = Buffer.alloc(0);
+      const onError = (err) => rejectClient(err);
+      sock.once('error', onError);
+      sock.on('connect', () => {
+        sock.write(
+          `GET ${u.pathname}${u.search} HTTP/1.1\r\n` +
+            `Host: ${u.host}\r\n` +
+            `Upgrade: websocket\r\n` +
+            `Connection: Upgrade\r\n` +
+            `Sec-WebSocket-Key: ${key}\r\n` +
+            `Sec-WebSocket-Version: 13\r\n\r\n`
+        );
+      });
+      const onHandshake = (chunk) => {
+        handshake = Buffer.concat([handshake, chunk]);
+        const idx = handshake.indexOf('\r\n\r\n');
+        if (idx === -1) return;
+        sock.off('data', onHandshake);
+        sock.off('error', onError);
+        const hdr = handshake.subarray(0, idx).toString('utf8');
+        const expected = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+        if (!hdr.includes('101') || !hdr.includes(expected)) {
+          sock.destroy();
+          rejectClient(new Error(`CDP WebSocket handshake failed: ${hdr.slice(0, 120)}`));
+          return;
+        }
+        const client = new CdpClient(sock);
+        const rest = handshake.subarray(idx + 4);
+        if (rest.length) client.#onData(rest);
+        resolveClient(client);
+      };
+      sock.on('data', onHandshake);
+    });
+  }
+
+  #sendFrame(opcode, payloadBuf) {
+    const len = payloadBuf.length;
+    const mask = randomBytes(4);
+    let hdr;
+    if (len < 126) {
+      hdr = Buffer.from([0x80 | opcode, 0x80 | len]);
+    } else if (len < 65536) {
+      hdr = Buffer.alloc(4);
+      hdr[0] = 0x80 | opcode;
+      hdr[1] = 0x80 | 126;
+      hdr.writeUInt16BE(len, 2);
+    } else {
+      hdr = Buffer.alloc(10);
+      hdr[0] = 0x80 | opcode;
+      hdr[1] = 0x80 | 127;
+      hdr.writeBigUInt64BE(BigInt(len), 2);
+    }
+    const masked = Buffer.allocUnsafe(len);
+    for (let i = 0; i < len; i++) masked[i] = payloadBuf[i] ^ mask[i & 3];
+    this.socket.write(Buffer.concat([hdr, mask, masked]));
+  }
+
+  #onData(chunk) {
+    this.buf = Buffer.concat([this.buf, chunk]);
+    while (this.buf.length >= 2) {
+      const b0 = this.buf[0];
+      const b1 = this.buf[1];
+      const opcode = b0 & 0x0f;
+      const masked = Boolean(b1 & 0x80);
+      let len = b1 & 0x7f;
+      let offset = 2;
+      if (len === 126) {
+        if (this.buf.length < 4) return;
+        len = this.buf.readUInt16BE(2);
+        offset = 4;
+      } else if (len === 127) {
+        if (this.buf.length < 10) return;
+        len = Number(this.buf.readBigUInt64BE(2));
+        offset = 10;
+      }
+      if (masked) offset += 4;
+      if (this.buf.length < offset + len) return;
+      const payload = this.buf.subarray(offset, offset + len);
+      this.buf = this.buf.subarray(offset + len);
+      if (opcode === 0x8) {
+        this.socket.end();
+        return;
+      }
+      if (opcode === 0x9) {
+        this.#sendFrame(0xa, payload);
+        continue;
+      }
+      if (opcode !== 0x1 && opcode !== 0x0) continue;
+      let msg;
+      try { msg = JSON.parse(payload.toString('utf8')); } catch { continue; }
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve: res, reject: rej } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) rej(new Error(`CDP ${msg.error.code}: ${msg.error.message}`));
+        else res(msg.result);
+      } else if (msg.method) {
+        for (const fn of this.listeners.get(msg.method) || []) fn(msg.params);
+      }
+    }
+  }
+
+  on(method, fn) {
+    if (!this.listeners.has(method)) this.listeners.set(method, new Set());
+    this.listeners.get(method).add(fn);
+  }
+
+  send(method, params = {}, sessionId = undefined) {
+    const id = this.nextId++;
+    return new Promise((res, rej) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        rej(new Error(`CDP timeout on ${method}`));
+      }, 20000);
+      this.pending.set(id, {
+        resolve: (v) => { clearTimeout(timer); res(v); },
+        reject: (e) => { clearTimeout(timer); rej(e); },
+      });
+      const frame = sessionId ? { id, method, params, sessionId } : { id, method, params };
+      this.#sendFrame(0x1, Buffer.from(JSON.stringify(frame), 'utf8'));
+    });
+  }
+
+  async eval(expression, sessionId) {
+    const r = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
+    if (r?.exceptionDetails) {
+      throw new Error(`Page JS error: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
+    }
+    return r?.result?.value;
+  }
+
+  close() {
+    try { this.socket.destroy(); } catch {}
+  }
+}
+
+/** Boot real `sidecars/workbench/main.mjs` in a child Node process using a tiny in-memory `sidecar_sdk` shim. */
+async function startRealSidecar(dataDir, workspaceDir) {
+  const sdkShimSource = `
+    import http from 'node:http';
+    export class Response {
+      constructor(body = '', opts = {}) {
+        this.body = body;
+        this.status = opts.status || 200;
+        this.contentType = opts.contentType || 'application/octet-stream';
+        this.headers = opts.headers || {};
+      }
+    }
+    export class SidecarApp {
+      constructor() {
+        this.config = { conversationId: 'e2e-conv', workspaceUris: [process.env.VA_E2E_WS_URI || ''] };
+        this.routes = [];
+      }
+      page(path, fn) { this.routes.push({ method: 'GET', path, fn }); }
+      api(path, fn, method = 'POST') { this.routes.push({ method: method.toUpperCase(), path, fn }); }
+      async run() {
+        const srv = http.createServer(async (req, res) => {
+          const u = new URL(req.url || '/', 'http://127.0.0.1');
+          if (u.pathname === '/preload.js') {
+            res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+            res.end('window.__SIDECAR_CONTEXT__ = { conversationId: "e2e-conv" };');
+            return;
+          }
+          const route = this.routes.find((r) => r.method === req.method && r.path === u.pathname);
+          if (!route) { res.writeHead(404); res.end('Not found'); return; }
+          let data = {};
+          if (req.method === 'GET') {
+            for (const [k, v] of u.searchParams.entries()) data[k] = v;
+          } else {
+            let raw = '';
+            for await (const c of req) raw += c;
+            try { data = raw ? JSON.parse(raw) : {}; } catch {}
+          }
+          try {
+            const out = await route.fn(data);
+            if (out instanceof Response) {
+              res.writeHead(out.status, { 'Content-Type': out.contentType, ...out.headers });
+              res.end(out.body);
+            } else {
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify(out ?? {}));
+            }
+          } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: String(err?.message || err) }));
+          }
+        });
+        await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+        process.stdout.write('READY_PORT=' + srv.address().port + '\\n');
+        return srv;
+      }
+    }
+  `;
+  const loaderSource = `
+    export async function resolve(specifier, ctx, next) {
+      if (specifier === 'sidecar_sdk') {
+        return { shortCircuit: true, url: 'data:text/javascript;base64,${Buffer.from(sdkShimSource).toString('base64')}' };
+      }
+      return next(specifier, ctx);
+    }
+  `;
+  const regSource = `import { register } from 'node:module'; register('data:text/javascript;base64,${Buffer.from(loaderSource).toString('base64')}');`;
+  const child = spawn(
+    process.execPath,
+    ['--import', `data:text/javascript;base64,${Buffer.from(regSource).toString('base64')}`, join(REPO_ROOT, 'sidecars', 'workbench', 'main.mjs')],
+    {
+      env: {
+        ...AUGMENTED_ENV,
+        VIDEO_ANNOTATOR_DATA_DIR: dataDir,
+        VA_E2E_WS_URI: pathToFileURL(workspaceDir).href,
+        ANTIGRAVITY_SIDECAR_UI_TOKEN: '',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
+  const port = await new Promise((res, rej) => {
+    let out = '';
+    let err = '';
+    const timer = setTimeout(() => rej(new Error(`Sidecar boot timeout. stderr=${err}`)), 10000);
+    child.stdout.on('data', (d) => {
+      out += d.toString('utf8');
+      const m = /READY_PORT=(\d+)/.exec(out);
+      if (m) { clearTimeout(timer); res(Number(m[1])); }
+    });
+    child.stderr.on('data', (d) => { err += d.toString('utf8'); });
+    child.once('exit', (code) => { clearTimeout(timer); rej(new Error(`Sidecar exited ${code}: ${err}`)); });
+  });
+  return { child, port };
+}
+
+async function launchHeadlessChrome(bin, profileDir) {
+  const child = spawn(
+    bin,
+    [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-sandbox',
+      '--disable-dev-shm-usage',
+      '--autoplay-policy=no-user-gesture-required',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profileDir}`,
+      'about:blank',
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+  const wsUrl = await new Promise((res, rej) => {
+    let err = '';
+    const timer = setTimeout(() => rej(new Error(`Chrome CDP timeout. stderr=${err.slice(-400)}`)), 15000);
+    child.stderr.on('data', (d) => {
+      err += d.toString('utf8');
+      const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(err);
+      if (m) { clearTimeout(timer); res(m[1]); }
+    });
+    child.once('exit', (code) => { clearTimeout(timer); rej(new Error(`Chrome exited ${code}: ${err.slice(-400)}`)); });
+  });
+  return { child, wsUrl };
+}
+
+async function waitUntil(fn, timeoutMs = 12000, label = 'condition') {
+  const deadline = Date.now() + timeoutMs;
+  let lastVal;
+  while (Date.now() < deadline) {
+    lastVal = await fn();
+    if (lastVal) return lastVal;
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  throw new Error(`Timed out waiting for ${label} (last=${JSON.stringify(lastVal)})`);
+}
+
+test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px layout, and export menu guard', async (t) => {
+  const chromeBin = findChromiumBinary();
+  if (!chromeBin) {
+    t.skip('No Chrome/Chromium binary found (set VA_CHROME_BIN to run browser smoke test)');
+    return;
+  }
+  assert.ok(FFMPEG, 'ffmpeg must be available for E2E smoke test');
+
+  const dir = mkdtempSync(join(tmpdir(), 'va-e2e-'));
+  const dataDir = join(dir, 'data');
+  const profileDir = join(dir, 'chrome-profile');
+  const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = dataDir;
+
+  let sidecar = null;
+  let chrome = null;
+  let cdp = null;
+  try {
+    // 1. Generate odd-dimension MP4 (321x181 -> browser_native=false -> forces REAL MSE transcode Level 4.1!)
+    //    and a long-filename B clip for A/B split overflow verification.
+    const mseClip = join(dir, 'odd_mse_source.mp4');
+    const longCompareClip = join(dir, 'very_long_comparison_filename_for_overflow_regression_check_v2_final_render.mp4');
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y',
+        '-f', 'lavfi', '-i', 'testsrc=size=321x181:rate=20:duration=2.0',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2.0',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv444p', '-c:a', 'aac',
+        mseClip,
+      ],
+      { env: AUGMENTED_ENV, timeout: 30000 }
+    );
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y',
+        '-f', 'lavfi', '-i', 'color=c=navy:size=320x180:rate=20:duration=2.0',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+        longCompareClip,
+      ],
+      { env: AUGMENTED_ENV, timeout: 30000 }
+    );
+
+    // Pre-register the odd-dim clip onto conversation `e2e-conv`
+    const reg = new SharedSessionRegistry();
+    await reg.registerVideo(mseClip, { conversationId: 'e2e-conv' });
+
+    // 2. Boot REAL Sidecar + REAL Headless Chromium
+    sidecar = await startRealSidecar(dataDir, dir);
+    chrome = await launchHeadlessChrome(chromeBin, profileDir);
+    cdp = await CdpClient.connect(chrome.wsUrl);
+
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    await cdp.send('Page.enable', {}, sessionId);
+    await cdp.send('Runtime.enable', {}, sessionId);
+    await cdp.send('Network.enable', {}, sessionId);
+
+    const uncaught = [];
+    const segmentStatuses = [];
+    cdp.on('Runtime.exceptionThrown', (p) => {
+      uncaught.push(p?.exceptionDetails?.exception?.description || p?.exceptionDetails?.text || 'exception');
+    });
+    cdp.on('Network.responseReceived', (p) => {
+      if (String(p?.response?.url || '').includes('/api/video-segment')) {
+        segmentStatuses.push(p.response.status);
+      }
+    });
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1120, height: 760, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${sidecar.port}/?conversationId=e2e-conv` }, sessionId);
+
+    // 3. Assert REAL Chromium MSE SourceBuffer.appendBuffer decoded first frame (320x180 even-scaled Level 4.1)
+    const videoState = await waitUntil(
+      () =>
+        cdp.eval(
+          `(() => {
+            const v = document.getElementById('player');
+            if (!v || v.readyState < 2 || v.videoWidth <= 0) return null;
+            return { w: v.videoWidth, h: v.videoHeight, readyState: v.readyState, err: v.error ? v.error.code : null, src: v.currentSrc || v.src };
+          })()`,
+          sessionId
+        ),
+      15000,
+      'MSE first frame decode'
+    );
+    assert.equal(videoState.err, null, 'player must have no MediaError');
+    assert.ok(videoState.w > 0 && videoState.h > 0, `expected decoded frame dimensions, got ${JSON.stringify(videoState)}`);
+    assert.ok(videoState.w % 2 === 0 && videoState.h % 2 === 0, `MSE transcode must output even dims, got ${videoState.w}x${videoState.h}`);
+    assert.ok(segmentStatuses.includes(200), `expected /api/video-segment 200 for MSE playback, got ${JSON.stringify(segmentStatuses)}`);
+
+    // 4. Real mouse drag on `<canvas id="overlay">` + submit comment -> verify persisted JSON on disk!
+    const boxRect = await waitUntil(
+      () =>
+        cdp.eval(
+          `(() => {
+            const r = document.getElementById('overlay')?.getBoundingClientRect();
+            return r && r.width > 40 && r.height > 40 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
+          })()`,
+          sessionId
+        ),
+      5000,
+      'overlay canvas layout'
+    );
+    const x1 = Math.round(boxRect.x + boxRect.w * 0.2);
+    const y1 = Math.round(boxRect.y + boxRect.h * 0.2);
+    const x2 = Math.round(boxRect.x + boxRect.w * 0.65);
+    const y2 = Math.round(boxRect.y + boxRect.h * 0.65);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', clickCount: 1 }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x2, y: y2, buttons: 1 }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 }, sessionId);
+
+    await cdp.eval(
+      `(() => {
+        const inp = document.getElementById('commentInput');
+        inp.value = 'E2E browser smoke box';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('btnSubmit').click();
+      })()`,
+      sessionId
+    );
+    const store = new AnnotationStore(mseClip, 20);
+    const persisted = await waitUntil(() => {
+      const items = store.listSync();
+      return items.length === 1 ? items[0] : null;
+    }, 6000, 'annotation persisted on disk');
+    assert.equal(persisted.text, 'E2E browser smoke box');
+    assert.ok(persisted.box && persisted.box.w > 0.2 && persisted.box.h > 0.2, `expected drawn box persisted, got ${JSON.stringify(persisted.box)}`);
+
+    // 5. Export menu blocks single-key Space playback shortcut while open
+    const exportGuardOk = await cdp.eval(
+      `(() => {
+        const v = document.getElementById('player');
+        v.pause();
+        document.getElementById('btnExport').click();
+        const isOpen = document.getElementById('exportMenu').classList.contains('open');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+        const stillPaused = v.paused;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+        const closedByEsc = !document.getElementById('exportMenu').classList.contains('open');
+        return { isOpen, stillPaused, closedByEsc };
+      })()`,
+      sessionId
+    );
+    assert.deepEqual(exportGuardOk, { isOpen: true, stillPaused: true, closedByEsc: true });
+
+    // 6. Resize to 340px narrow Sidecar + open long-filename A/B compare -> verify ZERO clipped buttons!
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 340, height: 760, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await cdp.eval(`activateSession({ videoPath: ${JSON.stringify(longCompareClip)}, forCompare: true })`, sessionId);
+    const narrowAudit = await waitUntil(
+      () =>
+        cdp.eval(
+          `(() => {
+            const hud = document.getElementById('compareHud');
+            if (!hud || !hud.classList.contains('active')) return null;
+            const sendRect = document.getElementById('btnSendToAI').getBoundingClientRect();
+            const tagBox = document.querySelector('.compare-tag.right').getBoundingClientRect();
+            const btns = ['btnCompareDiff', 'btnOffsetMinus', 'btnOffsetPlus', 'btnExitCompare'].map((id) => {
+              const r = document.getElementById(id).getBoundingClientRect();
+              return { id, w: r.width, h: r.height, right: r.right, insideTag: r.right <= tagBox.right + 1.5 };
+            });
+            return { sendRight: sendRect.right, sendW: sendRect.width, tagRight: tagBox.right, btns };
+          })()`,
+          sessionId
+        ),
+      6000,
+      '340px A/B compare layout'
+    );
+    assert.ok(narrowAudit.sendW > 20 && narrowAudit.sendRight <= 341, `Send to AI clipped at 340px: ${JSON.stringify(narrowAudit)}`);
+    for (const b of narrowAudit.btns) {
+      assert.ok(b.w > 6 && b.h > 6 && b.insideTag && b.right <= 341, `A/B toolbar button clipped: ${JSON.stringify(b)}`);
+    }
+
+    assert.deepEqual(uncaught, [], `Uncaught browser JS exceptions: ${JSON.stringify(uncaught)}`);
+  } finally {
+    if (cdp) cdp.close();
+    if (chrome?.child) { try { chrome.child.kill('SIGKILL'); } catch {} }
+    if (sidecar?.child) { try { sidecar.child.kill('SIGKILL'); } catch {} }
+    if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});

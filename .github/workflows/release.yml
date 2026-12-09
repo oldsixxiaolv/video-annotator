@@ -39,6 +39,9 @@ jobs:
       - name: Run native Node test suite
         run: node --test tests/video_annotator.test.mjs
 
+      - name: Run headless browser E2E smoke test
+        run: node --test tests/browser_smoke.mjs
+
   release:
     needs: test
     runs-on: ubuntu-latest
