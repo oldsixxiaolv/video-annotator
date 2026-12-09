@@ -11,8 +11,8 @@ Frame-accurate video annotation, visual markup, and `v1 ↔ v2` A/B acceptance w
 ## ✨ Highlights
 
 - **Zero-Setup Auto FFmpeg (`Windows / macOS / Linux`)** — Uses your existing system `ffmpeg` if installed (`< 1 ms`), or automatically downloads and verifies standalone portable binaries into `<plugin_data>/bin/` on first launch. No `brew`, `winget`, `7z`, admin privileges, or `PATH` setup required.
-- **Universal Codec Playback (`0` Black Screens, `0` Long Sockets)** — Plays standard H.264/WebM at `0%` CPU overhead, and seamlessly transcodes non-browser codecs (**HEVC / `hev1`, Apple ProRes `.mov`, 10-bit, `.mkv`, AC3/EAC3/DTS/PCM**, odd dimensions) on demand via stateless MSE fMP4 segments.
-- **Frame-Accurate Canvas & Premiere-Style Zoombar** — Draw & drag-resize bounding boxes (`▭ Box`) and directional arrows (`↗ Arrow`) on exact frames, loop `[In, Out]` spans (`🔁`), resize/pan the timeline with the Premiere-style zoombar (zoom up to ~30 frames on screen), smooth scroll/pinch zoom, click timecode/frame to jump directly, and `Cmd/Ctrl + Z` (`30`-step) undo/redo.
+- **Universal Codec Playback (`0` Black Screens, `0` Long Sockets)** — Plays standard H.264/WebM at `0%` CPU overhead, and seamlessly transcodes non-browser codecs (**HEVC / `hev1`, Apple ProRes `.mov`, 10-bit, `.mkv`, `.avi`, AC3/EAC3/DTS/PCM**, odd dimensions) on demand via stateless MSE fMP4 segments with bounded server-side LRU caching.
+- **Frame-Accurate Canvas, Clipping Waveform & Premiere-Style Zoombar** — Draw & drag-resize bounding boxes (`▭ Box`) and directional arrows (`↗ Arrow`) on exact frames, loop `[In, Out]` spans (`🔁`), spot `>= -1 dBFS` clipping peaks in red on the HD waveform, resize/pan the timeline with the Premiere-style zoombar (zoom up to ~30 frames on screen), smooth scroll/pinch zoom, click timecode/frame to jump directly, and `Cmd/Ctrl + Z` (`30`-step) undo/redo.
 - **Closed-Loop `v1 ↔ v2` & In-Place Overwrite A/B Acceptance** — Automatically snapshots pre-render videos (`COPYFILE_FICLONE`) so even in-place re-renders (`out/demo.mp4`) hot-reload and open A/B compare with `Δ` GPU pixel-diff highlight and `±1f` time-offset slip (`Needs Review → ✓ Approve`).
 - **Multimodal AI Evidence Pack + Self-Verification MCP** — Integrated right-pane review workbench (`EN / 中文` + 1-click Markdown/SRT/Burned MP4 export) and 7 MCP tools (`open_video_annotator`, `list_annotations`, `extract_annotation_frames` with automatic 1:1 `crop_path`, 4-frame `filmstrip_path`, and `BEFORE|AFTER|DIFF` `diff_path`, batch `update_annotation_status`, `export_annotations`, `check_for_updates`, `apply_update`).
 
@@ -55,7 +55,7 @@ agy plugin install https://github.com/oldsixxiaolv/video-annotator
 
 ## 🔄 Updates
 
-- **One-Click In-Panel Update** — Video Annotator checks `latest.json` at most once every 6h in the background (5 s timeout, silent offline, or immediately when clicking **Refresh**). Click **Update Now** in the banner to download, verify SHA-256, atomically update files (safe on Windows/macOS/Linux), and close & reopen the panel to apply — with one-click **Rollback** inside Release Notes.
+- **One-Click In-Panel Update** — Video Annotator checks `latest.json` at most once every 6h in the background (5 s timeout, silent offline, or immediately when clicking **Refresh**). Click **Update Now** in the banner (works on both ZIP and `agy plugin install` / `.git` installs while protecting uncommitted local dev edits) to download, verify SHA-256, atomically update files on Windows/macOS/Linux, and close & reopen the panel to apply — with one-click **Rollback** inside Release Notes.
 - **Ask AI to Update** — Tell your Antigravity agent *"Update Video Annotator"* (`check_for_updates` → `apply_update`). Your annotations, caches, and FFmpeg live in `<plugin_data>` and are never modified.
 
 ## License

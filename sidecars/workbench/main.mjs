@@ -75,6 +75,7 @@ function mimeForVideo(filePath) {
   if (lower.endsWith('.webm')) return 'video/webm';
   if (lower.endsWith('.mov')) return 'video/quicktime';
   if (lower.endsWith('.mkv')) return 'video/x-matroska';
+  if (lower.endsWith('.avi')) return 'video/x-msvideo';
   return 'application/octet-stream';
 }
 
@@ -199,7 +200,7 @@ async function serveVideoChunk(req, res, url) {
   res.end(slice);
 }
 
-/** Stateless keyframe-aligned fMP4 segmenter for MSE playback of huge (>96 MiB) videos. */
+/** Stateless keyframe-aligned fMP4 segmenter for MSE playback of medium/large (>16 MiB) or non-native videos. */
 async function serveVideoSegment(req, res, url) {
   const sid = String(url.searchParams.get('sid') || '');
   const slot = url.searchParams.get('slot') === 'compare' ? 'compare' : 'main';
