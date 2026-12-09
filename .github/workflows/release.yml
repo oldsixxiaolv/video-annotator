@@ -69,7 +69,7 @@ jobs:
             echo "ERROR: plugin.json version ($PKG_VER) != tag ($VERSION)" >&2
             exit 1
           fi
-          git archive --format=tar HEAD -- . ':!.github' ':!tests' | tar -x -C stage
+          git archive --format=tar HEAD -- . ':!.github' ':!tests' ':!assets/demo-live.gif' | tar -x -C stage
           node -e '
             const fs = require("fs"), path = require("path"), crypto = require("crypto");
             const files = {};

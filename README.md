@@ -2,9 +2,16 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-Frame-accurate video annotation, visual markup, and `v1 ↔ v2` A/B acceptance workbench — pure Node.js, zero Python dependencies, and **zero-touch automatic FFmpeg setup** on **Windows, macOS, and Linux** (currently built and verified for **Google Antigravity**).
+[![CI](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml/badge.svg)](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/oldsixxiaolv/video-annotator)](https://github.com/oldsixxiaolv/video-annotator/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933.svg)](https://nodejs.org/)
 
-![Video Annotator Workflow Demo](./assets/hero-demo.svg)
+Frame-accurate video review plugin for **Google Antigravity** — draw boxes & arrows on exact frames, send visual evidence packs to AI, and A/B split-compare renders locally. Pure Node.js (`>= 20`), zero npm/Python dependencies, and **zero-touch automatic FFmpeg setup** on **Windows, macOS, and Linux**.
+
+![Video Annotator Live Workflow Demo](./assets/demo-live.gif)
+
+*Real Antigravity session: open `Plugins > Video Annotator` → box exact frames → `Send to AI` → agent renders `v2` & self-verifies → split-screen A/B compare → `✓ Approve` + Premiere/Resolve shortcuts.*
 
 ---
 
