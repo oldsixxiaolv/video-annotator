@@ -27,7 +27,7 @@
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
-*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.6.1.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
+*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.6.2.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
 
 ---
 
@@ -55,7 +55,7 @@ agy plugin install https://github.com/oldsixxiaolv/video-annotator
 
 ## 🔄 版本更新
 
-- **面板一键更新与回滚** — 插件每 24 小时后台静默检查一次 `latest.json`（5 秒超时、离线零报错）。有新版时点击顶部横幅「**立即更新**」自动下载、校验 SHA-256 并逐文件原子替换（Windows/macOS/Linux 均无需开终端或用 git），装完关闭并重新打开面板生效，展开「更新内容」可一键回滚上一版。
+- **面板一键更新与回滚** — 插件每 6 小时后台静默检查一次 `latest.json`（5 秒超时、离线零报错，点击顶栏 **↻ 刷新** 也会即时检查）。有新版时点击顶部横幅「**立即更新**」自动下载、校验 SHA-256 并逐文件原子替换（Windows/macOS/Linux 均无需开终端或用 git），装完关闭并重新打开面板生效，展开「更新内容」可一键回滚上一版。
 - **对话更新** — 也可直接对 Antigravity 说「更新一下视频批注插件」（调用 `check_for_updates` → `apply_update`）。所有批注、缓存与 FFmpeg 均存放在 `<plugin_data>` 目录，更新绝不丢数据。
 
 ## License

@@ -237,6 +237,7 @@ async function serveVideoSegment(req, res, url) {
       'X-Seg-Pts': seg.kfPts.toFixed(6),
       'X-Seg-End': seg.approxEnd.toFixed(6),
       'X-Seg-Transcoded': seg.transcoded ? '1' : '0',
+      'X-Seg-Cache': seg.fromCache ? 'HIT' : 'MISS',
       'Cache-Control': 'private, max-age=60',
     });
     res.end(seg.buffer);
@@ -548,7 +549,9 @@ app.api('/api/session-annotations', async (data) => {
   if (!entry) return jsonError('Session not found', 404);
   try {
     const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
-    return store.loadDocumentSync();
+    const doc = store.loadDocumentSync();
+    const parentReview = doc?.parent_video ? await buildParentReviewInfo(doc.parent_video) : null;
+    return { ...doc, parent_review: parentReview };
   } catch (err) {
     return jsonError(String(err?.message || err), err?.status || 422);
   }
@@ -564,7 +567,7 @@ app.api('/api/session-annotations', async (data) => {
     if (convId) await registry.bindConversation(convId, entry.session_id);
 
     const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
-    const doc = await store.replaceAll(data.annotations);
+    const doc = await store.replaceAll(data.annotations, { baseStates: data.base_states || null });
     if (convId) {
       const openItems = doc.annotations.filter((a) => a.status === 'open');
       if (openItems.length === 0) {
@@ -721,7 +724,7 @@ server.requestTimeout = 0;
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
 
-// Non-blocking background update check (throttled to 24h, silent on failure)
+// Non-blocking background update check (throttled to 6h, silent on failure)
 checkForUpdate().catch(() => {});
 
 const sdkListeners = server.listeners('request');

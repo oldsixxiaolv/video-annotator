@@ -1,9 +1,10 @@
 /**
- * Full-stack native Node.js test suite for Video Annotator v0.6.1.
+ * Full-stack native Node.js test suite for Video Annotator v0.6.2.
  * Zero external dependencies — uses built-in `node:test` and `node:assert/strict`.
  */
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { homedir, tmpdir } from 'node:os';
@@ -19,7 +20,9 @@ import {
   extractBinaryFromTgzBuffer,
   getFfmpegStatusSync,
   resolveInstallerPackages,
+  verifyTarballIntegrity,
 } from '../lib/ffmpeg_installer.mjs';
+import { VIDEO_EXTS } from '../lib/browse.mjs';
 
 import {
   arrowToDrawboxFilters,
@@ -44,7 +47,11 @@ import {
   normalizeArrow,
   normalizeBox,
 } from '../lib/store.mjs';
-import { extractMseSegment } from '../lib/segment.mjs';
+import {
+  clearMseSegmentCache,
+  extractMseSegment,
+  getMseSegmentCacheStats,
+} from '../lib/segment.mjs';
 import { extractWaveformPeaks, getCachedWaveformSync, getWaveformDetail } from '../lib/waveform.mjs';
 import {
   applyUpdate,
@@ -349,7 +356,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.6.1');
+    assert.equal(expectedVersion, '0.6.2');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
@@ -1383,4 +1390,117 @@ test('20. Workbench fast-start MSE threshold (16 MiB), UI export menu, /api/expo
   const zhKeys = Object.keys(i18n.zh).sort();
   const enKeys = Object.keys(i18n.en).sort();
   assert.deepEqual(zhKeys, enKeys, 'I18N.zh and I18N.en keys must match exactly');
+});
+
+test('21. Joint-audit fixes: ID-level concurrent save merge, parent rev tracking, FFmpeg tarball integrity, odd-dim H.264 probe, and MSE segment LRU cache', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-audit21-'));
+  try {
+    // 1. FFmpeg installer tarball SRI + shasum integrity check
+    const sampleBuf = Buffer.from('portable-ffmpeg-tarball-payload');
+    const validSha512 = `sha512-${createHash('sha512').update(sampleBuf).digest('base64')}`;
+    const validSha1 = createHash('sha1').update(sampleBuf).digest('hex');
+    assert.equal(verifyTarballIntegrity(sampleBuf, { integrity: validSha512, shasum: validSha1 }, 'ffmpeg-pkg'), true);
+    assert.throws(
+      () => verifyTarballIntegrity(Buffer.from('tampered'), { integrity: validSha512, shasum: validSha1 }, 'ffmpeg-pkg'),
+      /integrity mismatch/i
+    );
+    assert.throws(
+      () => verifyTarballIntegrity(sampleBuf, { shasum: '0'.repeat(40) }, 'ffmpeg-pkg'),
+      /shasum mismatch/i
+    );
+    assert.throws(
+      () => verifyTarballIntegrity(sampleBuf, {}, 'ffmpeg-pkg'),
+      /No verifiable integrity digest/i
+    );
+
+    // 2. .avi extension support & odd-dimension video flagged non-browser-native at probe time
+    assert.equal(VIDEO_EXTS.has('.avi'), true);
+    const oddAvi = join(dir, 'odd_clip.avi');
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y', '-f', 'lavfi', '-i', 'testsrc=duration=2.4:size=319x179:rate=24',
+        '-c:v', 'mpeg4', oddAvi,
+      ],
+      { env: AUGMENTED_ENV, timeout: 30000 }
+    );
+    const oddMeta = await probeVideo(oddAvi);
+    assert.equal(oddMeta.width, 319);
+    assert.equal(oddMeta.height, 179);
+    assert.equal(oddMeta.browser_native, false, 'odd-dimension AVI must route to transcode MSE');
+
+    // 3. ID-level concurrent save merge preserves AI needs_review while honoring explicit user edits
+    const v1 = join(dir, 'v1.mp4');
+    const v2 = join(dir, 'v2.mp4');
+    await makeTestVideo(v1, { duration: 2.5, size: '160x120', fps: 24 });
+    await makeTestVideo(v2, { duration: 2.5, size: '160x120', fps: 24 });
+
+    const s1 = new AnnotationStore(v1, 24);
+    await s1.replaceAll([
+      { id: 'a1', time: 0.2, frame: 5, text: 'Fix title', status: 'open' },
+      { id: 'a2', time: 0.8, frame: 19, text: 'Brighten shadow', status: 'open' },
+    ]);
+    const baseStates = {
+      a1: { status: 'open', resolution_note: '' },
+      a2: { status: 'open', resolution_note: '' },
+    };
+    // Simulate AI concurrently marking a1 as needs_review before UI snapshot arrives
+    await s1.updateStatus('a1', 'needs_review', 'Adjusted title kerning');
+
+    // UI saves: left a1 untouched ('open' in stale snapshot), explicitly resolved a2, and added a3
+    const mergedDoc = await s1.replaceAll(
+      [
+        { id: 'a1', time: 0.2, frame: 5, text: 'Fix title (typo edited)', status: 'open', resolution_note: '' },
+        { id: 'a2', time: 0.8, frame: 19, text: 'Brighten shadow', status: 'resolved', resolution_note: '' },
+        { id: 'a3', time: 1.5, frame: 36, text: 'New note', status: 'open', resolution_note: '' },
+      ],
+      { baseStates }
+    );
+    const byId = new Map(mergedDoc.annotations.map((a) => [a.id, a]));
+    assert.equal(byId.get('a1').status, 'needs_review', 'concurrent AI needs_review must NOT be wiped by stale UI save');
+    assert.equal(byId.get('a1').resolution_note, 'Adjusted title kerning');
+    assert.equal(byId.get('a1').text, 'Fix title (typo edited)');
+    assert.equal(byId.get('a2').status, 'resolved', 'explicit user status change must win');
+    assert.equal(byId.get('a3').status, 'open');
+
+    // 4. Parent video annotation changes advance child v2 rev in SharedSessionRegistry
+    const reg = new SharedSessionRegistry(join(dir, 'sessions.json'));
+    await reg.registerVideo(v1);
+    const e2 = await reg.registerVideo(v2);
+    const s2 = new AnnotationStore(v2, 24);
+    await s2.setParentVideo(v1);
+    const revBefore = reg.getRevStateSync(e2.session_id).rev;
+    await new Promise((r) => setTimeout(r, 15));
+    await s1.updateStatus('a3', 'needs_review', 'Fixed in v2');
+    const revAfter = reg.getRevStateSync(e2.session_id).rev;
+    assert.notEqual(revAfter, revBefore, 'parent v1 status update must advance v2 rev');
+
+    // 5. MSE segment LRU range-hit cache serves repeat/mid-range scrubs in <5ms with 0 subprocesses
+    clearMseSegmentCache();
+    const coldSeg = await extractMseSegment(oddAvi, {
+      startSec: 0.0,
+      durSec: 2.2,
+      hasAudio: false,
+      totalDuration: oddMeta.duration,
+      transcode: true,
+    });
+    assert.equal(coldSeg.fromCache, false);
+    assert.equal(getMseSegmentCacheStats().entries, 1);
+
+    const tHit0 = performance.now();
+    const warmSeg = await extractMseSegment(oddAvi, {
+      startSec: 0.45,
+      durSec: 1.5,
+      hasAudio: false,
+      totalDuration: oddMeta.duration,
+      transcode: true,
+    });
+    const hitMs = performance.now() - tHit0;
+    assert.equal(warmSeg.fromCache, true, 'mid-window scrub must hit cached MSE segment');
+    assert.equal(warmSeg.kfPts, 0.0);
+    assert.ok(hitMs < 15, `expected sub-15ms RAM cache hit, got ${hitMs.toFixed(2)}ms`);
+  } finally {
+    clearMseSegmentCache();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

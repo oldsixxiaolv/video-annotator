@@ -110,9 +110,9 @@ export const TOOLS = [
   {
     name: 'check_for_updates',
     description:
-      'Check if a newer Video Annotator release is available on GitHub Releases (uses 24h cache unless force=true).',
+      'Check if a newer Video Annotator release is available on GitHub Releases (uses 6h cache unless force=true).',
     inputSchema: objSchema({
-      force: { type: 'boolean', description: 'Bypass the 24-hour cache and check immediately.' },
+      force: { type: 'boolean', description: 'Bypass the 6-hour cache and check immediately.' },
     }),
   },
   {

@@ -1161,6 +1161,7 @@ let sessionId = null;
 let sessionsList = [];
 let meta = { name: '', fps: 30, duration: 0, width: 1920, height: 1080, size_bytes: 0, mtime_ms: 0 };
 let annotations = [];
+let serverBaseStates = {};
 let lastKnownRev = '';
 let sidecarCorruptMsg = '';
 let parentReview = null;
@@ -1617,8 +1618,36 @@ function fmtTime(sec) {
   return h > 0 ? `${p2(h)}:${p2(m)}:${p2(s)}.${p3(ms)}` : `${p2(m)}:${p2(s)}.${p3(ms)}`;
 }
 
+let decodedMediaTime = null;
+if (typeof player.requestVideoFrameCallback === 'function') {
+  const onDecodedFrame = (_now, frameMeta) => {
+    if (frameMeta && Number.isFinite(frameMeta.mediaTime)) {
+      decodedMediaTime = frameMeta.mediaTime;
+    }
+    player.requestVideoFrameCallback(onDecodedFrame);
+  };
+  player.requestVideoFrameCallback(onDecodedFrame);
+}
+player.addEventListener('seeking', () => { decodedMediaTime = null; });
+player.addEventListener('emptied', () => { decodedMediaTime = null; });
+
+function currentMediaTime() {
+  if (player.paused && decodedMediaTime !== null && Math.abs(decodedMediaTime - (player.currentTime || 0)) < 0.25) {
+    return decodedMediaTime;
+  }
+  return player.currentTime || 0;
+}
+
+function syncServerBaseStates(list) {
+  const next = {};
+  for (const a of list || []) {
+    if (a && a.id) next[a.id] = { status: a.status, resolution_note: a.resolution_note || '' };
+  }
+  serverBaseStates = next;
+}
+
 function currentFrameIndex() {
-  return Math.round((player.currentTime || 0) * (meta.fps || 30));
+  return Math.round(currentMediaTime() * (meta.fps || 30));
 }
 
 function hasDirtyDraft() {
@@ -3518,14 +3547,40 @@ async function persistAnnotations() {
   setLiveDot('saving');
   const targetSid = sessionId;
   const snapshot = annotations.map((a) => ({ ...a }));
+  const baseSnap = { ...serverBaseStates };
   try {
     const res = await apiFetch('/api/session-annotations', {
       method: 'POST',
-      body: JSON.stringify({ sid: targetSid, conversationId: currentConvId, annotations: snapshot }),
+      body: JSON.stringify({
+        sid: targetSid,
+        conversationId: currentConvId,
+        annotations: snapshot,
+        base_states: baseSnap,
+      }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = await res.json();
     if (body.rev) lastKnownRev = body.rev;
+    if (targetSid === sessionId && Array.isArray(body.document?.annotations)) {
+      const sentById = new Map(snapshot.map((a) => [a.id, a]));
+      const mergedById = new Map(body.document.annotations.map((a) => [a.id, a]));
+      let mergedRemoteChange = false;
+      for (const local of annotations) {
+        const sent = sentById.get(local.id);
+        const srv = mergedById.get(local.id);
+        if (!sent || !srv) continue;
+        if (local.status === sent.status && srv.status !== sent.status) {
+          local.status = srv.status;
+          mergedRemoteChange = true;
+        }
+        if ((local.resolution_note || '') === (sent.resolution_note || '') && (srv.resolution_note || '') !== (sent.resolution_note || '')) {
+          local.resolution_note = srv.resolution_note || '';
+          mergedRemoteChange = true;
+        }
+      }
+      syncServerBaseStates(body.document.annotations);
+      if (mergedRemoteChange) renderAll();
+    }
     setLiveDot('ok');
     return true;
   } catch {
@@ -3628,7 +3683,7 @@ async function submitComment() {
       if (reopenOnSubmit) created = annotations[idx];
     }
   } else {
-    const t0 = spanStart !== null ? spanStart : player.currentTime || 0;
+    const t0 = spanStart !== null ? spanStart : currentMediaTime();
     const tEnd = spanStart !== null && spanEnd !== null && spanEnd > t0 ? spanEnd : null;
     const item = {
       id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -3798,6 +3853,7 @@ async function activateSession({
   if (!data.session_id || !data.meta) {
     sessionId = null;
     annotations = [];
+    syncServerBaseStates(annotations);
     parentReview = null;
     activeParentAnnId = null;
     waveformPeaks = [];
@@ -3814,6 +3870,7 @@ async function activateSession({
   meta = data.meta;
   sidecarCorruptMsg = data.corrupt_error || '';
   annotations = Array.isArray(data.annotations_doc?.annotations) ? data.annotations_doc.annotations : [];
+  syncServerBaseStates(annotations);
   parentReview = data.parent_review || null;
   activeParentAnnId = null;
   activeId = null;
@@ -3963,6 +4020,8 @@ async function checkExternalRev() {
         const doc = await annRes.json();
         if (sessionId !== sidAtStart || activateAbort) return;
         annotations = Array.isArray(doc.annotations) ? doc.annotations : [];
+        syncServerBaseStates(annotations);
+        if ('parent_review' in doc) parentReview = doc.parent_review || null;
         const nowResolved = annotations.filter((a) => a.status === 'resolved').length;
         const nowReview = annotations.filter((a) => a.status === 'needs_review').length;
         renderAll();

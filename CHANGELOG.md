@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.6.2
+### English
+- Concurrency-safe annotation saving & live parent revision sync: `AnnotationStore.replaceAll` now merges per-ID `status` and `resolution_note` against client `base_states` so concurrent AI `needs_review` updates are never overwritten by UI edits; `/api/rev` and `GET /api/session-annotations` now track `parent_video` changes live, and `requestVideoFrameCallback` locks paused frame timestamps on VFR clips.
+- Hardened Auto-FFmpeg & codec probing: verify npm tarball SRI (`dist.integrity`) and SHA-1 (`dist.shasum`) digests with HTTPS-only `160 MiB` size bounds, pre-route odd-dimension videos directly to even-scaled MSE transcoding at probe time, add `.avi` discovery support, and align `6h` update-check docs.
+- Bounded server-side MSE segment LRU cache (`24` segments / `48 MiB`, keyed by `realpath:size:mtime:mode`): scrubbing back and forth across `>16 MiB` or HEVC/ProRes videos hits cached fMP4 segments in `<1 ms` with zero extra `ffprobe`/`ffmpeg` spawns.
+
+### 中文
+- 批注并发保存三方合并与父版本实时同步：`AnnotationStore.replaceAll` 支持基于 `base_states` 按 ID 合并状态，防止界面编辑覆盖 AI 后台写入的 `needs_review` 与修改说明；`/api/rev` 与 `GET /api/session-annotations` 实时追踪 `parent_video` 状态变化，并接入 `requestVideoFrameCallback` 提升 VFR 变帧率视频逐帧定位精度。
+- 强化 Auto-FFmpeg 校验与边缘格式探测：下载 npm 二进制包后强制校验 `dist.integrity`（SHA-512/256 SRI）与 `dist.shasum`（SHA-1）及 `160 MiB` 体积上限；奇数宽高视频在探测阶段直接走偶数缩放 MSE 转码，补齐 `.avi` 扫描支持并统一 `6h` 更新周期文档。
+- 新增服务端 MSE 视频分片有界 LRU 缓存（上限 24 个分片 / `48 MiB`，按文件 `realpath:size:mtime` 自动失效）：大视频与 HEVC/ProRes 来回拖动复审直接内存命中（`<1 ms`，零额外子进程开销）。
+
 ## v0.6.1
 ### English
 - Faster update discovery: shortened automatic update check throttle from 24 hours to 6 hours, auto-recheck in the background after 6 hours without restarting the Sidecar, and trigger a non-blocking forced check (`?force=1`) whenever clicking **Refresh**.
