@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.7.4
+### English
+- **Fix A/B Compare Split Divider & Toolbar Occlusion**: raise `.compare-hud` from `z-index: 3` to `z-index: 5` (above `#overlay`'s `z-index: 4`) so the `⇄` split divider and top-right `Δ / − / + / ×` buttons receive pointer events while keeping box/arrow drawing unobstructed across the rest of the frame; bind divider `pointermove`/`pointerup`/`pointercancel` to `window` for reliable fast dragging.
+- **Real-Mouse E2E Regression Guard**: upgrade `tests/browser_smoke.mjs` to dispatch real Chromium mouse drag events on `#compareDivider` and real mouse clicks on `#btnCompareDiff` and `#btnExitCompare`.
+
+### 中文
+- **修复 A/B 对比分割条与右上角工具按钮无法拖拽/点击**：将 `.compare-hud` 层级由 `z-index: 3` 提升至 `z-index: 5`（高于 `#overlay` 画布的 `z-index: 4`），解除画布对 `⇄` 分割条及 `Δ / − / + / ×` 按钮的事件遮挡，同时画面其余区域仍可直接画框/箭头；并将拖拽监听迁移至 `window`（补齐 `pointercancel`），避免快速拖动脱手。
+- **真实鼠标 E2E 防回归**：升级 `tests/browser_smoke.mjs`，改用真实 Chromium 鼠标事件拖拽 `#compareDivider` 并点击 `Δ` 与 `×`，彻底锁死层叠遮挡回归。
+
 ## v0.7.3
 ### English
 - **Codebase Simplification & Maintainability (-267 net production LOC, zero behavior change)**: consolidated all 8 A/B compare globals into a single `cmp` state object with atomic `resetCompareState()` (also clearing `dragging` on exit), added a top-level Section Index and compact `$()`/`el()` DOM builders in `web/index.html`, deduplicated shared `ffmpeg`/`ffprobe` binary resolution via `resolveMediaBin()` across `lib/`, removed 2 obsolete I18N keys, and added `.avi` recognition to the direct path input box.
