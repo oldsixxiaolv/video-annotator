@@ -1,5 +1,5 @@
 /**
- * Full-stack native Node.js test suite for Video Annotator v0.6.2.
+ * Full-stack native Node.js test suite for Video Annotator v0.7.0.
  * Zero external dependencies — uses built-in `node:test` and `node:assert/strict`.
  */
 import assert from 'node:assert/strict';
@@ -19,6 +19,8 @@ import { gzipSync } from 'node:zlib';
 import {
   extractBinaryFromTgzBuffer,
   getFfmpegStatusSync,
+  isTrustedInstallerUrl,
+  PINNED_INSTALLER_SPECS,
   resolveInstallerPackages,
   verifyTarballIntegrity,
 } from '../lib/ffmpeg_installer.mjs';
@@ -37,8 +39,10 @@ import { AUGMENTED_ENV, resolveManagedBinDir, whichBin, withFileLock } from '../
 import { normalizeVideoMetadata, parseFps, parseFpsWithFlag, probeVideo } from '../lib/probe.mjs';
 import {
   browseDirectorySync,
+  capturePreRenderSnapshot,
   discoverVideosFast,
   SharedSessionRegistry,
+  videoFileStampSync,
 } from '../lib/registry.mjs';
 import {
   AnnotationStore,
@@ -356,7 +360,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.6.2');
+    assert.equal(expectedVersion, '0.7.0');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
@@ -1501,6 +1505,143 @@ test('21. Joint-audit fixes: ID-level concurrent save merge, parent rev tracking
     assert.ok(hitMs < 15, `expected sub-15ms RAM cache hit, got ${hitMs.toFixed(2)}ms`);
   } finally {
     clearMseSegmentCache();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('22. 10-round deep-elevation suite: exact frame lock, pinned FFmpeg SHA-512 table, in-place render snapshot, ROI/filmstrip/diff evidence pack, batch MCP status, and NLE UI controls', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-deep22-'));
+  const dataDir = join(dir, 'data');
+  const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = dataDir;
+  try {
+    // 1. Pinned FFmpeg trust table & URL whitelist + POSIX root browse block
+    assert.equal(Object.keys(PINNED_INSTALLER_SPECS).length, 10);
+    for (const [pkg, spec] of Object.entries(PINNED_INSTALLER_SPECS)) {
+      assert.match(spec.version, /^\d+\.\d+\.\d+$/, `invalid pinned version for ${pkg}`);
+      assert.match(spec.integrity, /^sha512-[A-Za-z0-9+/=]+$/, `invalid SHA-512 SRI for ${pkg}`);
+      assert.match(spec.shasum, /^[a-f0-9]{40}$/, `invalid shasum for ${pkg}`);
+    }
+    assert.equal(isTrustedInstallerUrl('https://registry.npmjs.org/@ffmpeg-installer/darwin-arm64/4.1.5'), true);
+    assert.equal(isTrustedInstallerUrl('https://cdn.npmmirror.com/packages/ffmpeg.tgz'), true);
+    assert.equal(isTrustedInstallerUrl('https://evil.example.com/ffmpeg.tgz'), false);
+    assert.equal(isTrustedInstallerUrl('http://registry.npmjs.org/pkg.tgz'), false);
+    if (process.platform !== 'win32') {
+      assert.equal(browseDirectorySync('/', []).status, 403);
+    }
+
+    // 2. Exact Frame Lock: 3 distinct-color frames (Frame 0=red, Frame 1=green, Frame 2=blue @ 10fps)
+    // Annotating Frame 1 with mid-frame timestamp (1 + 0.35)/10 = 0.135s MUST extract green Frame 1 (not blue Frame 2!)
+    const triClip = join(dir, 'tri_frames.mp4');
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y',
+        '-f', 'lavfi', '-i', 'color=c=red:s=160x120:d=0.1:r=10',
+        '-f', 'lavfi', '-i', 'color=c=green:s=160x120:d=0.1:r=10',
+        '-f', 'lavfi', '-i', 'color=c=blue:s=160x120:d=0.1:r=10',
+        '-filter_complex', '[0:v][1:v][2:v]concat=n=3:v=1:a=0',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', triClip,
+      ],
+      { env: AUGMENTED_ENV, timeout: 30000 }
+    );
+    const triMeta = await probeVideo(triClip);
+    const [f1Extract] = await extractAnnotationFrames(triMeta, [
+      { id: 'f1-lock', time: 0.135, frame: 1, text: 'Must be green frame 1', status: 'open' },
+    ]);
+    // Read mean green vs blue channel of extracted PNG via ffprobe/ffmpeg raw rgb24
+    const { stdout: rgbRaw } = await execFileAsync(
+      FFMPEG,
+      ['-v', 'quiet', '-i', f1Extract.image_path, '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+      { env: AUGMENTED_ENV, encoding: 'buffer' }
+    );
+    assert.ok(rgbRaw.length >= 3);
+    assert.ok(rgbRaw[1] > 100 && rgbRaw[1] > rgbRaw[0] + 40 && rgbRaw[1] > rgbRaw[2] + 40, `expected green Frame 1 RGB, got [${rgbRaw[0]}, ${rgbRaw[1]}, ${rgbRaw[2]}]`);
+
+    // 3. In-place overwrite snapshot + multimodal evidence pack (crop_path, filmstrip_path, diff_path) + batch MCP update
+    const workVid = join(dir, 'out_promo.mp4');
+    await execFileAsync(
+      FFMPEG,
+      ['-y', '-f', 'lavfi', '-i', 'color=c=darkred:s=320x180:d=1.2:r=20', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', workVid],
+      { env: AUGMENTED_ENV, timeout: 30000 }
+    );
+    const reg = new SharedSessionRegistry();
+    const sess = await reg.registerVideo(workVid, { conversationId: 'conv-inplace' });
+    const store = new AnnotationStore(workVid, 20);
+    await store.replaceAll([
+      { id: 'box-span', time: 0.1, frame: 2, end_time: 0.6, end_frame: 12, text: 'Change background & check motion', box: { x: 0.2, y: 0.2, w: 0.25, h: 0.25 }, status: 'open' },
+      { id: 'note-2', time: 0.8, frame: 16, text: 'Polish ending', status: 'open' },
+    ]);
+    const revBeforeOverwrite = reg.getRevStateSync(sess.session_id, 'conv-inplace');
+
+    const mcp = new VideoAnnotatorMCP();
+    // First extract captures pre-render v1 snapshot + produces crop_path and filmstrip_path
+    const ext1 = await mcp.handleRequest({
+      jsonrpc: '2.0',
+      id: 101,
+      method: 'tools/call',
+      params: { name: 'extract_annotation_frames', arguments: { video_path: workVid, status: 'open' } },
+    });
+    assert.equal(ext1.result.isError, false);
+    const frameItem1 = ext1.result.structuredContent.frames[0];
+    assert.ok(frameItem1.crop_path && existsSync(frameItem1.crop_path), 'crop_path must be generated for sub-screen box');
+    assert.ok(frameItem1.filmstrip_path && existsSync(frameItem1.filmstrip_path), 'filmstrip_path must be generated for time span');
+    const savedSnap = store.loadDocumentSync().last_snapshot;
+    assert.ok(savedSnap?.path && existsSync(savedSnap.path), 'pre-render snapshot must be saved automatically');
+
+    // Simulate Remotion/FFmpeg overwriting workVid IN PLACE with a new render
+    await new Promise((r) => setTimeout(r, 20));
+    await execFileAsync(
+      FFMPEG,
+      ['-y', '-f', 'lavfi', '-i', 'color=c=darkgreen:s=320x180:d=1.2:r=20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', workVid],
+      { env: AUGMENTED_ENV, timeout: 30000 }
+    );
+    const revAfterOverwrite = reg.getRevStateSync(sess.session_id, 'conv-inplace');
+    assert.notEqual(revAfterOverwrite.video_stamp, revBeforeOverwrite.video_stamp, 'in-place render must advance video_stamp');
+    assert.notEqual(revAfterOverwrite.rev, revBeforeOverwrite.rev, 'in-place render must advance /api/rev');
+
+    // AI self-verifies using compare_with_previous=true -> automatically diffs against savedSnap.path!
+    const extDiff = await mcp.handleRequest({
+      jsonrpc: '2.0',
+      id: 102,
+      method: 'tools/call',
+      params: { name: 'extract_annotation_frames', arguments: { video_path: workVid, status: 'open', compare_with_previous: true } },
+    });
+    assert.equal(extDiff.result.isError, false);
+    assert.equal(extDiff.result.structuredContent.compared_against, savedSnap.path);
+    const diffFrame = extDiff.result.structuredContent.frames[0];
+    assert.ok(diffFrame.diff_path && existsSync(diffFrame.diff_path), 'BEFORE|AFTER|DIFF strip must be generated');
+
+    // AI batch-updates both items to needs_review in 1 atomic MCP call
+    const batchUpd = await mcp.handleRequest({
+      jsonrpc: '2.0',
+      id: 103,
+      method: 'tools/call',
+      params: {
+        name: 'update_annotation_status',
+        arguments: {
+          video_path: workVid,
+          updates: [
+            { annotation_id: 'box-span', status: 'needs_review', resolution_note: 'Verified green via diff_path' },
+            { annotation_id: 'note-2', status: 'needs_review', resolution_note: 'Polished ending' },
+          ],
+        },
+      },
+    });
+    assert.equal(batchUpd.result.isError, false);
+    assert.equal(batchUpd.result.structuredContent.updated_count, 2);
+    assert.equal(store.listSync('needs_review').length, 2);
+
+    // 4. Waveform ceiling_ratio metadata & NLE UI controls check
+    const wf = await extractWaveformPeaks(triClip, { numBars: 32, duration: 0.3 });
+    assert.equal(wf.has_audio, false);
+    const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
+    for (const id of ['btnLoopRange', 'btnCompareDiff', 'btnOffsetMinus', 'btnOffsetPlus', 'hitTestDraftShape', 'hitTestSavedAnnotation']) {
+      assert.ok(html.includes(id), `web/index.html missing ${id}`);
+    }
+  } finally {
+    if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
     rmSync(dir, { recursive: true, force: true });
   }
 });

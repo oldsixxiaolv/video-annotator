@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.7.0
+### English
+- **In-Place Re-Render Snapshots & Auto A/B Hot-Reload**: automatically captures pre-render CoW snapshots (`COPYFILE_FICLONE`, bounded 6-file GC) before AI edits; when tools like Remotion or FFmpeg overwrite the same output path in place, the workbench automatically hot-reloads the new stream and links the pre-render snapshot for 1-click A/B split compare.
+- **Multimodal Visual Evidence Pack & Agent Self-Verification**: `extract_annotation_frames` now automatically generates 1:1 un-tinted native ROI crops (`crop_path`) for sub-screen boxes, 4-frame motion contact strips (`filmstrip_path`) for time spans, and `BEFORE | AFTER | 4x DIFF` strips (`diff_path`) when `compare_with_previous=true`; `update_annotation_status` supports atomic batch `updates[]`, and `PreInvocation` hook previews cap cleanly at 10 items.
+- **NLE Review Ergonomics**: drag-resize/move box corners and arrow endpoints on canvas, click on-screen shapes to select their comment card, toggle `🔁` In/Out range loop playback, inspect 60fps GPU pixel differences (`Δ Diff`) and `±1f` time offsets in A/B compare, and spot `>= -1 dBFS` audio clipping bars in red on the waveform.
+- **Core Precision, Security & MSE Hardening**: floor-interval microsecond frame lock eliminates `+1` frame extraction drift; Auto-FFmpeg pins exact package versions + hardcoded official SHA-512 digests and trusted registry hosts; MSE protects 32s sparse-GOP IDR frames, adds `QuotaExceededError` auto-recovery, and eliminates 5s transcode audio boundary clicks.
+
+### 中文
+- **原地覆盖重渲染自动快照与热重载 A/B**：发送批注或 AI 首次读帧时自动保存写时复制快照（`COPYFILE_FICLONE`，最多保留 6 份自动清理）；当 Remotion / FFmpeg 原地覆盖同名视频时，面板自动热重载新版画面并一键开启与覆盖前旧版的 A/B 分屏验收。
+- **多模态高清证据包与 Agent 交卷前差分自检**：`extract_annotation_frames` 自动为框选输出 **1:1 无红框遮挡局部放大图（`crop_path`）**、为时间段输出 **4 帧动态胶片条（`filmstrip_path`）**，开启 `compare_with_previous=true` 时输出 **`BEFORE | AFTER | 4x DIFF` 三联像素差分自检图（`diff_path`）**；`update_annotation_status` 支持 `updates[]` 单次原子批量更新，Hook 超 10 条自动摘要。
+- **专业剪辑级交互**：画布支持红框四角缩放/拖拽平移、箭头首尾拖拽与点击画面框选批注；传输栏新增 **`🔁` 入出点区间循环播放**；A/B 对比新增 **`Δ` GPU 像素差异高亮** 与 **`−/+` 逐帧时移对齐**；波形图压低底噪虚高并对 `>= -1 dBFS` 削波爆音标红告警。
+- **底层精确帧锁、供应链硬化与 MSE 自愈**：统一 `floor` 帧区间与前置半帧对齐抽帧消除 `+1` 帧偏移；Auto-FFmpeg 内置全平台固定版本与官方 SHA-512 哈希表及域名白名单；MSE 保护长 GOP 关键帧、支持 `QuotaExceededError` 自动回收自愈并消除 5 秒转码接缝轻微爆音。
+
 ## v0.6.2
 ### English
 - Concurrency-safe annotation saving & live parent revision sync: `AnnotationStore.replaceAll` now merges per-ID `status` and `resolution_note` against client `base_states` so concurrent AI `needs_review` updates are never overwritten by UI edits; `/api/rev` and `GET /api/session-annotations` now track `parent_video` changes live, and `requestVideoFrameCallback` locks paused frame timestamps on VFR clips.

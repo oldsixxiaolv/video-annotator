@@ -111,7 +111,11 @@ async function main() {
       return;
     }
 
-    const lines = openItems.map((item, i) => formatItemLine(i + 1, item));
+    const MAX_HOOK_PREVIEW = 10;
+    const lines = openItems.slice(0, MAX_HOOK_PREVIEW).map((item, i) => formatItemLine(i + 1, item));
+    if (openItems.length > MAX_HOOK_PREVIEW) {
+      lines.push(`... (+${openItems.length - MAX_HOOK_PREVIEW} more open items — call \`list_annotations\` for full list)`);
+    }
     const count = openItems.length;
     const plural = count === 1 ? 'Comment' : 'Comments';
     const sysMsg =

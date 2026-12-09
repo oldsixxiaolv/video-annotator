@@ -20,11 +20,12 @@ description: Handle frame-accurate video review annotations submitted from Antig
 ### 2. Inspect annotations and act on them
 Whenever the user sends video `🗨️ Comment` chips, submits via **发送给 AI / Send to AI**, or triggers `PreInvocation` injection:
 1. Call `list_annotations(video_path, status="open")` to fetch structured timestamps, exact integer frames, optional end ranges, normalized bounding boxes (`box: { x, y, w, h }` in `[0, 1]`), and directional arrows (`arrow: { x1, y1, x2, y2 }` in `[0, 1]`, where `(x1, y1)` is the tail/origin and `(x2, y2)` is the arrowhead tip/target).
-2. Call `extract_annotation_frames(video_path, status="open")` to render exact PNG frames with red bounding boxes and directional arrows drawn on marked regions.
-3. Visually inspect every extracted PNG with `read_file` before proposing or applying edits so spatial references match the frame.
-4. Apply the requested edits or review deliverables:
-   - Mark each fixed annotation on the source video as `status="needs_review"` (so the user can personally verify & approve it in the workbench) via `update_annotation_status(video_path, annotation_id, status="needs_review", resolution_note=...)`.
-   - If you rendered a **new output video file** (e.g. `v2.mp4` derived from `v1.mp4`), call `open_video_annotator(video_path=".../v2.mp4", parent_video_path=".../v1.mp4")` so the Sidecar links the revision lineage and launches one-click side-by-side A/B acceptance review! (If you re-rendered the video in place, call `open_video_annotator(video_path)` to refresh its cached metadata.)
+2. Call `extract_annotation_frames(video_path, status="open")` to render exact PNG frames with red bounding boxes and directional arrows (plus automatic 1:1 un-tinted `crop_path` for sub-screen boxes and 4-frame `filmstrip_path` for `[time, end_time]` motion spans).
+3. Visually inspect every extracted PNG (`image_path`, `crop_path`, `filmstrip_path`) with `read_file` before proposing or applying edits so spatial and temporal references match the frame.
+4. Apply the requested edits, self-verify, and hand back for user acceptance:
+   - After re-rendering (whether in-place or to `v2.mp4`), call `extract_annotation_frames(video_path, compare_with_previous=true)` and inspect `diff_path` (`BEFORE | AFTER | 4x DIFF`) to confirm the target region actually changed without unintended regressions.
+   - Mark fixed annotations as `status="needs_review"` in one atomic call via `update_annotation_status(video_path, updates=[{ annotation_id, status: "needs_review", resolution_note }])` (or single `annotation_id` + `status`).
+   - If you rendered a **new output video file** (e.g. `v2.mp4` derived from `v1.mp4`), call `open_video_annotator(video_path=".../v2.mp4", parent_video_path=".../v1.mp4")` so the Sidecar links the revision lineage and launches one-click side-by-side A/B acceptance review! (In-place re-renders automatically hot-reload and link against the pre-render snapshot for A/B compare.)
 - **Done when**: every open annotation is inspected, acted on, and marked `needs_review` (with `parent_video_path` linked if a new revision file was produced).
 
 ### 3. Export deliverables

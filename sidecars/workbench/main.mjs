@@ -17,6 +17,7 @@ import { safeRegularFileStat } from '../../lib/fs_atomic.mjs';
 import { probeVideo } from '../../lib/probe.mjs';
 import {
   browseDirectorySync,
+  capturePreRenderSnapshot,
   clearHookDelivered,
   computeOpenFingerprint,
   discoverVideos,
@@ -24,6 +25,7 @@ import {
   recordHookDelivered,
   resolveDataDir,
   SharedSessionRegistry,
+  videoFileStampSync,
 } from '../../lib/registry.mjs';
 import { extractMseSegment } from '../../lib/segment.mjs';
 import { AnnotationStore, CorruptAnnotationsError } from '../../lib/store.mjs';
@@ -270,6 +272,25 @@ async function buildParentReviewInfo(parentVideoPath) {
   }
 }
 
+async function buildSnapshotCompareInfo(videoPath, annotationsDoc) {
+  const snap = annotationsDoc?.last_snapshot;
+  if (!snap?.path || !safeRegularFileStat(snap.path)) return null;
+  const curStamp = videoFileStampSync(videoPath);
+  if (!curStamp || curStamp === snap.source_stamp) return null;
+  try {
+    const snapEntry = await registry.registerVideo(snap.path, { forCompare: true });
+    return {
+      session_id: snapEntry.session_id,
+      video_path: snapEntry.video_path,
+      name: `${basename(videoPath)} (v1)`,
+      meta: { ...snapEntry.meta, mtime_ms: snapEntry.mtime_ms || 0 },
+      source_stamp: snap.source_stamp,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function jsonError(message, status = 400) {
   return new Response(JSON.stringify({ error: message, status }), {
     contentType: 'application/json',
@@ -356,14 +377,15 @@ async function buildActivatedState({
       corrupt_error: null,
       waveform: null,
       parent_review: null,
+      prev_snapshot: null,
     };
   }
 
   const liveEntry = registry.getSessionSync(targetEntry.session_id) || targetEntry;
   const meta =
-    !probedFresh && (!liveEntry.meta || !('mse_mime' in liveEntry.meta) || !('browser_native' in liveEntry.meta))
+    forceReload || (!probedFresh && (!liveEntry.meta || !('mse_mime' in liveEntry.meta) || !('browser_native' in liveEntry.meta)))
       ? await probeVideo(liveEntry.video_path, { force: forceReload })
-      : liveEntry.meta;
+      : await probeVideo(liveEntry.video_path);
 
   if (forCompare) {
     return {
@@ -401,6 +423,9 @@ async function buildActivatedState({
   const parentReview = annotationsDoc?.parent_video
     ? await buildParentReviewInfo(annotationsDoc.parent_video)
     : null;
+  const prevSnapshot = !parentReview
+    ? await buildSnapshotCompareInfo(liveEntry.video_path, annotationsDoc)
+    : null;
 
   const revState = registry.getRevStateSync(liveEntry.session_id, convId);
   return {
@@ -416,6 +441,7 @@ async function buildActivatedState({
     corrupt_error: corruptError,
     waveform,
     parent_review: parentReview,
+    prev_snapshot: prevSnapshot,
   };
 }
 
@@ -551,7 +577,8 @@ app.api('/api/session-annotations', async (data) => {
     const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
     const doc = store.loadDocumentSync();
     const parentReview = doc?.parent_video ? await buildParentReviewInfo(doc.parent_video) : null;
-    return { ...doc, parent_review: parentReview };
+    const prevSnapshot = !parentReview ? await buildSnapshotCompareInfo(entry.video_path, doc) : null;
+    return { ...doc, parent_review: parentReview, prev_snapshot: prevSnapshot };
   } catch (err) {
     return jsonError(String(err?.message || err), err?.status || 422);
   }
@@ -590,6 +617,7 @@ app.api('/api/session-submit', async (data) => {
     if (convId) await registry.bindConversation(convId, entry.session_id);
 
     const store = new AnnotationStore(entry.video_path, entry.meta?.fps || 30);
+    await capturePreRenderSnapshot(entry.video_path, store, { forceRefresh: true });
     const { submitInfo, document: doc } = await store.markSubmitted();
     if (convId) {
       const openItems = doc.annotations.filter((a) => a.status === 'open');

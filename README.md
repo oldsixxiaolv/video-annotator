@@ -12,9 +12,9 @@ Frame-accurate video annotation, visual markup, and `v1 ↔ v2` A/B acceptance w
 
 - **Zero-Setup Auto FFmpeg (`Windows / macOS / Linux`)** — Uses your existing system `ffmpeg` if installed (`< 1 ms`), or automatically downloads and verifies standalone portable binaries into `<plugin_data>/bin/` on first launch. No `brew`, `winget`, `7z`, admin privileges, or `PATH` setup required.
 - **Universal Codec Playback (`0` Black Screens, `0` Long Sockets)** — Plays standard H.264/WebM at `0%` CPU overhead, and seamlessly transcodes non-browser codecs (**HEVC / `hev1`, Apple ProRes `.mov`, 10-bit, `.mkv`, AC3/EAC3/DTS/PCM**, odd dimensions) on demand via stateless MSE fMP4 segments.
-- **Frame-Accurate Canvas & Premiere-Style Zoombar** — Draw bounding boxes (`▭ Box`) and directional arrows (`↗ Arrow`) on exact frames, resize/pan the timeline with the Premiere-style zoombar (zoom up to ~30 frames on screen), smooth scroll/pinch zoom, click timecode/frame to jump directly, and `Cmd/Ctrl + Z` (`30`-step) undo/redo.
-- **Closed-Loop `v1 ↔ v2` A/B Acceptance (`Needs Review → Approved`)** — Agents mark fixed items **`Needs Review`** and link newly rendered `v2` outputs back to `v1` (`parent_video_path`). One click opens frame-locked A/B split compare: click **`✓ Approve`** to close or **`↩ Carry to v2`** to keep iterating.
-- **Built-In Workbench + MCP Tools** — Integrated right-pane review workbench with bilingual (`EN / 中文`) UI and 7 MCP tools (`open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `export_annotations`, `check_for_updates`, `apply_update`).
+- **Frame-Accurate Canvas & Premiere-Style Zoombar** — Draw & drag-resize bounding boxes (`▭ Box`) and directional arrows (`↗ Arrow`) on exact frames, loop `[In, Out]` spans (`🔁`), resize/pan the timeline with the Premiere-style zoombar (zoom up to ~30 frames on screen), smooth scroll/pinch zoom, click timecode/frame to jump directly, and `Cmd/Ctrl + Z` (`30`-step) undo/redo.
+- **Closed-Loop `v1 ↔ v2` & In-Place Overwrite A/B Acceptance** — Automatically snapshots pre-render videos (`COPYFILE_FICLONE`) so even in-place re-renders (`out/demo.mp4`) hot-reload and open A/B compare with `Δ` GPU pixel-diff highlight and `±1f` time-offset slip (`Needs Review → ✓ Approve`).
+- **Multimodal AI Evidence Pack + Self-Verification MCP** — Integrated right-pane review workbench (`EN / 中文` + 1-click Markdown/SRT/Burned MP4 export) and 7 MCP tools (`open_video_annotator`, `list_annotations`, `extract_annotation_frames` with automatic 1:1 `crop_path`, 4-frame `filmstrip_path`, and `BEFORE|AFTER|DIFF` `diff_path`, batch `update_annotation_status`, `export_annotations`, `check_for_updates`, `apply_update`).
 
 ---
 
@@ -27,7 +27,7 @@ Frame-accurate video annotation, visual markup, and `v1 ↔ v2` A/B acceptance w
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
-*(Or download `video-annotator-v0.6.2.zip` from [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) and extract to `~/.gemini/config/plugins/video-annotator/` on macOS/Linux, or `%USERPROFILE%\.gemini\config\plugins\video-annotator\` on Windows.)*
+*(Or download `video-annotator-v0.7.0.zip` from [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) and extract to `~/.gemini/config/plugins/video-annotator/` on macOS/Linux, or `%USERPROFILE%\.gemini\config\plugins\video-annotator\` on Windows.)*
 
 ---
 

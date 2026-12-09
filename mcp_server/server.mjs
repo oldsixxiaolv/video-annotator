@@ -7,8 +7,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { exportAnnotations, extractAnnotationFrames } from '../lib/exporter.mjs';
+import { safeRegularFileStat } from '../lib/fs_atomic.mjs';
 import { probeVideo } from '../lib/probe.mjs';
 import {
+  capturePreRenderSnapshot,
   clearHookDeliveredForSession,
   resolveDataDir,
   SharedSessionRegistry,
@@ -61,7 +63,7 @@ export const TOOLS = [
   {
     name: 'extract_annotation_frames',
     description:
-      'Extract exact keyframe PNGs (with red bounding boxes and directional arrows drawn when present, where arrow=(x1,y1)->(x2,y2) points from tail to target tip) for the video annotations so the agent can visually inspect each marked region via read_file.',
+      'Extract exact keyframe PNGs (with red boxes/arrows, plus automatic 1:1 un-tinted crop_path for boxes, 4-frame filmstrip_path for time spans, and optional BEFORE|AFTER|DIFF diff_path when compare_with_previous=true) so the agent can visually inspect or self-verify edits via read_file.',
     inputSchema: objSchema(
       {
         video_path: strProp('Absolute path to the local video file.'),
@@ -74,6 +76,15 @@ export const TOOLS = [
           enum: ['open', 'needs_review', 'resolved', 'all'],
         }),
         output_dir: strProp("Optional directory path inside the video's parent directory to save PNG frames."),
+        compare_with_previous: {
+          type: 'boolean',
+          description: 'Set true after re-rendering to also generate a BEFORE|AFTER|DIFF strip (diff_path) against parent_video or the pre-render snapshot.',
+        },
+        reference_video_path: strProp('Optional explicit previous video path for diff_path generation.'),
+        time_offset_sec: {
+          type: 'number',
+          description: 'Optional time shift (new_time - old_time in seconds) when trims shifted timestamps between revisions.',
+        },
       },
       ['video_path']
     ),
@@ -81,17 +92,29 @@ export const TOOLS = [
   {
     name: 'update_annotation_status',
     description:
-      "Update a video annotation's status ('needs_review' when AI finishes an edit and awaits user verification, 'resolved' when verified/approved, or 'open' to reopen) and attach an optional note.",
+      "Update one or multiple video annotations' status ('needs_review' when AI finishes an edit and awaits user verification, 'resolved' when verified/approved, or 'open' to reopen). Pass either annotation_id+status or updates[] for atomic batch update.",
     inputSchema: objSchema(
       {
         video_path: strProp('Absolute path to the local video file.'),
-        annotation_id: strProp('ID of the annotation to update.'),
-        status: strProp("New status: prefer 'needs_review' after applying an edit so the user can verify it.", {
+        annotation_id: strProp('ID of a single annotation to update (omit when using updates[]).'),
+        status: strProp("New status for single update: prefer 'needs_review' after applying an edit.", {
           enum: ['open', 'needs_review', 'resolved'],
         }),
         resolution_note: strProp('Optional note summarizing what was fixed or decided.'),
+        updates: {
+          type: 'array',
+          description: 'Optional batch list of { annotation_id, status, resolution_note } updates applied atomically in 1 call.',
+          items: objSchema(
+            {
+              annotation_id: strProp('Annotation ID.'),
+              status: strProp('New status.', { enum: ['open', 'needs_review', 'resolved'] }),
+              resolution_note: strProp('Optional note.'),
+            },
+            ['annotation_id', 'status']
+          ),
+        },
       },
-      ['video_path', 'annotation_id', 'status']
+      ['video_path']
     ),
   },
   {
@@ -249,6 +272,7 @@ export class VideoAnnotatorMCP {
       if (!args.video_path) throw new Error('video_path is required');
       const meta = await probeVideo(args.video_path);
       const store = new AnnotationStore(meta.path, meta.fps);
+      await capturePreRenderSnapshot(meta.path, store, { forceRefresh: false });
       const items = store.listSync(args.status || null);
       return {
         video: meta,
@@ -262,33 +286,48 @@ export class VideoAnnotatorMCP {
       if (!args.video_path) throw new Error('video_path is required');
       const meta = await probeVideo(args.video_path);
       const store = new AnnotationStore(meta.path, meta.fps);
+      await capturePreRenderSnapshot(meta.path, store, { forceRefresh: false });
+      const doc = store.loadDocumentSync();
       const ids = Array.isArray(args.annotation_ids) ? args.annotation_ids : null;
       const status = args.status || 'open';
-      const items = ids || status === 'all' ? store.listSync() : store.listSync(status);
+      const items = ids || status === 'all' ? doc.annotations : doc.annotations.filter((a) => a.status === status);
+      let refVideo = null;
+      if (args.reference_video_path) {
+        const refMeta = await probeVideo(args.reference_video_path);
+        refVideo = refMeta.path;
+      } else if (args.compare_with_previous) {
+        const cand = doc.parent_video || doc.last_snapshot?.path || null;
+        if (cand && safeRegularFileStat(cand)) refVideo = cand;
+      }
       const frames = await extractAnnotationFrames(meta, items, {
         outputDir: args.output_dir || null,
         annotationIds: ids,
         allowExternalOutput: false,
+        referenceVideoPath: refVideo,
+        timeOffsetSec: Number(args.time_offset_sec) || 0,
       });
       return {
         video: meta.name,
         extracted_count: frames.length,
+        ...(refVideo ? { compared_against: refVideo } : {}),
         frames,
       };
     }
 
     if (name === 'update_annotation_status') {
-      if (!args.video_path || !args.annotation_id || !args.status) {
-        throw new Error('video_path, annotation_id, and status are required');
+      if (!args.video_path) throw new Error('video_path is required');
+      const batchList = Array.isArray(args.updates) && args.updates.length > 0
+        ? args.updates
+        : args.annotation_id && args.status
+          ? [{ annotation_id: args.annotation_id, status: args.status, resolution_note: args.resolution_note ?? '' }]
+          : null;
+      if (!batchList) {
+        throw new Error('Provide either annotation_id + status or a non-empty updates[] array');
       }
       const meta = await probeVideo(args.video_path);
       const store = new AnnotationStore(meta.path, meta.fps);
-      const updated = await store.updateStatus(
-        String(args.annotation_id),
-        String(args.status),
-        args.resolution_note ?? ''
-      );
-      if ((String(args.status) === 'resolved' || String(args.status) === 'needs_review') && store.listSync('open').length === 0) {
+      const updatedList = await store.updateStatusBatch(batchList);
+      if (store.listSync('open').length === 0) {
         const reg = new SharedSessionRegistry();
         for (const s of reg.listSessionsSync().sessions) {
           if (s.video_path === meta.path && s.session_id) {
@@ -296,11 +335,9 @@ export class VideoAnnotatorMCP {
           }
         }
       }
-      return {
-        ok: true,
-        annotations_path: store.path,
-        annotation: updated,
-      };
+      return Array.isArray(args.updates)
+        ? { ok: true, annotations_path: store.path, updated_count: updatedList.length, annotations: updatedList }
+        : { ok: true, annotations_path: store.path, annotation: updatedList[0] };
     }
 
     if (name === 'export_annotations') {
