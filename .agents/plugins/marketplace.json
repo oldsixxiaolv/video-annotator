@@ -1,0 +1,20 @@
+{
+  "name": "video-annotator",
+  "interface": {
+    "displayName": "Video Annotator"
+  },
+  "plugins": [
+    {
+      "name": "video-annotator",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

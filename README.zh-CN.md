@@ -26,14 +26,22 @@ agy plugin install https://github.com/oldsixxiaolv/video-annotator
 
 ### Codex（桌面端 & CLI）
 
+直接作为 Codex 原生插件安装：
+
+```bash
+codex plugin marketplace add oldsixxiaolv/video-annotator
+codex plugin add video-annotator@video-annotator
+```
+
+或从本地仓库配置（两种方式二选一，别混装）：
+
 ```bash
 git clone https://github.com/oldsixxiaolv/video-annotator.git
 cd video-annotator
 node bin/video-annotator.mjs setup codex
 ```
 
-重启一次 Codex。在 **Codex 桌面端**里视频会直接在内置浏览器打开，点 **发送给 Codex** 批注会直接进入当前对话输入框（不用复制粘贴，也支持切到一键直接发送）。
-*（`setup codex` 和 `.codex-plugin/` 二选一，别混装；卸载运行 `--uninstall`。）*
+重启一次 Codex。在 **Codex 桌面端**里视频会直接在内置浏览器打开（也支持把本地视频直接拖进画面），点 **发送给 Codex** 批注会直达当前对话输入框，无需复制粘贴，还支持一键直接发送和验收通过通知。
 
 ### 独立运行（任意编辑器或纯本地审片）
 

@@ -359,7 +359,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.8.1');
+    assert.equal(expectedVersion, '0.8.2');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf-8').includes(`## v${expectedVersion}`));
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes('/releases/latest'));
@@ -1533,6 +1533,11 @@ test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and 
     const claudeHooks = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'hooks.json'), 'utf-8'));
     const codexPlugin = JSON.parse(readFileSync(join(REPO_ROOT, '.codex-plugin', 'plugin.json'), 'utf-8'));
     const codexMcp = JSON.parse(readFileSync(join(REPO_ROOT, '.codex-plugin', 'mcp.json'), 'utf-8'));
+    const codexMarket = JSON.parse(readFileSync(join(REPO_ROOT, '.agents', 'plugins', 'marketplace.json'), 'utf-8'));
+
+    assert.equal(codexMarket.name, 'video-annotator');
+    assert.equal(codexMarket.plugins[0].name, 'video-annotator');
+    assert.equal(codexMarket.plugins[0].source.path, './');
 
     assert.equal(claudePlugin.version, pkg.version);
     assert.equal(claudePlugin.hooks, './.claude-plugin/hooks.json');
@@ -2020,9 +2025,29 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
     }
     const wbSrc = readFileSync(join(REPO_ROOT, 'lib', 'workbench_server.mjs'), 'utf-8');
     assert.ok(wbSrc.includes('bid === "com.openai.codex"'), 'macOS frontmost check must match Codex.app bundleIdentifier');
+    assert.ok(wbSrc.includes('GetForegroundWindow'), 'Windows auto_send must verify foreground Codex window');
+
+    // 0-open approval notification must still build a Codex deep-link payload when explicit message is supplied
+    await new AnnotationStore(vp, 24).updateStatus('c-codex', 'resolved', 'Looks great');
+    const approveRes = await fetch(`${wb.baseUrl}/api/session-submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sid: wb.sessionId,
+        message: 'Review approved for clip.mp4 — no further edits needed.',
+        codex_send_mode: 'prefill',
+      }),
+    });
+    assert.equal(approveRes.status, 200);
+    const approveJson = await approveRes.json();
+    assert.equal(approveJson.codex_thread_id, tid);
+    assert.ok(String(approveJson.deeplink_url || '').startsWith(`codex://threads/${tid}?prompt=`));
 
     const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
     assert.ok(html.includes('id="btnSendModeCaret"'));
+    assert.ok(html.includes('id="dropOverlay"'));
+    assert.ok(html.includes('function getCurrentConvId()'));
+    assert.ok(html.includes('function canNotifyAllApproved('));
     assert.ok(html.includes('data-codex-mode="prefill"'));
     assert.ok(html.includes('data-codex-mode="auto_send"'));
 

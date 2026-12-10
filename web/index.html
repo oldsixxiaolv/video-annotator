@@ -536,6 +536,17 @@
     padding: 6px 10px; background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 7px; font-size: 12px;
   }
   .shortcut-keys { font-family: var(--mono); font-size: 11.5px; color: #93c5fd; white-space: nowrap; }
+
+  .drop-overlay {
+    position: fixed; inset: 10px; z-index: 95; display: none; align-items: center; justify-content: center;
+    background: rgba(11, 14, 20, 0.84); border: 2px dashed var(--accent); border-radius: 14px;
+    backdrop-filter: blur(4px); pointer-events: none;
+  }
+  .drop-overlay.visible { display: flex; }
+  .drop-overlay-card {
+    padding: 16px 24px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--hairline-strong);
+    color: var(--text); font-size: 14px; font-weight: 600; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
 </style>
 </head>
 <body>
@@ -759,6 +770,9 @@
   </aside>
 </div>
 
+<div class="drop-overlay" id="dropOverlay" aria-hidden="true">
+  <div class="drop-overlay-card" id="dropOverlayLabel">松开鼠标打开本地视频</div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -791,10 +805,17 @@ const I18N = {
     shortcutsBtnTitle: '快捷键 (?)',
     sendAI: '发送给 AI',
     sendAICount: (n) => `发送给 AI (${n})`,
+    sendAIApproved: '✓ 通知 AI 已通过',
+    sendAIApprovedTitle: '当前批注已全部通过，点击通知 AI 本轮验收完成',
     sendHost: (h) => `✓ 通知 ${h} 完成`,
     sendHostCount: (h, n) => `● 发送给 ${h} (${n})`,
     sendTarget: (h) => `发送给 ${h}`,
     sendTargetCount: (h, n) => `发送给 ${h} (${n})`,
+    sendTargetApproved: (h) => `✓ 通知 ${h} 已通过`,
+    sendTargetApprovedTitle: (h) => `当前批注已全部通过，点击通知 ${h} 本轮验收完成`,
+    dropToOpen: '松开鼠标打开本地视频',
+    dropUnsupported: '未检测到有效的本地视频文件路径，请改用「打开」选择',
+    approvedSent: (h) => `已通知 ${h}：本轮视频验收通过`,
     copyAI: '发送给 AI',
     copyAICount: (n) => `发送给 AI (${n})`,
     sending: '发送中…',
@@ -986,10 +1007,17 @@ const I18N = {
     shortcutsBtnTitle: 'Shortcuts (?)',
     sendAI: 'Send to AI',
     sendAICount: (n) => `Send to AI (${n})`,
+    sendAIApproved: '✓ Notify Approved',
+    sendAIApprovedTitle: 'All annotations are approved — click to notify AI review is complete',
     sendHost: (h) => `✓ Finish for ${h}`,
     sendHostCount: (h, n) => `● Send to ${h} (${n})`,
     sendTarget: (h) => `Send to ${h}`,
     sendTargetCount: (h, n) => `Send to ${h} (${n})`,
+    sendTargetApproved: (h) => `✓ Approve → ${h}`,
+    sendTargetApprovedTitle: (h) => `All annotations are approved — click to notify ${h} review is complete`,
+    dropToOpen: 'Drop local video to open',
+    dropUnsupported: 'Could not read local video path from drop — use Open instead',
+    approvedSent: (h) => `Notified ${h}: review approved`,
     copyAI: 'Send to AI',
     copyAICount: (n) => `Send to AI (${n})`,
     sending: 'Sending…',
@@ -1226,14 +1254,23 @@ const shortcutsBackdrop = $('shortcutsBackdrop'), shortcutsTitleText = $('shortc
   pickerBackdrop = $('pickerBackdrop'), pickerTitleText = $('pickerTitleText'), btnBrowseFinder = $('btnBrowseFinder'),
   browseNativeLabel = $('browseNativeLabel'), btnClosePicker = $('btnClosePicker'),
   tabRecentVideos = $('tabRecentVideos'), tabBrowseFolders = $('tabBrowseFolders'), folderShortcuts = $('folderShortcuts'),
-  pickerPathInput = $('pickerPathInput'), btnLoadPath = $('btnLoadPath'), pickerSubhead = $('pickerSubhead'), pickerList = $('pickerList');
+  pickerPathInput = $('pickerPathInput'), btnLoadPath = $('btnLoadPath'), pickerSubhead = $('pickerSubhead'), pickerList = $('pickerList'),
+  dropOverlay = $('dropOverlay'), dropOverlayLabel = $('dropOverlayLabel');
 
 // ── Single-Source Application State ─────────────────────────────────
 const sidecarMode = Boolean(window.sidecar && typeof window.sidecar.fetch === 'function');
-const currentConvId =
+let currentConvId =
   (window.sidecar && window.sidecar.conversationId) ||
   new URLSearchParams(window.location.search).get('conversationId') ||
   '';
+
+function getCurrentConvId() {
+  const live = window.sidecar && typeof window.sidecar.conversationId === 'string'
+    ? window.sidecar.conversationId.trim()
+    : '';
+  if (live && live !== currentConvId) currentConvId = live;
+  return currentConvId;
+}
 
 // 1) Session, Revisions & Banners
 let sessionId = null, sessionsList = [], annotations = [], serverBaseStates = {};
@@ -3466,21 +3503,45 @@ function renderCodexSendModeMenu() {
   });
 }
 
+function canNotifyAllApproved(openCount = annotations.filter((a) => a.status === 'open').length) {
+  if (!sessionId || openCount > 0) return false;
+  const needsReviewCount = annotations.filter((a) => a.status === 'needs_review').length;
+  const resolvedCount = annotations.filter((a) => a.status === 'resolved').length;
+  const parentPending = Boolean(parentReview?.items?.length);
+  return resolvedCount > 0 && needsReviewCount === 0 && !parentPending;
+}
+
 function updateSendButtonUI(openCount = annotations.filter((a) => a.status === 'open').length) {
-  const canFinishReview = !sidecarMode && Boolean(aiWaiter && aiWaiter.active) && Boolean(sessionId);
+  const allApproved = canNotifyAllApproved(openCount);
+  const hasCodexTarget = !sidecarMode && hostTarget && hostTarget.host === 'Codex' && Boolean(hostTarget.thread_id);
+  const canFinishReview =
+    Boolean(sessionId) &&
+    ((!sidecarMode && Boolean(aiWaiter && aiWaiter.active)) ||
+      (sidecarMode && allApproved) ||
+      (hasCodexTarget && allApproved));
   btnSendToAI.disabled = Boolean(sidecarCorruptMsg) || (openCount === 0 && !canFinishReview);
   renderCodexSendModeMenu();
   if (sidecarMode) {
-    sendAILabel.textContent = openCount > 0 ? t('sendAICount', openCount) : t('sendAI');
-    btnSendToAI.title = t('sendAITitle');
+    if (openCount === 0 && allApproved) {
+      sendAILabel.textContent = t('sendAIApproved');
+      btnSendToAI.title = t('sendAIApprovedTitle');
+    } else {
+      sendAILabel.textContent = openCount > 0 ? t('sendAICount', openCount) : t('sendAI');
+      btnSendToAI.title = t('sendAITitle');
+    }
   } else if (aiWaiter && aiWaiter.active) {
     const host = aiWaiter.host || 'AI';
     sendAILabel.textContent = openCount > 0 ? t('sendHostCount', host, openCount) : t('sendHost', host);
     btnSendToAI.title = openCount > 0 ? t('sendHostTitle', host) : t('sendHostDoneTitle', host);
   } else if (hostTarget && hostTarget.host && hostTarget.thread_id) {
     const host = hostTarget.host;
-    sendAILabel.textContent = openCount > 0 ? t('sendTargetCount', host, openCount) : t('sendTarget', host);
-    btnSendToAI.title = codexSendMode === 'auto_send' ? t('sendTargetAutoTitle', host) : t('sendTargetTitle', host);
+    if (openCount === 0 && allApproved) {
+      sendAILabel.textContent = t('sendTargetApproved', host);
+      btnSendToAI.title = t('sendTargetApprovedTitle', host);
+    } else {
+      sendAILabel.textContent = openCount > 0 ? t('sendTargetCount', host, openCount) : t('sendTarget', host);
+      btnSendToAI.title = codexSendMode === 'auto_send' ? t('sendTargetAutoTitle', host) : t('sendTargetTitle', host);
+    }
   } else {
     sendAILabel.textContent = openCount > 0 ? t('copyAICount', openCount) : t('copyAI');
     btnSendToAI.title = t('copyAITitle');
@@ -3632,7 +3693,7 @@ async function persistAnnotations() {
       method: 'POST',
       body: JSON.stringify({
         sid: targetSid,
-        conversationId: currentConvId,
+        conversationId: getCurrentConvId(),
         annotations: snapshot,
         base_states: baseSnap,
       }),
@@ -3789,7 +3850,14 @@ async function submitComment() {
 
 async function sendBatchToAI() {
   const openItems = annotations.filter((a) => a.status === 'open');
-  const finishOnly = openItems.length === 0 && !sidecarMode && Boolean(aiWaiter?.active);
+  const allApproved = canNotifyAllApproved(openItems.length);
+  const hasCodexTarget = !sidecarMode && hostTarget && hostTarget.host === 'Codex' && Boolean(hostTarget.thread_id);
+  const finishOnly =
+    openItems.length === 0 &&
+    Boolean(sessionId) &&
+    ((!sidecarMode && Boolean(aiWaiter?.active)) ||
+      (sidecarMode && allApproved) ||
+      (hasCodexTarget && allApproved));
   if ((!openItems.length && !finishOnly) || !sessionId) return;
   btnSendToAI.disabled = true;
   sendAILabel.textContent = t('sending');
@@ -3798,22 +3866,29 @@ async function sendBatchToAI() {
     if (!saved) throw new Error('persist failed');
 
     const lines = openItems.map((a, i) => `${i + 1}. [${fmtAnnRef(a)}] ${a.text}`);
-    const msg = lang === 'en'
-      ? `Please address the video annotations (${openItems.length} item${openItems.length === 1 ? '' : 's'}):\n` +
-        `- Video file: \`${meta.path || meta.name}\`\n` +
-        lines.join('\n') +
-        `\n\nPlease call \`list_annotations\` and \`extract_annotation_frames\` to inspect the marked frames, apply the requested edits, mark fixed items \`needs_review\` via \`update_annotation_status\`, and if you render a new video file pass \`parent_video_path\` to \`open_video_annotator\`.`
-      : `请处理我在视频中提交的 ${openItems.length} 条批注：\n` +
-        `- 视频文件：\`${meta.path || meta.name}\`\n` +
-        lines.join('\n') +
-        `\n\n请调用 \`list_annotations\` 和 \`extract_annotation_frames\` 查看对应帧截图，逐项修改后用 \`update_annotation_status\` 标为 \`needs_review\`（待我验收）；若渲染生成了新视频文件，请调用 \`open_video_annotator\` 并传入 \`parent_video_path\` 关联旧版。`;
+    const resolvedTotal = annotations.filter((a) => a.status === 'resolved').length;
+    const approvalMsg = lang === 'en'
+      ? `Review approved for \`${meta.path || meta.name}\` (${resolvedTotal} annotation${resolvedTotal === 1 ? '' : 's'} verified & resolved). No further edits needed.`
+      : `视频 \`${meta.path || meta.name}\` 已验收通过（共 ${resolvedTotal} 条批注全部确认解决），本轮无需继续修改。`;
+    const msg = openItems.length > 0
+      ? (lang === 'en'
+        ? `Please address the video annotations (${openItems.length} item${openItems.length === 1 ? '' : 's'}):\n` +
+          `- Video file: \`${meta.path || meta.name}\`\n` +
+          lines.join('\n') +
+          `\n\nPlease call \`list_annotations\` and \`extract_annotation_frames\` to inspect the marked frames, apply the requested edits, mark fixed items \`needs_review\` via \`update_annotation_status\`, and if you render a new video file pass \`parent_video_path\` to \`open_video_annotator\`.`
+        : `请处理我在视频中提交的 ${openItems.length} 条批注：\n` +
+          `- 视频文件：\`${meta.path || meta.name}\`\n` +
+          lines.join('\n') +
+          `\n\n请调用 \`list_annotations\` 和 \`extract_annotation_frames\` 查看对应帧截图，逐项修改后用 \`update_annotation_status\` 标为 \`needs_review\`（待我验收）；若渲染生成了新视频文件，请调用 \`open_video_annotator\` 并传入 \`parent_video_path\` 关联旧版。`)
+      : approvalMsg;
 
+    const activeConvId = getCurrentConvId();
     const res = await apiFetch('/api/session-submit', {
       method: 'POST',
       body: JSON.stringify({
         sid: sessionId,
-        conversationId: currentConvId,
-        message: openItems.length > 0 ? msg : '',
+        conversationId: activeConvId,
+        message: openItems.length > 0 || (hasCodexTarget && allApproved) ? msg : '',
         codex_send_mode: isCodexModeUIActive() ? codexSendMode : 'prefill',
       }),
     });
@@ -3823,18 +3898,18 @@ async function sendBatchToAI() {
 
     if (sidecarMode && window.sidecar) {
       const agentApi = window.sidecar.agent || window.sidecar;
-      if (currentConvId && typeof agentApi.sendMessage === 'function') {
-        await agentApi.sendMessage(msg, currentConvId);
+      if (activeConvId && typeof agentApi.sendMessage === 'function') {
+        await agentApi.sendMessage(msg, activeConvId);
       } else if (typeof agentApi.startConversation === 'function') {
         await agentApi.startConversation(msg, `Video Annotations: ${meta.name}`);
       }
-      showToast(t('sentToAI', openItems.length));
+      showToast(openItems.length > 0 ? t('sentToAI', openItems.length) : t('approvedSent', 'AI'));
     } else if (body.delivered && body.delivery_mode === 'codex_auto_send') {
       const host = body.delivery_host || 'Codex';
       if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(msg).catch(() => {});
       }
-      showToast(t('sentAutoCodex', host, openItems.length));
+      showToast(openItems.length > 0 ? t('sentAutoCodex', host, openItems.length) : t('approvedSent', host));
     } else if (body.delivered && body.delivery_mode === 'codex_deeplink') {
       const host = body.delivery_host || 'Codex';
       if (navigator.clipboard?.writeText) {
@@ -3842,9 +3917,9 @@ async function sendBatchToAI() {
       }
       if (body.auto_send_permission_needed) {
         apiFetch('/api/open-accessibility-settings', { method: 'POST', body: '{}' }).catch(() => {});
-        showToast(t('sentAutoPermNeeded', host, openItems.length), 6500);
+        showToast(t('sentAutoPermNeeded', host, openItems.length || resolvedTotal), 6500);
       } else {
-        showToast(t('sentToComposer', host, openItems.length));
+        showToast(openItems.length > 0 ? t('sentToComposer', host, openItems.length) : t('approvedSent', host));
       }
     } else if (body.delivered) {
       const host = body.delivery_host || 'AI';
@@ -3950,7 +4025,7 @@ async function activateSession({
       body: JSON.stringify({
         sid,
         video_path: videoPath,
-        conversationId: currentConvId,
+        conversationId: getCurrentConvId(),
         forceReload,
       }),
       signal: ctrl.signal,
@@ -4132,7 +4207,8 @@ async function checkExternalRev() {
   revCheckInFlight = true;
   const sidAtStart = sessionId;
   try {
-    const qs = `?sid=${encodeURIComponent(sidAtStart || '')}&conversationId=${encodeURIComponent(currentConvId)}`;
+    const activeConv = getCurrentConvId();
+    const qs = `?sid=${encodeURIComponent(sidAtStart || '')}&conversationId=${encodeURIComponent(activeConv)}`;
     const res = await apiFetch(`/api/rev${qs}`, { timeoutMs: 3000 });
     if (sessionId !== sidAtStart || activateAbort) return;
     if (res.status === 401) { setLiveDot('offline'); return; }
@@ -4172,7 +4248,7 @@ async function checkExternalRev() {
       return;
     }
     pendingHotReloadStamp = '';
-    if (currentConvId && st.conversation_session_id && st.conversation_session_id !== sidAtStart && !hasDirtyDraft()) {
+    if (activeConv && st.conversation_session_id && st.conversation_session_id !== sidAtStart && !hasDirtyDraft()) {
       closePicker();
       await activateSession({ sid: st.conversation_session_id });
       return;
@@ -4182,7 +4258,7 @@ async function checkExternalRev() {
       const prevResolved = annotations.filter((a) => a.status === 'resolved').length;
       const prevReview = annotations.filter((a) => a.status === 'needs_review').length;
       const [sessRes, annRes] = await Promise.all([
-        apiFetch(`/api/sessions?conversationId=${encodeURIComponent(currentConvId)}`, { timeoutMs: 3000 }),
+        apiFetch(`/api/sessions?conversationId=${encodeURIComponent(activeConv)}`, { timeoutMs: 3000 }),
         apiFetch(`/api/session-annotations?sid=${encodeURIComponent(sidAtStart)}`, { timeoutMs: 3000 }),
       ]);
       if (sessionId !== sidAtStart || activateAbort) return;
@@ -4378,7 +4454,7 @@ async function browseNativeDialog() {
     const myCmpSeq = isCompare ? ++compareSeq : 0;
     const res = await apiFetch('/api/pick-file', {
       method: 'POST',
-      body: JSON.stringify({ conversationId: isCompare ? '' : currentConvId, forCompare: isCompare }),
+      body: JSON.stringify({ conversationId: isCompare ? '' : getCurrentConvId(), forCompare: isCompare }),
       signal: ctrl.signal,
       timeoutMs: 0,
     });
@@ -4768,6 +4844,85 @@ window.addEventListener('keydown', (e) => {
 const stageObserver = new ResizeObserver(() => { resizeCanvas(); updateTimelineVisual(); });
 stageObserver.observe(viewport);
 stageObserver.observe(timeline);
+
+// ── Drag-and-Drop Local Video Open (Antigravity Sidecar & Codex Desktop) ──
+const DROP_VIDEO_RE = /\.(mp4|mov|webm|mkv|m4v|avi)$/i;
+let dropDepth = 0;
+
+function extractDroppedVideoPath(dt) {
+  if (!dt) return '';
+  if (dt.files && dt.files.length) {
+    for (const f of dt.files) {
+      if (f && typeof f.path === 'string' && DROP_VIDEO_RE.test(f.path.trim())) {
+        return f.path.trim();
+      }
+    }
+  }
+  const uriList = dt.getData ? dt.getData('text/uri-list') : '';
+  if (uriList) {
+    for (const raw of uriList.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      if (DROP_VIDEO_RE.test(line.split('?')[0])) return line;
+    }
+  }
+  const plain = dt.getData ? dt.getData('text/plain').trim().replace(/^['"]+|['"]+$/g, '') : '';
+  if (plain && DROP_VIDEO_RE.test(plain.split('?')[0])) return plain;
+  return '';
+}
+
+window.addEventListener('dragenter', (e) => {
+  const types = Array.from(e.dataTransfer?.types || []);
+  if (!types.includes('Files') && !types.includes('text/uri-list')) return;
+  e.preventDefault();
+  dropDepth += 1;
+  dropOverlayLabel.textContent = t('dropToOpen');
+  dropOverlay.classList.add('visible');
+});
+window.addEventListener('dragover', (e) => {
+  if (dropDepth > 0 || Array.from(e.dataTransfer?.types || []).includes('Files')) {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  }
+});
+window.addEventListener('dragleave', () => {
+  dropDepth = Math.max(0, dropDepth - 1);
+  if (dropDepth === 0) dropOverlay.classList.remove('visible');
+});
+window.addEventListener('drop', async (e) => {
+  const hadOverlay = dropOverlay.classList.contains('visible');
+  dropDepth = 0;
+  dropOverlay.classList.remove('visible');
+  const candidate = extractDroppedVideoPath(e.dataTransfer);
+  if (!candidate) {
+    if (hadOverlay) {
+      e.preventDefault();
+      showToast(t('dropUnsupported'), 3200);
+    }
+    return;
+  }
+  e.preventDefault();
+  closePicker();
+  await activateSession({ videoPath: candidate });
+});
+
+// ── Antigravity Dynamic Conversation Context Sync ───────────────────
+if (sidecarMode && window.sidecar) {
+  const handleConvUpdate = (next) => {
+    const id = typeof next === 'string' ? next.trim() : String(next?.conversationId || '').trim();
+    if (id && id !== currentConvId) {
+      currentConvId = id;
+      lastKnownRev = '';
+      checkForUpdates();
+    }
+  };
+  if (typeof window.sidecar.onConversationChange === 'function') {
+    try { window.sidecar.onConversationChange(handleConvUpdate); } catch {}
+  }
+  if (typeof window.sidecar.onContextChange === 'function') {
+    try { window.sidecar.onContextChange(handleConvUpdate); } catch {}
+  }
+}
 
 // ── Boot ────────────────────────────────────────────────────────────
 async function boot() {

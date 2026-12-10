@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8.2
+### English
+- **Codex Native Plugin Marketplace Support**: added `.agents/plugins/marketplace.json` so Codex users can install directly via `codex plugin marketplace add oldsixxiaolv/video-annotator && codex plugin add video-annotator@video-annotator` without cloning the repository.
+- **Drag-and-Drop Video Open (Antigravity & Codex)**: drag local `.mp4`/`.mov`/`.webm`/`.mkv`/`.m4v`/`.avi` files directly onto the workbench to open them immediately.
+- **1-Click "Notify Approved" Closure (Antigravity & Codex)**: once all annotations are marked `Approved` (`0` open / `0` pending), the Send button switches to **✓ Notify Approved** (Antigravity Sidecar) / **✓ Approve → Codex** (Codex Desktop) to notify the agent in one click.
+- **Antigravity Dynamic Conversation Sync**: upgraded Sidecar conversation tracking (`getCurrentConvId()` + context change hooks) so switching chats in Antigravity IDE always routes notes to the active conversation.
+- **Windows Codex Auto-Send Foreground Guard**: added a Win32 `GetForegroundWindow` process/title check before dispatching `{ENTER}`, matching macOS's `com.openai.codex` safety guard.
+
+### 中文
+- **支持 Codex 原生插件市场安装**：新增 `.agents/plugins/marketplace.json`，Codex 用户无需 `git clone`，两行命令（`codex plugin marketplace add oldsixxiaolv/video-annotator` + `codex plugin add video-annotator@video-annotator`）直接装入插件列表。
+- **双端支持拖拽本地视频直接打开**：在 Antigravity Sidecar 与 Codex 桌面端内置浏览器中，直接拖入 `.mp4/.mov/.webm/.mkv/.m4v/.avi` 文件松手即开。
+- **双端 0 待改项「一键通知验收通过」闭环**：当所有批注均已点「✓ 通过」时，主按钮自动切换为「✓ 通知 AI 已通过 / ✓ 通知 Codex 已通过」，一键告知 AI 结束本轮修改。
+- **Antigravity Sidecar 动态对话跟踪**：升级为动态读取 `conversationId` 并监听宿主对话切换事件，切对话时绝不把批注发错会话。
+- **Windows Codex 自动发送前台进程守卫**：补齐 Win32 `GetForegroundWindow` 前台窗口校验，只在前台为 Codex 时才发送回车，与 macOS 安全级别一致。
+
 ## v0.8.1
 ### English
 - **CLI `extract --compare` Diff Fix**: fixed `bin/video-annotator.mjs` to read `doc.last_snapshot?.path` (matching MCP `extract_annotation_frames`) so CLI `--compare` emits `BEFORE | AFTER | DIFF` images and `compared_against`.

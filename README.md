@@ -26,14 +26,22 @@ Or paste the repo URL into Antigravity chat and ask it to install the plugin. Op
 
 ### Codex (Desktop & CLI)
 
+Install directly as a native Codex plugin:
+
+```bash
+codex plugin marketplace add oldsixxiaolv/video-annotator
+codex plugin add video-annotator@video-annotator
+```
+
+Or from a local clone (use one method, not both):
+
 ```bash
 git clone https://github.com/oldsixxiaolv/video-annotator.git
 cd video-annotator
 node bin/video-annotator.mjs setup codex
 ```
 
-Restart Codex once. In **Codex Desktop**, videos open inside the built-in browser and clicking **Send to Codex** drops your notes straight into the active thread composer (no copy-paste; optional auto-send).
-*(Use either `setup codex` or `.codex-plugin/`, not both. Run `--uninstall` to remove.)*
+Restart Codex once. In **Codex Desktop**, videos open inside the built-in browser (you can also drag & drop local video files right into the pane) and clicking **Send to Codex** drops your notes straight into the active thread composer — no copy-paste, with optional auto-send and 1-click approval notify.
 
 ### Standalone (any editor or manual review)
 
