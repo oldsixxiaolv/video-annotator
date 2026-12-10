@@ -39,6 +39,7 @@ jobs:
           node --check sidecars/workbench/main.mjs
           node --check mcp_server/server.mjs
           node --check scripts/pre_invocation_hook.mjs
+          node --check bin/video-annotator.mjs
           node -e "import('node:fs').then(async ({readdirSync,readFileSync})=>{const vm=await import('node:vm');for(const f of readdirSync('lib'))if(f.endsWith('.mjs'))await import('./lib/'+f);const html=readFileSync('web/index.html','utf8');const m=/<script>([\s\S]*?)<\/script>/.exec(html);if(!m)throw new Error('No inline script');new vm.Script(m[1],{filename:'web/index.html'});})"
 
       - name: Run native Node test suite

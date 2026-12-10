@@ -1,8 +1,11 @@
 {
   "name": "video-annotator",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "video-annotator": "./bin/video-annotator.mjs"
+  },
   "scripts": {
     "test": "node --test tests/video_annotator.test.mjs",
     "test:browser": "node --test tests/browser_smoke.mjs"

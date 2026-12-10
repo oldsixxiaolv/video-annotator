@@ -6,8 +6,9 @@
 [![Release](https://img.shields.io/github/v/release/oldsixxiaolv/video-annotator)](https://github.com/oldsixxiaolv/video-annotator/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933.svg)](https://nodejs.org/)
+[![Mentioned in Awesome Antigravity Plugins](https://awesome.re/mentioned-badge.svg)](https://github.com/biTQ-m/awesome-antigravity-plugins)
 
-面向 **Google Antigravity** 的逐帧视频审片插件 —— 在画面上直接画框与箭头、将高清证据包发给 AI 修改，并本地进行 `v1 ↔ v2` 分屏验收。纯 Node.js（`>= 20`）零 npm/Python 依赖，支持 **Windows / macOS / Linux 一键授权安装便携版 FFmpeg**，通吃 H.264 / HEVC / ProRes / MKV / AVI 全编码格式。
+面向 **Google Antigravity、Claude Code 与 OpenAI Codex CLI** 的逐帧视频审片插件与本地工作台 —— 在画面上直接画框与箭头、将高清证据包发给 AI 修改，并本地进行 `v1 ↔ v2` 分屏验收。纯 Node.js（`>= 20`）零 npm/Python 依赖，支持 **Windows / macOS / Linux 一键授权安装便携版 FFmpeg**，通吃 H.264 / HEVC / ProRes / MKV / AVI 全编码格式。
 
 ![Video Annotator 实操演示](./assets/demo-live.webp)
 
@@ -25,24 +26,49 @@
 
 ---
 
-## 🚀 安装（Google Antigravity）
+## 🚀 安装
 
-### 方式一：在 Antigravity 对话框直接发一句话（推荐）
+### Google Antigravity（原生右侧 Sidecar）
+
+**方式一：在 Antigravity 对话框直接发一句话（推荐）**
 > 帮我把这个仓库安装到 Antigravity 全局插件目录并启用 Sidecar：`https://github.com/oldsixxiaolv/video-annotator`
 
-### 方式二：命令行或离线压缩包
+**方式二：命令行或离线压缩包**
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
-*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.7.5.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
+*(也可从 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) 下载 `video-annotator-v0.8.0.zip`，macOS/Linux 解压到 `~/.gemini/config/plugins/video-annotator/`，Windows 解压到 `%USERPROFILE%\.gemini\config\plugins\video-annotator\`。)*
+
+### Claude Code、Claude 桌面端与 OpenAI Codex（CLI + 桌面端）
+
+拉取仓库后运行内置零依赖配置命令（自动使用绝对 `node` 路径注册用户级 MCP，确保 macOS/Windows 桌面客户端无 shell `PATH` 也能直连，并安装 `video-annotator` Skill；支持 `--dry-run` 预览与 `--uninstall` 卸载）：
+
+```bash
+git clone https://github.com/oldsixxiaolv/video-annotator.git
+cd video-annotator
+
+# 单独配置 Claude Code / Claude 桌面端 / Codex（CLI 与桌面端共用配置）：
+node bin/video-annotator.mjs setup claude
+node bin/video-annotator.mjs setup claude-desktop
+node bin/video-annotator.mjs setup codex
+# 或一键配置本机检测到的全部客户端：
+node bin/video-annotator.mjs setup all
+```
+
+- **Claude Code 原生插件**：仓库内置 `.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`.claude-plugin/mcp.json` 与 `UserPromptSubmit` Hook（`.claude-plugin/hooks.json`），通过 `claude plugin validate --strict .` 零警告校验。
+- **OpenAI Codex 插件**：内置 `.codex-plugin/plugin.json` + `.codex-plugin/mcp.json`，同时支持 `codex mcp add` 与 `~/.codex/skills/video-annotator`。
+- **独立本地模式（任意 Agent 或纯本地审片）**：
+  ```bash
+  node bin/video-annotator.mjs open ./demo.mp4
+  ```
 
 ---
 
 ## 🎬 三步上手
 
-1. **打开视频** — 在右侧栏点击 **`+` → `Plugins > Video Annotator`**，直接从当前工作区、外接硬盘/U盘、本地文件夹或系统文件弹窗选择视频。
-2. **逐帧标改** — 暂停在目标帧（`Space` 或 `←`/`→`），在画面上拖出**红框 / 箭头**并输入修改意见，点击右上角「**发送给 AI**」。
-3. **分屏验收** — AI 查看对应帧的带标注 PNG 截图并输出修改版 `v2` 后，拖动画面中间的 `⇄` 分割线同帧对比，点「**✓ 通过**」完成验收。
+1. **打开视频** — 在 **Antigravity** 中点右侧栏 **`+` → `Plugins > Video Annotator`**；在 **Codex 桌面端** 中自动通过 `codex://threads/<id>?browserUrl=...` 直接在 Codex 内置浏览器打开；在 **Claude / 纯终端 CLI** 下自动拉起本地工作台（`http://127.0.0.1:<port>`）。
+2. **逐帧标改、一键投射** — 暂停在目标帧（`Space` 或 `←`/`→`），在画面上拖出**红框 / 箭头**并输入修改意见，点击右上角「**发送给 AI**」：Antigravity 走原生 Sidecar 直发；**Codex / Claude** 在线等待时即刻唤醒，在 **Codex 桌面端** 即使不在等待态也能随时通过 `codex://threads/<id>?prompt=...` 直接投射到当前对话输入框，**无需复制粘贴**。
+3. **分屏验收** — AI 查看对应帧的高清证据包（`image_path`、`crop_path`、`filmstrip_path`）、修改渲染 `v2` 并通过 `BEFORE | AFTER | 4x DIFF` 自检后，工作台自动热重载，拖动画面中间的 `⇄` 分割线同帧对比，点「**✓ 通过**」完成验收。
 
 ---
 

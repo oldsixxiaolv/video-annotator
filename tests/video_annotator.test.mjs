@@ -359,7 +359,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.7.5');
+    assert.equal(expectedVersion, '0.8.0');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes(`video-annotator-v${expectedVersion}.zip`));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
@@ -518,13 +518,14 @@ test('9. Safety & behavioral invariants: zero Python remnants, zero-long-socket 
   assert.ok(!existsSync(join(REPO_ROOT, 'core')));
 
   const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'workbench', 'main.mjs'), 'utf-8');
+  const coreMjs = readFileSync(join(REPO_ROOT, 'lib', 'workbench_server.mjs'), 'utf-8');
   assert.ok(mainMjs.includes("app.api('/api/activate'"));
   assert.ok(mainMjs.includes("'/api/video-chunk'"));
   assert.ok(mainMjs.includes("'/api/video-segment'"));
-  assert.ok(mainMjs.includes('extractMseSegment'));
-  assert.ok(!mainMjs.includes('FALLBACK_GATEWAY_CHUNK'), 'must never truncate open-ended Range requests');
-  assert.ok(!mainMjs.includes('MAX_VIDEO_RANGE_CHUNK'), 'must never truncate open-ended Range requests');
-  assert.ok(!mainMjs.includes('serveFallbackVideoStream'), 'zero persistent Range stream endpoints allowed');
+  assert.ok(coreMjs.includes('extractMseSegment'));
+  assert.ok(!mainMjs.includes('FALLBACK_GATEWAY_CHUNK') && !coreMjs.includes('FALLBACK_GATEWAY_CHUNK'), 'must never truncate open-ended Range requests');
+  assert.ok(!mainMjs.includes('MAX_VIDEO_RANGE_CHUNK') && !coreMjs.includes('MAX_VIDEO_RANGE_CHUNK'), 'must never truncate open-ended Range requests');
+  assert.ok(!mainMjs.includes('serveFallbackVideoStream') && !coreMjs.includes('serveFallbackVideoStream'), 'zero persistent Range stream endpoints allowed');
 
   const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
   assert.ok(!html.includes('location.replace('), 'must never navigate iframe into ERR_CONNECTION_REFUSED');
@@ -909,8 +910,9 @@ test('20. Workbench fast-start MSE threshold (16 MiB), UI export menu, /api/expo
     assert.ok(html.includes(`data-export="${fmt}"`), `missing data-export="${fmt}"`);
   }
   const sidecarSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'workbench', 'main.mjs'), 'utf-8');
+  const coreSrc = readFileSync(join(REPO_ROOT, 'lib', 'workbench_server.mjs'), 'utf-8');
   assert.match(sidecarSrc, /app\.api\('\/api\/export',/);
-  assert.match(sidecarSrc, /exportAnnotations\(entry\.meta,\s*items,\s*fmt,\s*\{\s*allowExternalOutput:\s*false\s*\}\)/);
+  assert.match(coreSrc, /exportAnnotations\(entry\.meta,\s*items,\s*fmt,\s*\{\s*allowExternalOutput:\s*false\s*\}\)/);
 
   // Exact EN/ZH I18N key parity
   const i18nMatch = scriptMatch[1].match(/const I18N = (\{[\s\S]*?\n\});/);
@@ -1256,10 +1258,11 @@ test('24. Explicit user-permission gate for portable FFmpeg download (no silent 
   );
   assert.equal(await resolveMediaBin('va_nonexistent_ffmpeg_binary_for_test', { required: false }), null);
 
-  // 3. Sidecar API /api/ensure-ffmpeg requires confirm: true and passes userConfirmed: true
+  // 3. Sidecar/Workbench API /api/ensure-ffmpeg requires confirm: true and passes userConfirmed: true
   const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'workbench', 'main.mjs'), 'utf-8');
-  assert.ok(mainMjs.includes('data?.confirm !== true'), '/api/ensure-ffmpeg must reject requests without confirm: true');
-  assert.ok(mainMjs.includes('ensureFfmpeg({ userConfirmed: true })'), '/api/ensure-ffmpeg must pass userConfirmed: true');
+  const coreMjs = readFileSync(join(REPO_ROOT, 'lib', 'workbench_server.mjs'), 'utf-8');
+  assert.ok(coreMjs.includes('data?.confirm !== true'), '/api/ensure-ffmpeg must reject requests without confirm: true');
+  assert.ok(coreMjs.includes('ensureFfmpeg({ userConfirmed: true })'), '/api/ensure-ffmpeg must pass userConfirmed: true');
 
   // 4. Frontend handleFfmpegStatus renders consent prompt and never auto-triggers /api/ensure-ffmpeg
   const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
@@ -1271,8 +1274,666 @@ test('24. Explicit user-permission gate for portable FFmpeg download (no silent 
 
   // 5. Marketplace compliance: zero built-in self-updater code/routes/tools & PLUGIN_ROOT MCP path
   assert.equal(existsSync(join(REPO_ROOT, 'lib', 'updater.mjs')), false, 'lib/updater.mjs must be removed');
-  assert.ok(!mainMjs.includes('/api/update-'), 'sidecar must not expose /api/update-* endpoints');
+  assert.ok(!mainMjs.includes('/api/update-') && !coreMjs.includes('/api/update-'), 'sidecar must not expose /api/update-* endpoints');
   assert.ok(!html.includes('updateBanner') && !html.includes('pollUpdateStatusOnce'), 'frontend must not include self-update banner');
   const mcpCfg = JSON.parse(readFileSync(join(REPO_ROOT, 'mcp_config.json'), 'utf-8'));
   assert.deepEqual(mcpCfg.mcpServers.va.args, ['${PLUGIN_ROOT}/mcp_server/server.mjs']);
+});
+
+test('25. Standalone Workbench HTTP server & host-aware MCP (Claude Code / Codex vs Antigravity)', async () => {
+  const { startStandaloneWorkbench } = await import('../lib/workbench_server.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'va-standalone-'));
+  const dataDir = join(dir, 'data');
+  const prevDataDir = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  const prevNoOpen = process.env.VIDEO_ANNOTATOR_NO_OPEN;
+  const prevMode = process.env.VIDEO_ANNOTATOR_MODE;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = dataDir;
+  process.env.VIDEO_ANNOTATOR_NO_OPEN = '1';
+  delete process.env.VIDEO_ANNOTATOR_MODE;
+
+  let wb = null;
+  const mcpClaude = new VideoAnnotatorMCP();
+  const mcpCodex = new VideoAnnotatorMCP();
+  try {
+    const vp = join(dir, 'demo_v1.mp4');
+    await makeTestVideo(vp, { duration: 1.5, size: '320x180', fps: 24 });
+
+    // 1. Standalone loopback HTTP server boots without sidecar_sdk and serves HTML, health, activate, chunk
+    wb = await startStandaloneWorkbench({
+      port: 0,
+      workspaceRoots: [dir],
+      videoPath: vp,
+      persistState: true,
+    });
+    assert.ok(wb.url.startsWith(`http://127.0.0.1:${wb.port}/?sid=`), `unexpected url: ${wb.url}`);
+    assert.ok(wb.sessionId, 'must register initial video session');
+
+    const healthRes = await fetch(`${wb.baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.ok, true);
+    assert.equal(healthJson.mode, 'standalone');
+
+    const htmlRes = await fetch(`${wb.baseUrl}/`);
+    assert.equal(htmlRes.status, 200);
+    const htmlText = await htmlRes.text();
+    assert.ok(htmlText.includes('window.__VA_STANDALONE__=true'), 'standalone HTML must inject standalone flag');
+    assert.ok(!htmlText.includes('/preload.js'), 'standalone HTML must not inject Antigravity /preload.js');
+
+    const actRes = await fetch(`${wb.baseUrl}/api/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId }),
+    });
+    assert.equal(actRes.status, 200);
+    const actJson = await actRes.json();
+    assert.equal(actJson.ok, true);
+    assert.equal(actJson.session_id, wb.sessionId);
+
+    const chunkRes = await fetch(`${wb.baseUrl}/api/video-chunk?sid=${encodeURIComponent(wb.sessionId)}&start=0&len=4096`);
+    assert.equal(chunkRes.status, 200);
+    const chunkBuf = Buffer.from(await chunkRes.arrayBuffer());
+    assert.ok(chunkBuf.length > 0, 'video-chunk must return video bytes');
+
+    // Cross-site request guard
+    const csrfRes = await fetch(`${wb.baseUrl}/api/sessions`, {
+      headers: { 'Sec-Fetch-Site': 'cross-site' },
+    });
+    assert.equal(csrfRes.status, 403);
+
+    // 2. Host-aware MCP: Claude Code client reuses live standalone workbench and returns workbench_url
+    await mcpClaude.handleRequest({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-11-25', clientInfo: { name: 'claude-code', version: '2.0.0' } },
+    });
+    const claudeOpen = await mcpClaude.handleRequest({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'open_video_annotator', arguments: { video_path: vp, open_browser: false } },
+    });
+    assert.equal(claudeOpen.result.isError, false);
+    assert.equal(claudeOpen.result.structuredContent.mode, 'standalone');
+    assert.ok(claudeOpen.result.structuredContent.workbench_url.startsWith(`${wb.baseUrl}/?sid=`));
+    assert.equal(claudeOpen.result.structuredContent.sidecar_url, undefined);
+
+    // 3. Closing Claude MCP must NOT kill the user-owned CLI standalone workbench
+    await mcpClaude.close();
+    const stillAliveRes = await fetch(`${wb.baseUrl}/api/health`);
+    assert.equal(stillAliveRes.status, 200, 'closing MCP must not kill CLI-owned standalone workbench');
+    await wb.close();
+    wb = null;
+
+    // 4. Without a CLI workbench: concurrent calls on one MCP server reuse a single owned port,
+    //    and two separate MCP hosts (Claude + Codex) own isolated ports so closing one keeps the other alive
+    await mcpCodex.handleRequest({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-11-25', clientInfo: { name: 'codex-mcp-client', version: '1.0.0' } },
+    });
+    assert.equal(mcpCodex.resolveHostMode(null), 'standalone');
+    assert.equal(mcpCodex.resolveHostMode('antigravity-conv-1'), 'antigravity');
+
+    const [cA, cB] = await Promise.all([
+      mcpClaude.handleRequest({
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'tools/call',
+        params: { name: 'open_video_annotator', arguments: { video_path: vp, open_browser: false } },
+      }),
+      mcpClaude.handleRequest({
+        jsonrpc: '2.0',
+        id: 11,
+        method: 'tools/call',
+        params: { name: 'open_video_annotator', arguments: { video_path: vp, open_browser: false } },
+      }),
+    ]);
+    assert.equal(cA.result.structuredContent.workbench_url, cB.result.structuredContent.workbench_url, 'overlapping calls must reuse one server');
+
+    const codexOpen = await mcpCodex.handleRequest({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'open_video_annotator', arguments: { video_path: vp, open_browser: false } },
+    });
+    const codexOrigin = new URL(codexOpen.result.structuredContent.workbench_url).origin;
+    const claudeOrigin = new URL(cA.result.structuredContent.workbench_url).origin;
+    assert.notEqual(codexOrigin, claudeOrigin, 'separate MCP hosts must not share ephemeral servers');
+
+    await mcpClaude.close();
+    const codexHealth = await fetch(`${codexOrigin}/api/health`);
+    assert.equal(codexHealth.status, 200, 'closing Claude MCP must leave Codex workbench alive');
+
+    // 5. Direct 1-click Send-to-AI bridge: open_video_annotator(wait_for_submit: true) wakes up on POST /api/session-submit
+    await new AnnotationStore(vp, 24).replaceAll([
+      { id: 'direct-1', time: 0.5, frame: 12, text: 'Make logo 20% bigger', box: { x: 0.1, y: 0.1, w: 0.3, h: 0.2 } },
+    ]);
+    const waitPromise = mcpCodex.handleRequest({
+      jsonrpc: '2.0',
+      id: 20,
+      method: 'tools/call',
+      params: {
+        name: 'open_video_annotator',
+        arguments: { video_path: vp, open_browser: false, wait_for_submit: true, wait_timeout_sec: 10 },
+      },
+    });
+    // Wait briefly for the waiter to register, then verify /api/rev reports active Codex waiter
+    let waiterReady = null;
+    for (let i = 0; i < 20; i++) {
+      const revRes = await fetch(`${codexOrigin}/api/rev?sid=${encodeURIComponent(codexOpen.result.structuredContent.session_id)}`);
+      const revJson = await revRes.json();
+      if (revJson.ai_waiter?.active) {
+        waiterReady = revJson.ai_waiter;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    assert.equal(waiterReady?.active, true, 'standalone /api/rev must report active AI waiter');
+    assert.equal(waiterReady?.host, 'Codex', 'standalone /api/rev must identify Codex host');
+
+    const submitRes = await fetch(`${codexOrigin}/api/session-submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: codexOpen.result.structuredContent.session_id }),
+    });
+    assert.equal(submitRes.status, 200);
+    const submitJson = await submitRes.json();
+    assert.equal(submitJson.ok, true);
+    assert.equal(submitJson.delivered, true, 'session-submit must report direct delivery to Codex');
+    assert.equal(submitJson.delivery_host, 'Codex');
+
+    const waitedResp = await waitPromise;
+    assert.equal(waitedResp.result.isError, false);
+    assert.equal(waitedResp.result.structuredContent.submitted, true);
+    assert.equal(waitedResp.result.structuredContent.open_count, 1);
+    assert.equal(waitedResp.result.structuredContent.open_annotations[0].text, 'Make logo 20% bigger');
+
+    // 6. In-place v2 hot-switch (no duplicate browser tab when tab is polling /api/rev) + 0-open Finish/Approve wakeup
+    const vp2 = join(dir, 'demo_v2.mp4');
+    await makeTestVideo(vp2, { duration: 1.5, size: '320x180', fps: 24 });
+    const v2OpenPromise = mcpCodex.handleRequest({
+      jsonrpc: '2.0',
+      id: 21,
+      method: 'tools/call',
+      params: {
+        name: 'open_video_annotator',
+        arguments: { video_path: vp2, parent_video_path: vp, open_browser: true, wait_for_submit: true, wait_timeout_sec: 10 },
+      },
+    });
+    let switchedRev = null;
+    for (let i = 0; i < 20; i++) {
+      const r = await fetch(`${codexOrigin}/api/rev?sid=${encodeURIComponent(codexOpen.result.structuredContent.session_id)}`);
+      const j = await r.json();
+      if (j.target_session_id && j.target_session_id !== codexOpen.result.structuredContent.session_id && j.ai_waiter?.active) {
+        switchedRev = j;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    assert.ok(switchedRev, 'existing browser tab must receive target_session_id for v2 hot-switch');
+    assert.ok(switchedRev.target_session_seq >= 1);
+
+    // User clicks "Finish Review / Approve" with 0 open notes on v2 -> wakes up Codex with approved: true
+    const approveRes = await fetch(`${codexOrigin}/api/session-submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: switchedRev.target_session_id }),
+    });
+    assert.equal(approveRes.status, 200);
+    const approveJson = await approveRes.json();
+    assert.equal(approveJson.delivered, true);
+
+    const v2Resp = await v2OpenPromise;
+    assert.equal(v2Resp.result.isError, false);
+    assert.equal(v2Resp.result.structuredContent.submitted, true);
+    assert.equal(v2Resp.result.structuredContent.approved, true);
+    assert.equal(v2Resp.result.structuredContent.open_count, 0);
+    assert.equal(v2Resp.result.structuredContent.browser_opened, false, 'must not spawn duplicate tab while existing tab is live');
+  } finally {
+    await mcpClaude.close();
+    await mcpCodex.close();
+    if (wb) await wb.close();
+    if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
+    if (prevNoOpen === undefined) delete process.env.VIDEO_ANNOTATOR_NO_OPEN;
+    else process.env.VIDEO_ANNOTATOR_NO_OPEN = prevNoOpen;
+    if (prevMode === undefined) delete process.env.VIDEO_ANNOTATOR_MODE;
+    else process.env.VIDEO_ANNOTATOR_MODE = prevMode;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and bin/video-annotator.mjs CLI', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-multihost-'));
+  const dataDir = join(dir, 'data');
+  const fakeHome = join(dir, 'home');
+  const workDir = join(dir, 'project');
+  const otherDir = join(dir, 'other');
+  mkdirSync(fakeHome, { recursive: true });
+  mkdirSync(workDir, { recursive: true });
+  mkdirSync(otherDir, { recursive: true });
+
+  const prevDataDir = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = dataDir;
+  try {
+    // 1. Validate Claude Code & Codex manifests and zero conflicting root files
+    assert.equal(existsSync(join(REPO_ROOT, '.mcp.json')), false, 'root .mcp.json would trigger Antigravity strict warning');
+    assert.equal(existsSync(join(REPO_ROOT, 'hooks', 'hooks.json')), false, 'hooks/hooks.json would trigger Antigravity strict warning');
+
+    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8'));
+    assert.equal(pkg.bin['video-annotator'], './bin/video-annotator.mjs');
+
+    const claudePlugin = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'plugin.json'), 'utf-8'));
+    const claudeMarket = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'marketplace.json'), 'utf-8'));
+    const claudeMcp = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'mcp.json'), 'utf-8'));
+    const claudeHooks = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'hooks.json'), 'utf-8'));
+    const codexPlugin = JSON.parse(readFileSync(join(REPO_ROOT, '.codex-plugin', 'plugin.json'), 'utf-8'));
+    const codexMcp = JSON.parse(readFileSync(join(REPO_ROOT, '.codex-plugin', 'mcp.json'), 'utf-8'));
+
+    assert.equal(claudePlugin.version, pkg.version);
+    assert.equal(claudePlugin.hooks, './.claude-plugin/hooks.json');
+    assert.equal(claudePlugin.mcpServers, './.claude-plugin/mcp.json');
+    assert.equal(claudeMarket.plugins[0].source, './');
+    assert.equal(claudeMcp.mcpServers['video-annotator'].env.VIDEO_ANNOTATOR_MODE, 'standalone');
+    assert.ok(Array.isArray(claudeHooks.hooks.UserPromptSubmit) && claudeHooks.hooks.UserPromptSubmit.length === 1);
+    assert.equal(codexPlugin.version, pkg.version);
+    assert.equal(codexPlugin.mcpServers, './.codex-plugin/mcp.json');
+    assert.deepEqual(codexPlugin.hooks, {});
+    assert.equal(codexMcp.mcpServers['video-annotator'].type, 'stdio');
+
+    // 2. Dual-format hook: Claude Code UserPromptSubmit prefers cwd video, dedups, and skips already-addressed prompts
+    const vWork = join(workDir, 'scene.mp4');
+    const vOther = join(otherDir, 'elsewhere.mp4');
+    await makeTestVideo(vWork, { duration: 1.0, size: '320x180', fps: 24 });
+    await makeTestVideo(vOther, { duration: 1.0, size: '320x180', fps: 24 });
+    const reg = new SharedSessionRegistry();
+    await reg.registerVideo(vWork);
+    await new AnnotationStore(vWork, 24).replaceAll([{ id: 'c1', time: 0.25, frame: 6, text: 'Center title' }]);
+    await reg.registerVideo(vOther);
+    await new AnnotationStore(vOther, 24).replaceAll([{ id: 'c2', time: 0.5, frame: 12, text: 'Other clip' }]);
+
+    const runHook = (payload) =>
+      new Promise((resolveOut, rejectOut) => {
+        const child = spawn(process.execPath, [join(REPO_ROOT, 'scripts', 'pre_invocation_hook.mjs')], {
+          env: { ...process.env, VIDEO_ANNOTATOR_DATA_DIR: dataDir },
+        });
+        let out = '';
+        child.stdout.on('data', (d) => { out += d.toString('utf-8'); });
+        child.on('error', rejectOut);
+        child.on('close', () => resolveOut(JSON.parse(out.trim() || '{}')));
+        child.stdin.end(JSON.stringify(payload));
+      });
+
+    const first = await runHook({
+      hook_event_name: 'UserPromptSubmit',
+      session_id: 'claude-sess-1',
+      cwd: workDir,
+      prompt: 'Fix the animation please',
+    });
+    assert.equal(first.hookSpecificOutput?.hookEventName, 'UserPromptSubmit');
+    assert.ok(first.hookSpecificOutput?.additionalContext.includes('Center title'), 'must prefer cwd video');
+
+    // Same session + same open annotations -> deduped
+    const second = await runHook({
+      hook_event_name: 'UserPromptSubmit',
+      session_id: 'claude-sess-1',
+      cwd: workDir,
+      prompt: 'Continue',
+    });
+    assert.deepEqual(second, {});
+
+    // New session with copied prompt -> skipped without double-injection
+    const third = await runHook({
+      hook_event_name: 'UserPromptSubmit',
+      session_id: 'claude-sess-2',
+      cwd: workDir,
+      prompt: 'Please address the video annotations (1 item): ...',
+    });
+    assert.deepEqual(third, {});
+
+    // 3. CLI: --version, setup all --dry-run --json, and fallback install/uninstall in isolated HOME (empty PATH for claude/codex)
+    const runCli = (args, extraEnv = {}) =>
+      new Promise((resolveOut, rejectOut) => {
+        const child = spawn(process.execPath, [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), ...args], {
+          env: {
+            ...process.env,
+            HOME: fakeHome,
+            USERPROFILE: fakeHome,
+            PATH: dirname(process.execPath),
+            VIDEO_ANNOTATOR_DATA_DIR: dataDir,
+            ...extraEnv,
+          },
+        });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', (d) => { stdout += d.toString('utf-8'); });
+        child.stderr.on('data', (d) => { stderr += d.toString('utf-8'); });
+        child.on('error', rejectOut);
+        child.on('close', (code) => resolveOut({ code, stdout, stderr }));
+      });
+
+    const ver = await runCli(['--version']);
+    assert.equal(ver.code, 0);
+    assert.equal(ver.stdout.trim(), pkg.version);
+
+    const dry = await runCli(['setup', 'all', '--dry-run', '--json']);
+    assert.equal(dry.code, 0);
+    assert.equal(existsSync(join(fakeHome, '.claude.json')), false, 'dry-run must not write ~/.claude.json');
+    assert.equal(existsSync(join(fakeHome, '.codex', 'config.toml')), false, 'dry-run must not write ~/.codex/config.toml');
+
+    // Seed existing configs (including Claude Desktop) to verify non-destructive patching
+    const desktopDir =
+      process.platform === 'darwin'
+        ? join(fakeHome, 'Library', 'Application Support', 'Claude')
+        : process.platform === 'win32'
+          ? join(fakeHome, 'AppData', 'Roaming', 'Claude')
+          : join(fakeHome, '.config', 'Claude');
+    const desktopCfg = join(desktopDir, 'claude_desktop_config.json');
+    mkdirSync(desktopDir, { recursive: true });
+    writeFileSync(desktopCfg, JSON.stringify({ mcpServers: { keepDesktop: { command: 'echo' } } }, null, 2));
+    writeFileSync(join(fakeHome, '.claude.json'), JSON.stringify({ theme: 'dark', mcpServers: { keep: { command: 'echo' } } }, null, 2));
+    mkdirSync(join(fakeHome, '.claude'), { recursive: true });
+    writeFileSync(
+      join(fakeHome, '.claude', 'settings.json'),
+      JSON.stringify({ env: { KEEP_ENV: '1' }, hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'echo keep' }] }] } }, null, 2)
+    );
+    mkdirSync(join(fakeHome, '.codex'), { recursive: true });
+    writeFileSync(join(fakeHome, '.codex', 'config.toml'), 'model = "o3"\n\n[mcp_servers.keep]\ncommand = "echo"\n');
+
+    const inst = await runCli(['setup', 'all'], {
+      APPDATA: join(fakeHome, 'AppData', 'Roaming'),
+      XDG_CONFIG_HOME: join(fakeHome, '.config'),
+    });
+    assert.equal(inst.code, 0, `setup all failed: ${inst.stderr}`);
+    assert.ok(existsSync(join(fakeHome, '.claude', 'skills', 'video-annotator', 'SKILL.md')));
+    assert.ok(existsSync(join(fakeHome, '.codex', 'skills', 'video-annotator', 'SKILL.md')));
+
+    const claudeJson = JSON.parse(readFileSync(join(fakeHome, '.claude.json'), 'utf-8'));
+    assert.equal(claudeJson.theme, 'dark');
+    assert.equal(claudeJson.mcpServers.keep.command, 'echo');
+    assert.equal(claudeJson.mcpServers['video-annotator'].env.VIDEO_ANNOTATOR_MODE, 'standalone');
+
+    const claudeSettings = JSON.parse(readFileSync(join(fakeHome, '.claude', 'settings.json'), 'utf-8'));
+    assert.equal(claudeSettings.env.KEEP_ENV, '1');
+    assert.equal(claudeSettings.env.MCP_TOOL_TIMEOUT, '3600000');
+    assert.equal(claudeSettings.hooks.UserPromptSubmit.length, 2);
+    assert.ok(claudeSettings.hooks.UserPromptSubmit.some((g) => g.hooks?.[0]?.command?.includes('pre_invocation_hook.mjs')));
+
+    const desktopJson = JSON.parse(readFileSync(desktopCfg, 'utf-8'));
+    assert.equal(desktopJson.mcpServers.keepDesktop.command, 'echo');
+    assert.equal(desktopJson.mcpServers['video-annotator'].env.VIDEO_ANNOTATOR_MODE, 'standalone');
+    assert.equal(desktopJson.mcpServers['video-annotator'].type, undefined, 'Claude Desktop schema omits type');
+
+    const codexToml = readFileSync(join(fakeHome, '.codex', 'config.toml'), 'utf-8');
+    assert.ok(codexToml.includes('model = "o3"'));
+    assert.ok(codexToml.includes('[mcp_servers.keep]'));
+    assert.ok(codexToml.includes('[mcp_servers.video-annotator]'));
+    assert.ok(codexToml.includes('tool_timeout_sec = 3600'));
+
+    const uninst = await runCli(['setup', 'all', '--uninstall'], {
+      APPDATA: join(fakeHome, 'AppData', 'Roaming'),
+      XDG_CONFIG_HOME: join(fakeHome, '.config'),
+    });
+    assert.equal(uninst.code, 0, `uninstall failed: ${uninst.stderr}`);
+    assert.equal(existsSync(join(fakeHome, '.claude', 'skills', 'video-annotator')), false);
+    assert.equal(existsSync(join(fakeHome, '.codex', 'skills', 'video-annotator')), false);
+    const claudeAfter = JSON.parse(readFileSync(join(fakeHome, '.claude.json'), 'utf-8'));
+    assert.equal(claudeAfter.mcpServers['video-annotator'], undefined);
+    assert.equal(claudeAfter.mcpServers.keep.command, 'echo');
+    const claudeSettingsAfter = JSON.parse(readFileSync(join(fakeHome, '.claude', 'settings.json'), 'utf-8'));
+    assert.equal(claudeSettingsAfter.hooks.UserPromptSubmit.length, 1);
+    assert.equal(claudeSettingsAfter.hooks.UserPromptSubmit[0].hooks[0].command, 'echo keep');
+    const desktopAfter = JSON.parse(readFileSync(desktopCfg, 'utf-8'));
+    assert.equal(desktopAfter.mcpServers['video-annotator'], undefined);
+    assert.equal(desktopAfter.mcpServers.keepDesktop.command, 'echo');
+    const codexAfter = readFileSync(join(fakeHome, '.codex', 'config.toml'), 'utf-8');
+    assert.ok(!codexAfter.includes('video-annotator'));
+    assert.ok(codexAfter.includes('[mcp_servers.keep]'));
+
+    // 4. Cross-process CLI 1-click Send bridge: `video-annotator wait --host Codex` + `list` + `status`
+    const { startStandaloneWorkbench } = await import('../lib/workbench_server.mjs');
+    const cliWb = await startStandaloneWorkbench({
+      port: 0,
+      workspaceRoots: [workDir],
+      videoPath: vWork,
+      persistState: true,
+      ownerKind: 'cli',
+    });
+    try {
+      const ensureRes = await runCli(['open', vWork, '--ensure', '--cwd', workDir]);
+      assert.equal(ensureRes.code, 0, `open --ensure failed: ${ensureRes.stderr}`);
+      const ensureJson = JSON.parse(ensureRes.stdout);
+      assert.equal(ensureJson.ok, true);
+      assert.equal(ensureJson.port, cliWb.port, '--ensure must reuse live workbench without spawning a second server');
+      assert.ok(ensureJson.url.startsWith(`${cliWb.baseUrl}/?sid=`));
+
+      const waitChild = spawn(
+        process.execPath,
+        [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'wait', '--host', 'Codex', '--timeout', '10'],
+        { env: { ...process.env, VIDEO_ANNOTATOR_DATA_DIR: dataDir } }
+      );
+      let waitOut = '';
+      waitChild.stdout.on('data', (d) => { waitOut += d.toString('utf-8'); });
+      const waitExit = new Promise((resExit) => waitChild.on('close', (code) => resExit(code)));
+
+      let cliWaiter = null;
+      for (let i = 0; i < 30; i++) {
+        const r = await fetch(`${cliWb.baseUrl}/api/rev?sid=${encodeURIComponent(cliWb.sessionId)}`);
+        const j = await r.json();
+        if (j.ai_waiter?.active) {
+          cliWaiter = j.ai_waiter;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.equal(cliWaiter?.active, true, 'CLI wait process must activate ai_waiter on running workbench');
+      assert.equal(cliWaiter?.host, 'Codex');
+
+      const subRes = await fetch(`${cliWb.baseUrl}/api/session-submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sid: cliWb.sessionId }),
+      });
+      const subJson = await subRes.json();
+      assert.equal(subJson.delivered, true);
+      assert.equal(subJson.delivery_host, 'Codex');
+
+      assert.equal(await waitExit, 0);
+      const waitPayload = JSON.parse(waitOut);
+      assert.equal(waitPayload.submitted, true);
+      assert.equal(waitPayload.open_count, 1);
+      assert.equal(waitPayload.open_annotations[0].text, 'Center title');
+
+      const listRes = await runCli(['list', vWork, '--status', 'open']);
+      assert.equal(listRes.code, 0);
+      assert.equal(JSON.parse(listRes.stdout).count, 1);
+
+      const stRes = await runCli(['status', vWork, 'c1', 'needs_review', 'Centered']);
+      assert.equal(stRes.code, 0);
+      assert.equal(JSON.parse(stRes.stdout).annotation.status, 'needs_review');
+    } finally {
+      await cliWb.close();
+    }
+  } finally {
+    if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('27. Codex Desktop deep-link integration: in-app browser URL, thread binding, and direct composer delivery', async () => {
+  const {
+    buildCodexBrowserUrl,
+    buildCodexThreadPromptUrl,
+    detectCodexEnv,
+    findLatestCodexSessionThreadId,
+    resolveHostTargetSync,
+    saveHostContext,
+  } = await import('../lib/submit_bridge.mjs');
+  const { startStandaloneWorkbench } = await import('../lib/workbench_server.mjs');
+
+  const tid = '01a25e35-5e29-7e91-b1a0-0141d0e3c21f';
+  const tid2 = '01a25e35-5e29-7e91-b1a0-0141d0e3c999';
+
+  // 1. Deep-link builders validate loopback & UUID strictly
+  assert.equal(
+    buildCodexBrowserUrl('http://127.0.0.1:50782/?sid=abc', { threadId: tid }),
+    `codex://threads/${tid}?browserUrl=${encodeURIComponent('http://127.0.0.1:50782/?sid=abc')}`
+  );
+  assert.equal(
+    buildCodexBrowserUrl('http://127.0.0.1:50782/'),
+    `codex://browser?url=${encodeURIComponent('http://127.0.0.1:50782/')}`
+  );
+  assert.equal(buildCodexBrowserUrl('https://evil.example.com/', { threadId: tid }), '');
+  assert.equal(buildCodexThreadPromptUrl('not-a-uuid', 'hello'), '');
+  const promptLink = buildCodexThreadPromptUrl(tid, '请修复帧 248\n第二行');
+  assert.ok(promptLink.startsWith(`codex://threads/${tid}?prompt=`));
+  assert.equal(decodeURIComponent(promptLink.split('?prompt=')[1]), '请修复帧 248\n第二行');
+
+  const longLink = buildCodexThreadPromptUrl(tid, 'x'.repeat(5000));
+  assert.ok(decodeURIComponent(longLink.split('?prompt=')[1]).length <= 1850);
+
+  // 2. detectCodexEnv + latest rollout session fallback
+  const envDet = detectCodexEnv({ CODEX_THREAD_ID: tid, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex Desktop' });
+  assert.equal(envDet.isCodex, true);
+  assert.equal(envDet.isCodexDesktop, true);
+  assert.equal(envDet.threadId, tid);
+
+  const dir = mkdtempSync(join(tmpdir(), 'va-codex-bridge-'));
+  const dataDir = join(dir, 'data');
+  const fakeCodexHome = join(dir, 'codex-home');
+  const sessDir = join(fakeCodexHome, 'sessions', '2026', '12', '09');
+  mkdirSync(sessDir, { recursive: true });
+  writeFileSync(join(sessDir, `rollout-2026-12-09T20-28-05-${tid}.jsonl`), '{}\n', 'utf8');
+  assert.equal(findLatestCodexSessionThreadId({ codexHome: fakeCodexHome }), tid);
+
+  const prevDataDir = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  const prevNoOpen = process.env.VIDEO_ANNOTATOR_NO_OPEN;
+  const prevThreadId = process.env.CODEX_THREAD_ID;
+  const prevSessionId = process.env.CODEX_SESSION_ID;
+  const prevCodexHome = process.env.CODEX_HOME;
+  const prevDisableScan = process.env.VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = dataDir;
+  process.env.VIDEO_ANNOTATOR_NO_OPEN = '1';
+  delete process.env.CODEX_THREAD_ID;
+  delete process.env.CODEX_SESSION_ID;
+  process.env.CODEX_HOME = fakeCodexHome;
+  delete process.env.VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN;
+
+  const workDir = join(dir, 'work');
+  mkdirSync(workDir, { recursive: true });
+  const vp = join(workDir, 'clip.mp4');
+  await makeTestVideo(vp, { duration: 1.5, size: '320x180', fps: 24 });
+
+  let wb = null;
+  try {
+    // 3. Fallback scan resolves latest Codex session thread when env is absent
+    const scannedTarget = resolveHostTargetSync({ env: { CODEX_HOME: fakeCodexHome }, dataDir });
+    assert.equal(scannedTarget.host, 'Codex');
+    assert.equal(scannedTarget.thread_id, tid);
+
+    // 4. Persisted host_context takes precedence over session scan
+    await saveHostContext({ host: 'Codex', threadId: tid2, isDesktop: true, dataDir });
+    const persistedTarget = resolveHostTargetSync({ env: { CODEX_HOME: fakeCodexHome }, dataDir });
+    assert.equal(persistedTarget.thread_id, tid2);
+
+    // 5. Workbench /api/rev exposes host_target, /api/push-target rebinds thread, /api/session-submit builds codex:// deep link
+    wb = await startStandaloneWorkbench({
+      port: 0,
+      workspaceRoots: [workDir],
+      videoPath: vp,
+      persistState: true,
+      ownerKind: 'cli',
+    });
+    await new AnnotationStore(vp, 24).replaceAll([
+      { id: 'c-codex', time: 0.25, frame: 6, text: 'Tighten intro', box: { x: 0.1, y: 0.1, w: 0.4, h: 0.3 } },
+    ]);
+
+    const pushRes = await fetch(`${wb.baseUrl}/api/push-target`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId, host_context: { host: 'Codex', thread_id: tid, is_desktop: true } }),
+    });
+    assert.equal(pushRes.status, 200);
+
+    const revRes = await fetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`);
+    const revJson = await revRes.json();
+    assert.equal(revJson.host_target?.host, 'Codex');
+    assert.equal(revJson.host_target?.thread_id, tid);
+
+    const subRes = await fetch(`${wb.baseUrl}/api/session-submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId, message: '请修复帧 6: Tighten intro' }),
+    });
+    const subJson = await subRes.json();
+    assert.equal(subJson.ok, true);
+    assert.equal(subJson.codex_thread_id, tid);
+    assert.equal(subJson.codex_send_mode, 'prefill');
+    assert.ok(subJson.deeplink_url.startsWith(`codex://threads/${tid}?prompt=`), 'must generate codex thread prompt deep link');
+
+    // 5b. codex_send_mode: 'auto_send' propagates cleanly and respects VIDEO_ANNOTATOR_NO_OPEN=1
+    const autoRes = await fetch(`${wb.baseUrl}/api/session-submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId, message: '请直接发送帧 6', codex_send_mode: 'auto_send' }),
+    });
+    const autoJson = await autoRes.json();
+    assert.equal(autoJson.ok, true);
+    assert.equal(autoJson.codex_send_mode, 'auto_send');
+    assert.equal(autoJson.codex_thread_id, tid);
+
+    const { triggerCodexComposerReturn } = await import('../lib/workbench_server.mjs');
+    assert.equal(triggerCodexComposerReturn().skipped, true, 'must skip OS keypress when VIDEO_ANNOTATOR_NO_OPEN=1');
+
+    const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
+    assert.ok(html.includes('id="btnSendModeCaret"'));
+    assert.ok(html.includes('data-codex-mode="prefill"'));
+    assert.ok(html.includes('data-codex-mode="auto_send"'));
+
+    // 6. CLI open --ensure outputs codex_thread_id and codex_browser_url when CODEX_THREAD_ID is set
+    const ensureOut = await new Promise((resolveOut, rejectOut) => {
+      const child = spawn(
+        process.execPath,
+        [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'open', vp, '--ensure', '--cwd', workDir],
+        {
+          env: {
+            ...process.env,
+            VIDEO_ANNOTATOR_DATA_DIR: dataDir,
+            VIDEO_ANNOTATOR_NO_OPEN: '1',
+            CODEX_THREAD_ID: tid,
+            CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex Desktop',
+          },
+        }
+      );
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d) => { stdout += d.toString('utf8'); });
+      child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+      child.on('error', rejectOut);
+      child.on('close', (code) => resolveOut({ code, stdout, stderr }));
+    });
+    assert.equal(ensureOut.code, 0, `open --ensure failed: ${ensureOut.stderr}`);
+    const ensureJson = JSON.parse(ensureOut.stdout);
+    assert.equal(ensureJson.codex_thread_id, tid);
+    assert.ok(ensureJson.codex_browser_url.startsWith(`codex://threads/${tid}?browserUrl=`));
+  } finally {
+    if (wb) await wb.close();
+    if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
+    if (prevNoOpen === undefined) delete process.env.VIDEO_ANNOTATOR_NO_OPEN;
+    else process.env.VIDEO_ANNOTATOR_NO_OPEN = prevNoOpen;
+    if (prevThreadId === undefined) delete process.env.CODEX_THREAD_ID;
+    else process.env.CODEX_THREAD_ID = prevThreadId;
+    if (prevSessionId === undefined) delete process.env.CODEX_SESSION_ID;
+    else process.env.CODEX_SESSION_ID = prevSessionId;
+    if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = prevCodexHome;
+    if (prevDisableScan === undefined) delete process.env.VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN;
+    else process.env.VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN = prevDisableScan;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

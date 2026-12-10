@@ -143,6 +143,64 @@
   .export-menu button:hover {
     background: rgba(255, 255, 255, 0.08);
   }
+  .send-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+  }
+  .send-wrap.codex-split #btnSendToAI {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .btn-send-caret {
+    display: none;
+    padding: 5px 7px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    border-left: 1px solid rgba(255, 255, 255, 0.22);
+    background: var(--accent);
+    color: #fff;
+    font-size: 11px;
+  }
+  .btn-send-caret:hover:not(:disabled) { background: var(--accent-hover); }
+  .send-wrap.codex-split .btn-send-caret { display: inline-flex; }
+  .send-mode-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 36;
+    min-width: 236px;
+    padding: 4px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--hairline-strong);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .send-mode-menu.open { display: flex; }
+  .send-mode-menu button {
+    width: 100%;
+    justify-content: flex-start;
+    padding: 7px 9px;
+    font-size: 12px;
+    border-radius: 6px;
+    color: var(--text);
+    text-align: left;
+    gap: 8px;
+  }
+  .send-mode-menu button:hover { background: rgba(255, 255, 255, 0.08); }
+  .send-mode-menu button.active {
+    background: rgba(59, 130, 246, 0.18);
+    color: #bfdbfe;
+  }
+  .send-mode-dot {
+    width: 12px;
+    text-align: center;
+    flex-shrink: 0;
+    font-weight: 700;
+  }
 
   /* ── Buttons ── */
   button {
@@ -515,10 +573,25 @@
       </div>
       <button class="btn-subtle" id="btnShortcuts" title="快捷键 (?)" aria-label="快捷键" style="font-family:var(--mono);padding:5px 8px;">?</button>
     </div>
-    <button class="btn-primary" id="btnSendToAI" disabled title="发送待改批注给 AI">
-      <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-      <span id="sendAILabel">发送给 AI</span>
-    </button>
+    <div class="send-wrap" id="sendWrap">
+      <button class="btn-primary" id="btnSendToAI" disabled title="发送待改批注给 AI">
+        <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        <span id="sendAILabel">发送给 AI</span>
+      </button>
+      <button type="button" class="btn-send-caret" id="btnSendModeCaret" aria-haspopup="menu" aria-expanded="false" title="Codex 发送方式设置" aria-label="Codex 发送方式设置">
+        <svg viewBox="0 0 24 24" style="width:12px;height:12px;"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      <div class="send-mode-menu" id="sendModeMenu" role="menu">
+        <button type="button" role="menuitemradio" data-codex-mode="prefill" aria-checked="true">
+          <span class="send-mode-dot">●</span>
+          <span id="codexModePrefillLabel">填入输入框（按回车发送）</span>
+        </button>
+        <button type="button" role="menuitemradio" data-codex-mode="auto_send" aria-checked="false">
+          <span class="send-mode-dot">○</span>
+          <span id="codexModeAutoLabel">点击直接发送（自动回车）</span>
+        </button>
+      </div>
+    </div>
   </div>
 </header>
 
@@ -718,8 +791,24 @@ const I18N = {
     shortcutsBtnTitle: '快捷键 (?)',
     sendAI: '发送给 AI',
     sendAICount: (n) => `发送给 AI (${n})`,
+    sendHost: (h) => `✓ 通知 ${h} 完成`,
+    sendHostCount: (h, n) => `● 发送给 ${h} (${n})`,
+    sendTarget: (h) => `发送给 ${h}`,
+    sendTargetCount: (h, n) => `发送给 ${h} (${n})`,
+    copyAI: '发送给 AI',
+    copyAICount: (n) => `发送给 AI (${n})`,
     sending: '发送中…',
     sendAITitle: '发送待改批注给 AI',
+    sendHostTitle: (h) => `已直连 ${h} — 点击一键直接发送批注`,
+    sendHostDoneTitle: (h) => `已直连 ${h} — 当前无待改项，点击通知 ${h} 审片通过/完成`,
+    sendTargetTitle: (h) => `点击直接发送到 ${h} 当前对话输入框（无需复制粘贴）`,
+    sendTargetAutoTitle: (h) => `点击后自动填入 ${h} 对话框并回车发送`,
+    codexModeCaretTitle: 'Codex 发送方式（填入输入框 / 点击直接发送）',
+    codexModePrefill: '填入输入框（按回车发送）',
+    codexModeAuto: '点击直接发送（自动回车）',
+    codexModeSwitchedPrefill: 'Codex 发送模式：填入输入框（按回车发送）',
+    codexModeSwitchedAuto: 'Codex 发送模式：点击直接发送（自动回车）',
+    copyAITitle: '提交批注给 AI（若未直连等待中的会话，将自动复制提示词兜底）',
     shortcutsTitle: '快捷键（PR / 达芬奇键位）',
     singleKeysOn: '单键快捷键：已开启',
     singleKeysOff: '单键快捷键：已关闭',
@@ -822,6 +911,13 @@ const I18N = {
     saveFailed: '保存失败，请点 ↻ 刷新重试',
     noAnnInFilter: '当前筛选下暂无批注',
     sentToAI: (n) => `已将 ${n} 条批注发送给 AI`,
+    sentToHost: (h, n) => `已直接发送 ${n} 条批注给 ${h}`,
+    sentToComposer: (h, n) => `已直达 ${h} 当前对话输入框（${n} 条批注，按回车即可发送）`,
+    sentAutoCodex: (h, n) => `已直接发送 ${n} 条批注到 ${h}`,
+    sentAutoPermNeeded: (h, n) => `已填入 ${h} 输入框（${n} 条批注）。自动回车需在「系统设置 → 隐私与安全性 → 辅助功能」授权，请先按回车发送`,
+    sentHostDone: (h) => `已通知 ${h} 审片完成`,
+    savedForClaudeHook: (n) => `已保存并复制 ${n} 条批注（在 Claude Code 里直接发任意消息也会自动注入）`,
+    copiedToAI: (n) => `已提交并复制 ${n} 条批注（当前无直连会话，请粘贴给 Codex / Claude）`,
     sendFailed: '发送失败，请点 ↻ 刷新重试',
     openCompareFail: '无法打开对比视频',
     compareBToast: (n) => `对比 B: ${n}`,
@@ -890,8 +986,24 @@ const I18N = {
     shortcutsBtnTitle: 'Shortcuts (?)',
     sendAI: 'Send to AI',
     sendAICount: (n) => `Send to AI (${n})`,
+    sendHost: (h) => `✓ Finish for ${h}`,
+    sendHostCount: (h, n) => `● Send to ${h} (${n})`,
+    sendTarget: (h) => `Send to ${h}`,
+    sendTargetCount: (h, n) => `Send to ${h} (${n})`,
+    copyAI: 'Send to AI',
+    copyAICount: (n) => `Send to AI (${n})`,
     sending: 'Sending…',
     sendAITitle: 'Send open annotations to AI',
+    sendHostTitle: (h) => `Connected to ${h} — click to send annotations directly`,
+    sendHostDoneTitle: (h) => `Connected to ${h} — 0 open notes; click to notify ${h} review is approved/done`,
+    sendTargetTitle: (h) => `Send directly to your active ${h} thread composer (no copy-paste)`,
+    sendTargetAutoTitle: (h) => `Fill your active ${h} composer and press Enter automatically`,
+    codexModeCaretTitle: 'Codex send mode (Prefill / Auto-send)',
+    codexModePrefill: 'Prefill composer (press Enter)',
+    codexModeAuto: 'Send immediately (auto Enter)',
+    codexModeSwitchedPrefill: 'Codex send mode: Prefill composer (press Enter)',
+    codexModeSwitchedAuto: 'Codex send mode: Send immediately (auto Enter)',
+    copyAITitle: 'Submit annotations to AI (copies prompt to clipboard if no live host is waiting)',
     shortcutsTitle: 'Shortcuts (Premiere / Resolve)',
     singleKeysOn: 'Single-key: ON',
     singleKeysOff: 'Single-key: OFF',
@@ -994,6 +1106,13 @@ const I18N = {
     saveFailed: 'Save failed — click ↻ Refresh to retry',
     noAnnInFilter: 'No annotations in current filter',
     sentToAI: (n) => `Sent ${n} annotation(s) to AI`,
+    sentToHost: (h, n) => `Sent ${n} annotation(s) directly to ${h}`,
+    sentToComposer: (h, n) => `Sent ${n} annotation(s) to ${h} composer — press Enter to run`,
+    sentAutoCodex: (h, n) => `Sent ${n} annotation(s) directly to ${h}`,
+    sentAutoPermNeeded: (h, n) => `Filled ${h} composer (${n} note(s)). Enable Accessibility in System Settings for auto-Enter, or press Enter now.`,
+    sentHostDone: (h) => `Notified ${h}: review complete`,
+    savedForClaudeHook: (n) => `Saved & copied ${n} annotation(s) (Claude Code also auto-injects them on your next message)`,
+    copiedToAI: (n) => `Submitted & copied ${n} annotation(s) (no live host waiting — paste into Codex / Claude)`,
     sendFailed: 'Send failed — click ↻ Refresh to retry',
     openCompareFail: 'Unable to open comparison video',
     compareBToast: (n) => `Compare B: ${n}`,
@@ -1090,7 +1209,9 @@ const liveDot = $('liveDot'), sessionSelect = $('sessionSelect'), btnOpenPicker 
   openPickerLabel = $('openPickerLabel'), btnCompare = $('btnCompare'), compareBtnLabel = $('compareBtnLabel'),
   btnRefresh = $('btnRefresh'), refreshBtnLabel = $('refreshBtnLabel'), exportWrap = $('exportWrap'),
   btnExport = $('btnExport'), exportBtnLabel = $('exportBtnLabel'), exportMenu = $('exportMenu'),
-  btnShortcuts = $('btnShortcuts'), btnSendToAI = $('btnSendToAI'), sendAILabel = $('sendAILabel'),
+  btnShortcuts = $('btnShortcuts'), sendWrap = $('sendWrap'), btnSendToAI = $('btnSendToAI'),
+  sendAILabel = $('sendAILabel'), btnSendModeCaret = $('btnSendModeCaret'), sendModeMenu = $('sendModeMenu'),
+  codexModePrefillLabel = $('codexModePrefillLabel'), codexModeAutoLabel = $('codexModeAutoLabel'),
   ffmpegBanner = $('ffmpegBanner'),
   corruptBanner = $('corruptBanner'), parentReviewBanner = $('parentReviewBanner'), toastEl = $('toast');
 // Composer & Comments Rail
@@ -1119,6 +1240,14 @@ let sessionId = null, sessionsList = [], annotations = [], serverBaseStates = {}
 let meta = { name: '', fps: 30, duration: 0, width: 1920, height: 1080, size_bytes: 0, mtime_ms: 0 };
 let lastKnownRev = '', pendingHotReloadStamp = '', annVersion = 0;
 let sidecarCorruptMsg = '', parentReview = null, prevSnapshot = null, activeParentAnnId = null;
+let aiWaiter = { active: false, host: '' }, hostTarget = { host: '', thread_id: '', mode: 'none' }, lastTargetSessionSeq = 0;
+let codexSendMode = (() => {
+  try {
+    return localStorage.getItem('va.codexSendMode') === 'auto_send' ? 'auto_send' : 'prefill';
+  } catch {
+    return 'prefill';
+  }
+})();
 let lastFfmpegStatus = null, ffmpegInstallRunning = false, ffmpegDismissed = false, ffmpegLastError = '', pendingFfmpegActivate = null;
 const transcodeSessions = new Set();
 
@@ -3316,12 +3445,74 @@ function renderParentReviewBanner() {
   parentReviewBanner.append(label, actions);
 }
 
+function isCodexModeUIActive() {
+  return !sidecarMode && hostTarget && hostTarget.host === 'Codex' && Boolean(hostTarget.thread_id);
+}
+
+function renderCodexSendModeMenu() {
+  const show = isCodexModeUIActive();
+  sendWrap.classList.toggle('codex-split', show);
+  if (!show) closeSendModeMenu();
+  btnSendModeCaret.title = t('codexModeCaretTitle');
+  btnSendModeCaret.setAttribute('aria-label', t('codexModeCaretTitle'));
+  codexModePrefillLabel.textContent = t('codexModePrefill');
+  codexModeAutoLabel.textContent = t('codexModeAuto');
+  sendModeMenu.querySelectorAll('button[data-codex-mode]').forEach((btn) => {
+    const active = btn.dataset.codexMode === codexSendMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    const dot = btn.querySelector('.send-mode-dot');
+    if (dot) dot.textContent = active ? '●' : '○';
+  });
+}
+
+function updateSendButtonUI(openCount = annotations.filter((a) => a.status === 'open').length) {
+  const canFinishReview = !sidecarMode && Boolean(aiWaiter && aiWaiter.active) && Boolean(sessionId);
+  btnSendToAI.disabled = Boolean(sidecarCorruptMsg) || (openCount === 0 && !canFinishReview);
+  renderCodexSendModeMenu();
+  if (sidecarMode) {
+    sendAILabel.textContent = openCount > 0 ? t('sendAICount', openCount) : t('sendAI');
+    btnSendToAI.title = t('sendAITitle');
+  } else if (aiWaiter && aiWaiter.active) {
+    const host = aiWaiter.host || 'AI';
+    sendAILabel.textContent = openCount > 0 ? t('sendHostCount', host, openCount) : t('sendHost', host);
+    btnSendToAI.title = openCount > 0 ? t('sendHostTitle', host) : t('sendHostDoneTitle', host);
+  } else if (hostTarget && hostTarget.host && hostTarget.thread_id) {
+    const host = hostTarget.host;
+    sendAILabel.textContent = openCount > 0 ? t('sendTargetCount', host, openCount) : t('sendTarget', host);
+    btnSendToAI.title = codexSendMode === 'auto_send' ? t('sendTargetAutoTitle', host) : t('sendTargetTitle', host);
+  } else {
+    sendAILabel.textContent = openCount > 0 ? t('copyAICount', openCount) : t('copyAI');
+    btnSendToAI.title = t('copyAITitle');
+  }
+}
+
+function syncAiWaiter(next) {
+  if (sidecarMode) return;
+  const active = Boolean(next && next.active);
+  const host = active ? String(next.host || 'AI') : '';
+  if (aiWaiter.active !== active || aiWaiter.host !== host) {
+    aiWaiter = { active, host };
+    updateSendButtonUI();
+  }
+}
+
+function syncHostTarget(next) {
+  if (sidecarMode) return;
+  const host = String(next?.host || '');
+  const threadId = String(next?.thread_id || '');
+  const mode = String(next?.mode || 'none');
+  if (hostTarget.host !== host || hostTarget.thread_id !== threadId || hostTarget.mode !== mode) {
+    hostTarget = { host, thread_id: threadId, mode };
+    updateSendButtonUI();
+  }
+}
+
 function renderComments() {
   renderParentReviewBanner();
   const openCount = annotations.filter((a) => a.status === 'open').length;
   countPill.textContent = String(annotations.length);
-  btnSendToAI.disabled = Boolean(sidecarCorruptMsg) || openCount === 0;
-  sendAILabel.textContent = openCount > 0 ? t('sendAICount', openCount) : t('sendAI');
+  updateSendButtonUI(openCount);
   btnExport.disabled = exportInFlight || !sessionId || annotations.length === 0 || Boolean(sidecarCorruptMsg);
   exportBtnLabel.textContent = exportInFlight ? t('exporting') : t('export');
 
@@ -3598,19 +3789,13 @@ async function submitComment() {
 
 async function sendBatchToAI() {
   const openItems = annotations.filter((a) => a.status === 'open');
-  if (!openItems.length || !sessionId) return;
+  const finishOnly = openItems.length === 0 && !sidecarMode && Boolean(aiWaiter?.active);
+  if ((!openItems.length && !finishOnly) || !sessionId) return;
   btnSendToAI.disabled = true;
   sendAILabel.textContent = t('sending');
   try {
     const saved = await persistAnnotations();
     if (!saved) throw new Error('persist failed');
-    const res = await apiFetch('/api/session-submit', {
-      method: 'POST',
-      body: JSON.stringify({ sid: sessionId, conversationId: currentConvId }),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = await res.json();
-    if (body.rev) lastKnownRev = body.rev;
 
     const lines = openItems.map((a, i) => `${i + 1}. [${fmtAnnRef(a)}] ${a.text}`);
     const msg = lang === 'en'
@@ -3623,6 +3808,19 @@ async function sendBatchToAI() {
         lines.join('\n') +
         `\n\n请调用 \`list_annotations\` 和 \`extract_annotation_frames\` 查看对应帧截图，逐项修改后用 \`update_annotation_status\` 标为 \`needs_review\`（待我验收）；若渲染生成了新视频文件，请调用 \`open_video_annotator\` 并传入 \`parent_video_path\` 关联旧版。`;
 
+    const res = await apiFetch('/api/session-submit', {
+      method: 'POST',
+      body: JSON.stringify({
+        sid: sessionId,
+        conversationId: currentConvId,
+        message: openItems.length > 0 ? msg : '',
+        codex_send_mode: isCodexModeUIActive() ? codexSendMode : 'prefill',
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json();
+    if (body.rev) lastKnownRev = body.rev;
+
     if (sidecarMode && window.sidecar) {
       const agentApi = window.sidecar.agent || window.sidecar;
       if (currentConvId && typeof agentApi.sendMessage === 'function') {
@@ -3630,10 +3828,50 @@ async function sendBatchToAI() {
       } else if (typeof agentApi.startConversation === 'function') {
         await agentApi.startConversation(msg, `Video Annotations: ${meta.name}`);
       }
-    } else if (navigator.clipboard) {
-      await navigator.clipboard.writeText(msg);
+      showToast(t('sentToAI', openItems.length));
+    } else if (body.delivered && body.delivery_mode === 'codex_auto_send') {
+      const host = body.delivery_host || 'Codex';
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(msg).catch(() => {});
+      }
+      showToast(t('sentAutoCodex', host, openItems.length));
+    } else if (body.delivered && body.delivery_mode === 'codex_deeplink') {
+      const host = body.delivery_host || 'Codex';
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(msg).catch(() => {});
+      }
+      showToast(
+        body.auto_send_permission_needed
+          ? t('sentAutoPermNeeded', host, openItems.length)
+          : t('sentToComposer', host, openItems.length)
+      );
+    } else if (body.delivered) {
+      const host = body.delivery_host || 'AI';
+      syncAiWaiter({ active: false, host: '' });
+      showToast(openItems.length > 0 ? t('sentToHost', host, openItems.length) : t('sentHostDone', host));
+    } else if (!finishOnly) {
+      let copied = false;
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(msg);
+          copied = true;
+        } catch {}
+      }
+      if (!copied) {
+        const ta = document.createElement('textarea');
+        ta.value = msg;
+        ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;left:-9999px;';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch {}
+        ta.remove();
+      }
+      showToast(
+        hostTarget && hostTarget.host === 'Claude'
+          ? t('savedForClaudeHook', openItems.length)
+          : t('copiedToAI', openItems.length)
+      );
     }
-    showToast(t('sentToAI', openItems.length));
   } catch {
     showToast(t('sendFailed'));
   } finally {
@@ -3745,6 +3983,11 @@ async function activateSession({
   pendingFfmpegActivate = null;
 
   sessionsList = Array.isArray(data.sessions) ? data.sessions : [];
+  if (data.ai_waiter) syncAiWaiter(data.ai_waiter);
+  if (data.host_target) syncHostTarget(data.host_target);
+  if (typeof data.target_session_seq === 'number' && data.target_session_seq > lastTargetSessionSeq) {
+    lastTargetSessionSeq = data.target_session_seq;
+  }
   lastKnownRev = data.rev || '';
   pendingHotReloadStamp = '';
   handleFfmpegStatus(data.ffmpeg_status);
@@ -3896,6 +4139,22 @@ async function checkExternalRev() {
     const st = await res.json();
     if (sessionId !== sidAtStart || activateAbort) return;
     setLiveDot('ok');
+    if (st.ai_waiter) syncAiWaiter(st.ai_waiter);
+    if (st.host_target) syncHostTarget(st.host_target);
+    if (
+      !sidecarMode &&
+      st.target_session_id &&
+      typeof st.target_session_seq === 'number' &&
+      st.target_session_seq > lastTargetSessionSeq &&
+      !hasDirtyDraft()
+    ) {
+      lastTargetSessionSeq = st.target_session_seq;
+      if (st.target_session_id !== sidAtStart) {
+        closePicker();
+        await activateSession({ sid: st.target_session_id });
+        return;
+      }
+    }
     if (!lastKnownRev) { lastKnownRev = st.rev || ''; return; }
     if (st.rev === lastKnownRev) return;
 
@@ -3969,7 +4228,9 @@ let pickerTarget = 'main';
 let currentBrowseDir = '';
 
 async function getWorkspaceUrisFast() {
-  if (!window.sidecar?.getWorkspaceUris) return [];
+  if (!window.sidecar?.getWorkspaceUris) {
+    return Array.isArray(window.__VA_WORKSPACES__) ? window.__VA_WORKSPACES__ : [];
+  }
   try {
     return await Promise.race([
       window.sidecar.getWorkspaceUris(),
@@ -4202,6 +4463,12 @@ function closeExportMenu() {
   btnExport.setAttribute('aria-expanded', 'false');
 }
 
+function closeSendModeMenu() {
+  if (!sendModeMenu) return;
+  sendModeMenu.classList.remove('open');
+  btnSendModeCaret?.setAttribute('aria-expanded', 'false');
+}
+
 async function runExport(format) {
   closeExportMenu();
   if (exportInFlight || !sessionId || !annotations.length) return;
@@ -4243,8 +4510,26 @@ exportMenu.addEventListener('click', (e) => {
   if (!btn) return;
   runExport(btn.dataset.export);
 });
+btnSendModeCaret.onclick = (e) => {
+  e.stopPropagation();
+  closeExportMenu();
+  const open = !sendModeMenu.classList.contains('open');
+  sendModeMenu.classList.toggle('open', open);
+  btnSendModeCaret.setAttribute('aria-expanded', open ? 'true' : 'false');
+};
+sendModeMenu.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-codex-mode]');
+  if (!btn) return;
+  const next = btn.dataset.codexMode === 'auto_send' ? 'auto_send' : 'prefill';
+  codexSendMode = next;
+  try { localStorage.setItem('va.codexSendMode', next); } catch {}
+  closeSendModeMenu();
+  updateSendButtonUI();
+  showToast(next === 'auto_send' ? t('codexModeSwitchedAuto') : t('codexModeSwitchedPrefill'));
+});
 document.addEventListener('click', (e) => {
   if (exportMenu.classList.contains('open') && !exportWrap.contains(e.target)) closeExportMenu();
+  if (sendModeMenu.classList.contains('open') && !sendWrap.contains(e.target)) closeSendModeMenu();
 });
 commentInput.addEventListener('input', updateComposerControls);
 commentInput.addEventListener('keydown', (e) => {
@@ -4282,7 +4567,7 @@ function applyLanguage() {
   exportMenu.querySelector('button[data-export="srt"]').textContent = t('exportSrt');
   exportMenu.querySelector('button[data-export="burned_mp4"]').textContent = t('exportMp4');
   btnShortcuts.title = t('shortcutsBtnTitle');
-  btnSendToAI.title = t('sendAITitle');
+  updateSendButtonUI();
   compareTagA.textContent = t('compareA');
   if (cmp.sid) compareTagB.textContent = t('compareB', cmp.name);
   btnCompareDiff.title = t('compareDiffTitle');
@@ -4488,7 +4773,8 @@ async function boot() {
   applyLanguage();
   fitVideoFrame();
   refreshLayoutCache();
-  const requestedSid = new URLSearchParams(window.location.search).get('session') || '';
+  const qs = new URLSearchParams(window.location.search);
+  const requestedSid = qs.get('sid') || qs.get('session') || '';
   await activateSession({ sid: requestedSid });
   if (!sessionId) openVideoPicker();
 }

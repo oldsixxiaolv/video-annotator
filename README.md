@@ -6,8 +6,9 @@
 [![Release](https://img.shields.io/github/v/release/oldsixxiaolv/video-annotator)](https://github.com/oldsixxiaolv/video-annotator/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933.svg)](https://nodejs.org/)
+[![Mentioned in Awesome Antigravity Plugins](https://awesome.re/mentioned-badge.svg)](https://github.com/biTQ-m/awesome-antigravity-plugins)
 
-Frame-accurate video review plugin for **Google Antigravity** — draw boxes & arrows on exact frames, send visual evidence packs to AI, and A/B split-compare renders locally. Pure Node.js (`>= 20`), zero npm/Python dependencies, and **one-click user-confirmed portable FFmpeg setup** on **Windows, macOS, and Linux**.
+Frame-accurate video review plugin & local workbench for **Google Antigravity, Claude Code, and OpenAI Codex CLI** — draw boxes & arrows on exact frames, send visual evidence packs to AI, and A/B split-compare renders locally. Pure Node.js (`>= 20`), zero npm/Python dependencies, and **one-click user-confirmed portable FFmpeg setup** on **Windows, macOS, and Linux**.
 
 ![Video Annotator Live Workflow Demo](./assets/demo-live.webp)
 
@@ -25,24 +26,49 @@ Frame-accurate video review plugin for **Google Antigravity** — draw boxes & a
 
 ---
 
-## 🚀 Install (Google Antigravity)
+## 🚀 Install
 
-### Option 1 — Paste One Sentence into Antigravity Chat (Recommended)
+### Google Antigravity (Native Right-Pane Sidecar)
+
+**Option 1 — Paste One Sentence into Antigravity Chat (Recommended)**
 > Install this repository into my Antigravity global plugins directory and enable its Sidecar: `https://github.com/oldsixxiaolv/video-annotator`
 
-### Option 2 — CLI or Release ZIP
+**Option 2 — CLI or Release ZIP**
 ```bash
 agy plugin install https://github.com/oldsixxiaolv/video-annotator
 ```
-*(Or download `video-annotator-v0.7.5.zip` from [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) and extract to `~/.gemini/config/plugins/video-annotator/` on macOS/Linux, or `%USERPROFILE%\.gemini\config\plugins\video-annotator\` on Windows.)*
+*(Or download `video-annotator-v0.8.0.zip` from [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest) and extract to `~/.gemini/config/plugins/video-annotator/` on macOS/Linux, or `%USERPROFILE%\.gemini\config\plugins\video-annotator\` on Windows.)*
+
+### Claude Code, Claude Desktop & OpenAI Codex (CLI + Desktop App)
+
+Clone or download this repository, then run the built-in zero-dependency setup CLI (registers the user-scoped MCP server with the absolute `node` path so GUI desktop apps work without shell `PATH`, and installs the `video-annotator` skill; supports `--dry-run` and `--uninstall`):
+
+```bash
+git clone https://github.com/oldsixxiaolv/video-annotator.git
+cd video-annotator
+
+# Configure Claude Code, Claude Desktop, Codex (CLI + Desktop), or all at once:
+node bin/video-annotator.mjs setup claude
+node bin/video-annotator.mjs setup claude-desktop
+node bin/video-annotator.mjs setup codex
+# or configure everything detected on your machine:
+node bin/video-annotator.mjs setup all
+```
+
+- **Claude Code Native Plugin**: This repo also ships `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.claude-plugin/mcp.json`, and a `UserPromptSubmit` hook (`.claude-plugin/hooks.json`) validated with `claude plugin validate --strict .`.
+- **OpenAI Codex Plugin**: Ships `.codex-plugin/plugin.json` + `.codex-plugin/mcp.json` alongside `codex mcp add` + `~/.codex/skills/video-annotator`.
+- **Standalone Localhost Mode (any agent or manual review)**:
+  ```bash
+  node bin/video-annotator.mjs open ./demo.mp4
+  ```
 
 ---
 
 ## 🎬 3-Step Workflow
 
-1. **Open Video** — Click **`+` → `Plugins > Video Annotator`** in the right pane and pick any local video (active workspace, external SSD/USB drive, folder browser, or native file dialog).
-2. **Annotate Frames** — Pause on any frame (`Space` or `←`/`→`), drag on the video to draw a **Box / Arrow**, write your edit note, and click **`Send to AI`**.
-3. **Verify A/B** — AI inspects your exact annotated PNG frames, edits or renders `v2`, and marks items **`Needs Review`**. Drag the `⇄` A/B split slider to verify and click **`✓ Approve`**.
+1. **Open Video** — In **Antigravity**, click **`+` → `Plugins > Video Annotator`** in the right pane; in **Codex Desktop**, it opens directly inside Codex's built-in In-App Browser (`codex://threads/<id>?browserUrl=...`); in **Claude / terminal CLI**, `open_video_annotator` (or `node bin/video-annotator.mjs open ./demo.mp4 --wait`) opens the local workbench (`http://127.0.0.1:<port>`).
+2. **Annotate & 1-Click Send** — Pause on any frame (`Space` or `←`/`→`), drag on the video to draw a **Box / Arrow**, write your edit note, and click **`Send to AI`**: Antigravity sends via Sidecar SDK; **Codex / Claude** live waiters wake up immediately, and in **Codex Desktop** clicking **Send to Codex** anytime also projects the prompt directly into your active thread composer (`codex://threads/<id>?prompt=...`) with **zero copy-paste**.
+3. **Verify A/B** — AI inspects your exact annotated PNG frames (`image_path`, `crop_path`, `filmstrip_path`), edits or renders `v2`, self-verifies via `BEFORE | AFTER | 4x DIFF`, and marks items **`Needs Review`**. Drag the `⇄` A/B split slider to verify and click **`✓ Approve`**.
 
 ---
 

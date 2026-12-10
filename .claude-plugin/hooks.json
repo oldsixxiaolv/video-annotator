@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pre_invocation_hook.mjs\"",
+            "timeout": 8
+          }
+        ]
+      }
+    ]
+  }
+}

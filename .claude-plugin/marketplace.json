@@ -1,0 +1,20 @@
+{
+  "name": "video-annotator",
+  "description": "Frame-accurate video annotation workbench for Claude Code",
+  "owner": {
+    "name": "oldsixxiaolv",
+    "url": "https://github.com/oldsixxiaolv"
+  },
+  "plugins": [
+    {
+      "name": "video-annotator",
+      "description": "Minimal frame-accurate video annotation workbench: draw boxes and arrows, compare A/B cuts, and send the marked frames to the agent.",
+      "version": "0.8.0",
+      "source": "./",
+      "author": {
+        "name": "oldsixxiaolv",
+        "url": "https://github.com/oldsixxiaolv"
+      }
+    }
+  ]
+}

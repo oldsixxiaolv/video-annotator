@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "video-annotator": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp_server/server.mjs"
+      ],
+      "env": {
+        "VIDEO_ANNOTATOR_MODE": "standalone"
+      }
+    }
+  }
+}

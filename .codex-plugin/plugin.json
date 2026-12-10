@@ -1,0 +1,48 @@
+{
+  "name": "video-annotator",
+  "version": "0.8.0",
+  "description": "Frame-accurate video annotation workbench: draw boxes and arrows, compare A/B cuts, and send the marked frames to the agent.",
+  "author": {
+    "name": "oldsixxiaolv",
+    "url": "https://github.com/oldsixxiaolv"
+  },
+  "homepage": "https://github.com/oldsixxiaolv/video-annotator#readme",
+  "repository": "https://github.com/oldsixxiaolv/video-annotator",
+  "license": "MIT",
+  "keywords": [
+    "video",
+    "annotation",
+    "review",
+    "frame-accurate",
+    "ffmpeg",
+    "mcp",
+    "media"
+  ],
+  "skills": "./skills/",
+  "hooks": {},
+  "mcpServers": "./.codex-plugin/mcp.json",
+  "interface": {
+    "displayName": "Video Annotator",
+    "shortDescription": "Frame-accurate video review with boxes, arrows, and A/B compare",
+    "longDescription": "Open a local video, draw boxes and arrows on exact frames, and hand those notes to the agent. The agent inspects the marked frames, applies the edit, and links the next cut for side-by-side acceptance.",
+    "developerName": "oldsixxiaolv",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Open this video in the annotator so I can mark frames",
+      "Read my open video annotations and apply the edits",
+      "Export the annotations to Markdown and SRT"
+    ],
+    "websiteURL": "https://github.com/oldsixxiaolv/video-annotator#readme",
+    "privacyPolicyURL": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+    "termsOfServiceURL": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+    "brandColor": "#3B82F6",
+    "composerIcon": "./logo.svg",
+    "logo": "./logo.svg",
+    "screenshots": []
+  }
+}

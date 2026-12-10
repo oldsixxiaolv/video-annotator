@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
- * Fast single-process Node PreInvocation hook (<12ms cold start, zero Python spawn).
- * Auto-injects open video annotations for the active conversation once per unique state fingerprint.
+ * Fast single-process annotation hook (<15ms when there is nothing to inject).
+ * Antigravity PreInvocation: { injectSteps: [{ systemMessage }] }, deduped by conversationId.
+ * Claude Code UserPromptSubmit: { hookSpecificOutput.additionalContext }, deduped by claude:<session_id>.
  */
-import { existsSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
+import { safeRegularFileStat } from '../lib/fs_atomic.mjs';
 import { formatTimecode } from '../lib/timecode.mjs';
 import {
   clearHookDelivered,
@@ -14,7 +16,10 @@ import {
   resolveDataDir,
   SharedSessionRegistry,
 } from '../lib/registry.mjs';
-import { AnnotationStore } from '../lib/store.mjs';
+import { AnnotationStore, annotationsPathFor } from '../lib/store.mjs';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_HOOK_PREVIEW = 10;
 
 function formatItemLine(idx, item) {
   const t0 = formatTimecode(Number(item.time) || 0);
@@ -33,6 +38,212 @@ function formatItemLine(idx, item) {
   return `${idx}. [${tc}${extras}] ${String(item.text || '').trim()}`;
 }
 
+function buildSystemMessage(entry, openItems) {
+  const lines = openItems.slice(0, MAX_HOOK_PREVIEW).map((item, i) => formatItemLine(i + 1, item));
+  if (openItems.length > MAX_HOOK_PREVIEW) {
+    lines.push(`... (+${openItems.length - MAX_HOOK_PREVIEW} more open items — call \`list_annotations\` for full list)`);
+  }
+  const count = openItems.length;
+  const plural = count === 1 ? 'Comment' : 'Comments';
+  const videoName = String(entry.meta?.name || basename(entry.video_path));
+  return (
+    `[💬 ${count} ${plural} · ${videoName}]\n` +
+    `The user has ${count} open video annotation(s) in Video Annotator for \`${entry.video_path}\`:\n` +
+    lines.join('\n') +
+    '\n\nCall `list_annotations` and `extract_annotation_frames` to inspect the exact frames, red boxes, and arrows, ' +
+    'apply the requested changes if asked, and mark completed items `needs_review` via `update_annotation_status` (or pass `parent_video_path` to `open_video_annotator` if you rendered a new revision file).'
+  );
+}
+
+function promptAlreadyAddresses(text) {
+  const input = String(text || '');
+  return input.includes('请处理我在视频中提交的') || input.includes('Please address the video annotations');
+}
+
+function writeEmpty() {
+  process.stdout.write('{}\n');
+}
+
+function isClaudeUserPromptSubmit(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  if (payload.hook_event_name === 'UserPromptSubmit') return true;
+  return Boolean(payload.session_id) && typeof payload.prompt === 'string' && !payload.conversationId;
+}
+
+function canonicalPath(p) {
+  const abs = resolve(p);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
+function pathInside(root, target) {
+  const a = canonicalPath(root);
+  const b = canonicalPath(target);
+  const rel = process.platform === 'win32' ? relative(a.toLowerCase(), b.toLowerCase()) : relative(a, b);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+function loadOpen(session) {
+  const fps = Number(session.fps) || 30;
+  try {
+    const doc = new AnnotationStore(session.video_path, fps).loadDocumentSync();
+    const openItems = (doc.annotations || []).filter((item) => item && item.status === 'open');
+    if (!openItems.length) return null;
+    return {
+      entry: {
+        session_id: session.session_id,
+        video_path: session.video_path,
+        meta: { fps, name: session.name || basename(session.video_path) },
+      },
+      openItems,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Prefer a cwd-local session that still has open notes. Otherwise the latest
+ * session whose annotation file changed in the last 24h and still has open notes.
+ */
+function pickClaudeSession(reg, cwd) {
+  const sessions = reg.listSessionsSync().sessions || [];
+  if (!sessions.length) return null;
+  const now = Date.now();
+  const cwdResolved = cwd ? resolve(cwd) : '';
+  const inCwd = [];
+  const recent = [];
+  for (const session of sessions) {
+    const st = safeRegularFileStat(annotationsPathFor(session.video_path));
+    if (!st) continue;
+    const inside = cwdResolved ? pathInside(cwdResolved, session.video_path) : false;
+    const fresh = now - st.mtimeMs <= DAY_MS;
+    if (!inside && !fresh) continue;
+    const row = { session, mtime: st.mtimeMs };
+    if (inside) inCwd.push(row);
+    if (fresh) recent.push(row);
+  }
+  const pools = cwdResolved ? [inCwd, recent] : [recent];
+  for (const pool of pools) {
+    pool.sort(
+      (a, b) => b.mtime - a.mtime || String(b.session.opened_at).localeCompare(String(a.session.opened_at))
+    );
+    for (const row of pool) {
+      const found = loadOpen(row.session);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+async function emitClaude(dedupKey, fingerprint, dataDir, sysMsg) {
+  process.stdout.write(
+    `${JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'UserPromptSubmit',
+        additionalContext: sysMsg,
+      },
+    })}\n`
+  );
+  try {
+    await recordHookDelivered(dedupKey, fingerprint, dataDir);
+  } catch {
+    // The injection line is already on stdout. A second "{}" would corrupt it.
+  }
+}
+
+async function handleClaude(payload) {
+  const sessionId = String(payload.session_id || '').trim();
+  if (!sessionId) {
+    writeEmpty();
+    return;
+  }
+  const dedupKey = `claude:${sessionId}`;
+  const dataDir = resolveDataDir();
+  if (!existsSync(join(dataDir, 'sessions.json'))) {
+    writeEmpty();
+    return;
+  }
+
+  const found = pickClaudeSession(new SharedSessionRegistry(), String(payload.cwd || '').trim());
+  if (!found) {
+    const delivered = readHookDelivered(dataDir);
+    if (dedupKey in delivered) await clearHookDelivered(dedupKey, dataDir);
+    writeEmpty();
+    return;
+  }
+
+  const fingerprint = computeOpenFingerprint(found.entry.session_id, found.openItems);
+  if (readHookDelivered(dataDir)[dedupKey] === fingerprint) {
+    writeEmpty();
+    return;
+  }
+  if (promptAlreadyAddresses(payload.prompt)) {
+    await recordHookDelivered(dedupKey, fingerprint, dataDir);
+    writeEmpty();
+    return;
+  }
+  await emitClaude(dedupKey, fingerprint, dataDir, buildSystemMessage(found.entry, found.openItems));
+}
+
+async function handleAntigravity(payload) {
+  const convId = String(payload.conversationId || '').trim();
+  if (!convId) {
+    writeEmpty();
+    return;
+  }
+
+  const dataDir = resolveDataDir();
+  const sessionsFile = join(dataDir, 'sessions.json');
+  if (!existsSync(sessionsFile)) {
+    writeEmpty();
+    return;
+  }
+
+  const reg = new SharedSessionRegistry(sessionsFile);
+  const entry = reg.getConversationSessionSync(convId);
+  if (!entry || !entry.session_id || !entry.video_path) {
+    writeEmpty();
+    return;
+  }
+
+  const fps = Number(entry.meta?.fps) || 30.0;
+  const store = new AnnotationStore(entry.video_path, fps);
+  const doc = store.loadDocumentSync();
+  const openItems = (doc.annotations || []).filter((item) => item && item.status === 'open');
+
+  if (openItems.length === 0) {
+    await clearHookDelivered(convId, dataDir);
+    writeEmpty();
+    return;
+  }
+
+  const fingerprint = computeOpenFingerprint(entry.session_id, openItems);
+  const delivered = readHookDelivered(dataDir);
+  if (delivered[convId] === fingerprint) {
+    writeEmpty();
+    return;
+  }
+
+  if (promptAlreadyAddresses(payload.lastUserInput)) {
+    await recordHookDelivered(convId, fingerprint, dataDir);
+    writeEmpty();
+    return;
+  }
+
+  process.stdout.write(
+    `${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: buildSystemMessage(entry, openItems) } }] })}\n`
+  );
+  try {
+    await recordHookDelivered(convId, fingerprint, dataDir);
+  } catch {
+    // Same as the Claude path: never append a second JSON line after a successful injection.
+  }
+}
+
 async function main() {
   try {
     const chunks = [];
@@ -41,75 +252,13 @@ async function main() {
     }
     const rawIn = Buffer.concat(chunks).toString('utf-8').trim();
     const payload = rawIn ? JSON.parse(rawIn) : {};
-    const convId = String(payload.conversationId || '').trim();
-    if (!convId) {
-      process.stdout.write('{}\n');
+    if (isClaudeUserPromptSubmit(payload)) {
+      await handleClaude(payload);
       return;
     }
-
-    const dataDir = resolveDataDir();
-    const sessionsFile = join(dataDir, 'sessions.json');
-    if (!existsSync(sessionsFile)) {
-      process.stdout.write('{}\n');
-      return;
-    }
-
-    const reg = new SharedSessionRegistry(sessionsFile);
-    const entry = reg.getConversationSessionSync(convId);
-    if (!entry || !entry.session_id || !entry.video_path) {
-      process.stdout.write('{}\n');
-      return;
-    }
-
-    const fps = Number(entry.meta?.fps) || 30.0;
-    const videoName = String(entry.meta?.name || basename(entry.video_path));
-    const store = new AnnotationStore(entry.video_path, fps);
-    const doc = store.loadDocumentSync();
-    const openItems = (doc.annotations || []).filter((a) => a && a.status === 'open');
-
-    if (openItems.length === 0) {
-      await clearHookDelivered(convId, dataDir);
-      process.stdout.write('{}\n');
-      return;
-    }
-
-    const fingerprint = computeOpenFingerprint(entry.session_id, openItems);
-    const delivered = readHookDelivered(dataDir);
-    if (delivered[convId] === fingerprint) {
-      process.stdout.write('{}\n');
-      return;
-    }
-
-    const lastInput = String(payload.lastUserInput || '');
-    if (
-      lastInput.includes('请处理我在视频中提交的') ||
-      lastInput.includes('Please address the video annotations')
-    ) {
-      await recordHookDelivered(convId, fingerprint, dataDir);
-      process.stdout.write('{}\n');
-      return;
-    }
-
-    const MAX_HOOK_PREVIEW = 10;
-    const lines = openItems.slice(0, MAX_HOOK_PREVIEW).map((item, i) => formatItemLine(i + 1, item));
-    if (openItems.length > MAX_HOOK_PREVIEW) {
-      lines.push(`... (+${openItems.length - MAX_HOOK_PREVIEW} more open items — call \`list_annotations\` for full list)`);
-    }
-    const count = openItems.length;
-    const plural = count === 1 ? 'Comment' : 'Comments';
-    const sysMsg =
-      `[💬 ${count} ${plural} · ${videoName}]\n` +
-      `The user has ${count} open video annotation(s) in Video Annotator for \`${entry.video_path}\`:\n` +
-      lines.join('\n') +
-      '\n\nCall `list_annotations` and `extract_annotation_frames` to inspect the exact frames, red boxes, and arrows, ' +
-      'apply the requested changes if asked, and mark completed items `needs_review` via `update_annotation_status` (or pass `parent_video_path` to `open_video_annotator` if you rendered a new revision file).';
-
-    process.stdout.write(
-      `${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: sysMsg } }] })}\n`
-    );
-    await recordHookDelivered(convId, fingerprint, dataDir);
+    await handleAntigravity(payload);
   } catch {
-    process.stdout.write('{}\n');
+    writeEmpty();
   }
 }
 

@@ -1,35 +1,72 @@
 ---
 name: video-annotator
-description: Handle frame-accurate video review annotations submitted from Antigravity's right-pane Video Annotator Sidecar (`Plugins > Video Annotator`), inspect annotated keyframes with red bounding boxes and directional arrows, apply requested video edits, resolve items, or export review deliverables.
+description: Frame-accurate video review for Antigravity, Claude Code, and Codex. Inspect boxes and arrows, apply the requested edits, and hand the revision back for acceptance.
 ---
 
 # Video Annotator
 
-`Video Annotator` runs as a global right-pane **Sidecar** (`Plugins > Video Annotator`, `sidecar://video-annotator/workbench/`).
+The same five MCP tools work in every host: `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, and `export_annotations`.
 
-## How It Works
+## Google Antigravity
 
-### 1. User opens & picks any video directly in the right pane (no AI link needed)
-- In **any** Antigravity window, the user clicks **`Plugins > Video Annotator`** in the right pane and chooses whichever local video they want directly inside the workbench (via **最近视频 / Recent Videos**, **浏览本地文件夹 / Browse Folders**, **系统文件弹窗 / System Dialog**, or pasting a path). The user does **not** need to ask the AI to open a video or wait for a link.
-- Every time the user adds an annotation (`加入批注 / Add Note` or `Cmd/Ctrl+Enter`), the Sidecar calls `window.sidecar.ui.addArtifactComment(...)`, which attaches a native **`🗨️ Comment`** chip into the user's chat input box.
-- When finished annotating, the user can either:
-  - Press `Enter` in the chat input box (sending any message; a `PreInvocation` hook automatically injects any unsubmitted open annotations for this conversation without duplicating items already submitted), or
-  - Click **发送给 AI / Send to AI** inside the workbench (`window.sidecar.agent.sendMessage`).
-- *(Optional)* Only call `open_video_annotator(video_path)` if the user explicitly asks in chat to load or refresh a video file in the Sidecar (`video_path` may also be omitted to reopen the active workspace/conversation session); if you do, include `[Video Annotator](sidecar://video-annotator/workbench/)` so they can focus the pane with one click. Never pre-populate unsolicited draft annotations.
+The workbench is a global right-pane Sidecar: `Plugins > Video Annotator`, `sidecar://video-annotator/workbench/`.
 
-### 2. Inspect annotations and act on them
-Whenever the user sends video `🗨️ Comment` chips, submits via **发送给 AI / Send to AI**, or triggers `PreInvocation` injection:
-1. Call `list_annotations(video_path, status="open")` to fetch structured timestamps, exact integer frames, optional end ranges, normalized bounding boxes (`box: { x, y, w, h }` in `[0, 1]`), and directional arrows (`arrow: { x1, y1, x2, y2 }` in `[0, 1]`, where `(x1, y1)` is the tail/origin and `(x2, y2)` is the arrowhead tip/target).
-2. Call `extract_annotation_frames(video_path, status="open")` to render exact PNG frames with red bounding boxes and directional arrows (plus automatic 1:1 un-tinted `crop_path` for sub-screen boxes and 4-frame `filmstrip_path` for `[time, end_time]` motion spans).
-3. Visually inspect every extracted PNG (`image_path`, `crop_path`, `filmstrip_path`) with `read_file` before proposing or applying edits so spatial and temporal references match the frame.
-4. Apply the requested edits, self-verify, and hand back for user acceptance:
-   - After re-rendering (whether in-place or to `v2.mp4`), call `extract_annotation_frames(video_path, compare_with_previous=true)` and inspect `diff_path` (`BEFORE | AFTER | 4x DIFF`) to confirm the target region actually changed without unintended regressions.
-   - Mark fixed annotations as `status="needs_review"` in one atomic call via `update_annotation_status(video_path, updates=[{ annotation_id, status: "needs_review", resolution_note }])` (or single `annotation_id` + `status`).
-   - If you rendered a **new output video file** (e.g. `v2.mp4` derived from `v1.mp4`), call `open_video_annotator(video_path=".../v2.mp4", parent_video_path=".../v1.mp4")` so the Sidecar links the revision lineage and launches one-click side-by-side A/B acceptance review! (In-place re-renders automatically hot-reload and link against the pre-render snapshot for A/B compare.)
-- **Done when**: every open annotation is inspected, acted on, and marked `needs_review` (with `parent_video_path` linked if a new revision file was produced).
+- The user picks any local video in the pane (Recent Videos, Browse Folders, System Dialog, or a pasted path). They do not need to ask for a link first.
+- Each saved note calls `window.sidecar.ui.addArtifactComment(...)` and drops a native `🗨️ Comment` chip into the chat input.
+- Sending any chat message runs the `PreInvocation` hook, which injects open annotations for this conversation once per fingerprint. **发送给 AI / Send to AI** (`window.sidecar.agent.sendMessage`) submits them directly.
+- Call `open_video_annotator(video_path)` only when the user asks to load or refresh a file, or when you rendered a new revision. Omit `video_path` to reopen the active session. Include `[Video Annotator](sidecar://video-annotator/workbench/)` so they can focus the pane. Never pre-populate unsolicited draft annotations.
 
-### 3. Export deliverables
+## Claude Code, Claude Desktop, and OpenAI Codex (CLI + Desktop)
+
+There is no Antigravity Sidecar. The workbench runs on a local loopback URL (`http://127.0.0.1:<port>/?sid=...`).
+
+### 1. Prefer the host's built-in browser first (Codex Desktop `iab` / Claude Desktop Preview)
+
+When running inside **Codex Desktop (`Codex.app`)** with its built-in In-App Browser (`iab` / `@Browser` via `cua_repl`), or **Claude Desktop** with a built-in preview/browser pane, **do NOT pop an external Chrome/Safari window** — open the workbench directly inside the app's built-in browser pane:
+
+1. **Start/reuse the local workbench silently** (`open_browser: false`):
+   - **Via MCP (preferred)**: call `open_video_annotator(video_path, open_browser=false, wait_for_submit=false)` (never call a bare namespace like `mcp__video_annotator`).
+   - **Via CLI fallback (if MCP tools are unavailable or deferred by a custom model/proxy)**:
+     ```bash
+     node <plugin_root>/bin/video-annotator.mjs open [video_path] --ensure
+     ```
+     (Add `--parent <v1>` when opening a newly rendered `v2`.) This prints JSON `{ ok, url, tab_already_open }`.
+2. **Open in the built-in browser pane** (skip if `tab_already_open` is `true` — the existing built-in tab already hot-switched in place!):
+   - In **Codex Desktop**:
+     - If `cua_repl` is available: `await cua.createBrowserTab("iab", url, { visible: true });`
+     - Otherwise (native deep link, works even without `cua_repl`): open the `codex_browser_url` returned by `open --ensure` (`open "codex://threads/$CODEX_THREAD_ID?browserUrl=..."`), or simply run `node <plugin_root>/bin/video-annotator.mjs open [video_path] --wait --host Codex` which automatically opens inside Codex Desktop's In-App Browser and binds `CODEX_THREAD_ID`.
+   - In **Claude Desktop**: open `url` in the built-in browser/preview pane if available.
+3. **1-click direct Send to Codex / Claude**:
+   - **Live waiter (0-click auto-run)**: attach `open_video_annotator(video_path, open_browser=false, wait_for_submit=true)` or `node <plugin_root>/bin/video-annotator.mjs wait --host Codex` so the button lights up **● Send to Codex / Claude** and wakes the current turn immediately.
+   - **Anytime Codex thread composer delivery**: even when no waiter is blocking, the workbench stays bound to `CODEX_THREAD_ID`; clicking **Send to Codex** dispatches `codex://threads/<thread_id>?prompt=...` directly into the opening Codex thread's composer (no copy-paste).
+   - **Anytime Claude Code delivery (`UserPromptSubmit` hook)**: `setup claude` registers `scripts/pre_invocation_hook.mjs` and `MCP_TOOL_TIMEOUT=3600000` in `~/.claude/settings.json`; even if no waiter is active, any next message in Claude Code automatically receives all open annotations with zero copy-paste.
+
+### 2. Pure Terminal CLI Fallback (`codex` / `claude` CLI with no built-in browser)
+
+- **Via MCP**: call `open_video_annotator(video_path)` (automatically opens the default browser and waits for 1-click **● Send to Codex / Claude**).
+- **Via CLI fallback**: run `node <plugin_root>/bin/video-annotator.mjs open [video_path] --wait --host Codex` (or `--host Claude`).
+- If MCP tools are unavailable for the remaining steps too, use `video-annotator list <video>`, `video-annotator extract <video> [--compare]`, and `video-annotator status <video> <id> needs_review "<note>"`.
+
+3. Immediately follow the inspect/edit/verify loop below when the submitted annotations arrive. Only pass `wait_for_submit: false` if you explicitly do not want to wait for user annotations.
+
+## Inspect, edit, and hand back
+
+When Comment chips, **Send to AI**, the PreInvocation / UserPromptSubmit injection, or a copied annotation block arrives:
+
+1. Call `list_annotations(video_path, status="open")`. Read timestamps, integer frames, optional end ranges, normalized boxes (`box: { x, y, w, h }` in `[0, 1]`), and arrows (`arrow: { x1, y1, x2, y2 }` in `[0, 1]`, tail to arrowhead).
+2. Call `extract_annotation_frames(video_path, status="open")`. This writes the exact PNG with red boxes and arrows, a 1:1 un-tinted `crop_path` for sub-screen boxes, and a 4-frame `filmstrip_path` for `[time, end_time]` spans.
+3. Visually inspect every `image_path`, `crop_path`, and `filmstrip_path` before proposing or applying an edit.
+4. Apply the requested edits and re-render, in place or to a new file such as `v2.mp4`.
+5. Call `extract_annotation_frames(video_path, compare_with_previous=true)` and inspect `diff_path` (`BEFORE | AFTER | 4x DIFF`). Confirm the marked region changed and nothing else regressed.
+6. Mark the fixed notes in one atomic call: `update_annotation_status(video_path, updates=[{ annotation_id, status: "needs_review", resolution_note }])`. A single `annotation_id` + `status` is fine for one note.
+7. If the render is a **new file**, call `open_video_annotator(video_path=v2, parent_video_path=v1)` so the workbench links the lineage and offers side-by-side acceptance. An in-place re-render hot-reloads against the pre-render snapshot; do not pass `parent_video_path` for that case.
+
+Done when every open note has been inspected, acted on, and marked `needs_review`, with `parent_video_path` set when a new revision file was produced.
+
+## Export
+
 Call `export_annotations(video_path, format=...)` with:
-- `markdown` — structured timecode/frame/box/arrow table (`<stem>_annotations.md`)
-- `srt` — timeline subtitle track (`<stem>_annotations.srt`)
-- `burned_mp4` — review video with red bounding boxes and directional arrows burned in at marked intervals plus matching `.srt` (`<stem>_annotated.mp4`)
+
+- `markdown` — timecode / frame / box / arrow table (`<stem>_annotations.md`)
+- `srt` — subtitle track (`<stem>_annotations.srt`)
+- `burned_mp4` — review video with boxes and arrows burned in, plus a matching `.srt` (`<stem>_annotated.mp4`)

@@ -16,6 +16,8 @@ import {
   SharedSessionRegistry,
 } from '../lib/registry.mjs';
 import { AnnotationStore } from '../lib/store.mjs';
+import { detectHostLabel, resolveHostTargetSync, waitForSubmit } from '../lib/submit_bridge.mjs';
+import { ensureStandaloneWorkbench } from '../lib/workbench_server.mjs';
 
 const PKG_VERSION = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf-8')
@@ -39,12 +41,27 @@ export const TOOLS = [
   {
     name: 'open_video_annotator',
     description:
-      'Optional helper to pre-load a specific local video into the right-pane Video Annotator Sidecar when the user explicitly names a video in chat or when opening a newly rendered revision (v2) derived from an annotated source video (v1).',
+      'Open or refresh a local video in the Video Annotator workbench (in Antigravity, loads the right-pane Sidecar; in Claude / Codex / standalone MCP clients, launches/reuses the local loopback browser workbench). In Desktop apps with a built-in browser (such as Codex Desktop `iab` / `@Browser` or Claude Preview), call once with `open_browser: false, wait_for_submit: false` to get `workbench_url` (and `tab_already_open`), open `workbench_url` inside the built-in browser pane if `!tab_already_open`, then call `open_video_annotator(..., open_browser: false, wait_for_submit: true)` so the built-in browser lights up "● Send to Codex/Claude" for 1-click direct delivery with zero copy-paste. In terminal-only CLI (no built-in browser), omit both flags to open the default browser and auto-wait. Pass parent_video_path when opening a newly rendered revision (v2.mp4) derived from v1.mp4 for side-by-side A/B acceptance review.',
     inputSchema: objSchema({
-      video_path: strProp('Absolute path to a local video file (.mp4, .mov, .webm, .mkv, etc.).'),
+      video_path: strProp('Absolute path to a local video file (.mp4, .mov, .webm, .mkv, .avi, etc.).'),
       parent_video_path: strProp(
         'Optional path to the previous annotated video version (e.g. v1.mp4) when video_path is a newly rendered revision (v2.mp4), enabling automatic side-by-side A/B acceptance review.'
       ),
+      open_browser: {
+        type: 'boolean',
+        description:
+          'Standalone / Claude / Codex mode only: whether to automatically open the workbench URL in the default browser (default: true). Ignored in Antigravity Sidecar mode.',
+      },
+      wait_for_submit: {
+        type: 'boolean',
+        description:
+          'Standalone / Claude / Codex mode only: wait for the user to click "Send to AI" in the browser and return their annotations directly with zero copy-paste (defaults to true when open_browser is true; set false to return immediately). Ignored in Antigravity Sidecar mode.',
+      },
+      wait_timeout_sec: {
+        type: 'number',
+        description:
+          'Standalone mode only: maximum seconds to wait for user submission when wait_for_submit is active (default: 600, max: 3500).',
+      },
     }),
   },
   {
@@ -132,6 +149,71 @@ export const TOOLS = [
 ];
 
 export class VideoAnnotatorMCP {
+  constructor({ sendNotification = null } = {}) {
+    this.clientInfo = {};
+    this._sendNotification = typeof sendNotification === 'function' ? sendNotification : null;
+    this._closeGen = 0;
+    this._ownedWorkbench = null;
+    this._standaloneClosers = new Set();
+    this._standaloneChain = Promise.resolve();
+    this._activeCalls = new Map();
+  }
+
+  async _ensureStandalone(opts) {
+    const run = async () => {
+      const gen = this._closeGen;
+      const hostLabel = detectHostLabel(this.clientInfo);
+      const isCodexClient = hostLabel === 'Codex';
+      const hostTarget = isCodexClient ? resolveHostTargetSync() : null;
+      const wb = await ensureStandaloneWorkbench({
+        ...opts,
+        ownerKind: 'mcp',
+        persistState: false,
+        ownedWorkbench: this._ownedWorkbench,
+        codexThreadId: hostTarget?.thread_id || '',
+        preferCodexBrowser: isCodexClient ? true : hostLabel === 'AI' ? null : false,
+        hostHint: hostLabel,
+      });
+      if (!wb.reused && typeof wb.close === 'function') {
+        if (this._closeGen !== gen) {
+          try { await wb.close(); } catch {}
+        } else {
+          this._ownedWorkbench = wb;
+          this._standaloneClosers.add(wb.close);
+        }
+      }
+      return wb;
+    };
+    const next = this._standaloneChain.then(run, run);
+    this._standaloneChain = next.catch(() => {});
+    return next;
+  }
+
+  resolveHostMode(convId = null) {
+    const envMode = String(process.env.VIDEO_ANNOTATOR_MODE || '').trim().toLowerCase();
+    if (envMode === 'standalone' || envMode === 'browser') return 'standalone';
+    if (envMode === 'antigravity' || envMode === 'sidecar') return 'antigravity';
+    if (convId) return 'antigravity';
+    const clientName = String(this.clientInfo?.name || '').toLowerCase();
+    if (clientName.includes('antigravity')) return 'antigravity';
+    if (/claude|codex|cursor|windsurf|opencode|cline|zed|vscode|goose/.test(clientName)) return 'standalone';
+    if ((process.env.ANTIGRAVITY_APP_DATA_DIR || '').trim()) return 'antigravity';
+    return 'standalone';
+  }
+
+  async close() {
+    this._closeGen++;
+    for (const ctrl of this._activeCalls.values()) {
+      try { ctrl.abort(); } catch {}
+    }
+    this._activeCalls.clear();
+    try { await this._standaloneChain; } catch {}
+    this._ownedWorkbench = null;
+    const closers = Array.from(this._standaloneClosers);
+    this._standaloneClosers.clear();
+    await Promise.all(closers.map((fn) => Promise.resolve().then(() => fn()).catch(() => {})));
+  }
+
   ok(id, result) {
     return { jsonrpc: '2.0', id, result };
   }
@@ -157,20 +239,30 @@ export class VideoAnnotatorMCP {
     if (!params || typeof params !== 'object' || Array.isArray(params)) {
       return isNotification ? null : this.error(reqId, -32602, 'Invalid params: expected JSON object');
     }
-    if (isNotification) return null;
+    if (isNotification) {
+      if (method === 'notifications/cancelled' && 'requestId' in params) {
+        const key = String(params.requestId);
+        const ctrl = this._activeCalls.get(key);
+        if (ctrl) {
+          this._activeCalls.delete(key);
+          try { ctrl.abort(); } catch {}
+        }
+      }
+      return null;
+    }
 
     if (method === 'initialize') {
+      if (params.clientInfo && typeof params.clientInfo === 'object') {
+        this.clientInfo = params.clientInfo;
+      }
       const clientProto = params.protocolVersion;
       let negotiated = DEFAULT_PROTOCOL_VERSION;
       if (clientProto !== undefined) {
-        if (typeof clientProto !== 'string' || !SUPPORTED_PROTOCOL_VERSIONS.has(clientProto)) {
-          return this.error(
-            reqId,
-            -32602,
-            `Unsupported protocolVersion '${clientProto}'. Supported: ${Array.from(SUPPORTED_PROTOCOL_VERSIONS).join(', ')}`
-          );
+        if (typeof clientProto !== 'string' || !clientProto.trim()) {
+          return this.error(reqId, -32602, 'Invalid protocolVersion: expected non-empty string');
         }
-        negotiated = clientProto;
+        // Per MCP spec, negotiate down to latest supported version if client requests an unrecognized/newer version
+        negotiated = SUPPORTED_PROTOCOL_VERSIONS.has(clientProto) ? clientProto : DEFAULT_PROTOCOL_VERSION;
       }
       return this.ok(reqId, {
         protocolVersion: negotiated,
@@ -191,8 +283,25 @@ export class VideoAnnotatorMCP {
       }
       const meta = params._meta && typeof params._meta === 'object' ? params._meta : {};
       const convId = String(meta['antigravity.google/conversation_id'] || '').trim() || null;
+      const progressToken = meta.progressToken !== undefined ? meta.progressToken : null;
+      const abortCtrl = new AbortController();
+      const callKey = reqId !== null ? String(reqId) : null;
+      if (callKey !== null) this._activeCalls.set(callKey, abortCtrl);
+      const notifyProgress =
+        progressToken !== null && this._sendNotification
+          ? (progress, message) => {
+              this._sendNotification({
+                jsonrpc: '2.0',
+                method: 'notifications/progress',
+                params: { progressToken, progress, message },
+              });
+            }
+          : null;
       try {
-        const result = await this.callTool(name, args, convId);
+        const result = await this.callTool(name, args, convId, {
+          abortSignal: abortCtrl.signal,
+          notifyProgress,
+        });
         return this.ok(reqId, {
           content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
           structuredContent: result,
@@ -203,20 +312,102 @@ export class VideoAnnotatorMCP {
           content: [{ type: 'text', text: `Error: ${err?.message || err}` }],
           isError: true,
         });
+      } finally {
+        if (callKey !== null) this._activeCalls.delete(callKey);
       }
     }
 
     return this.error(reqId, -32601, `Method not found: ${method}`);
   }
 
-  async callTool(name, args, convId = null) {
+  async _awaitStandaloneSubmit(baseResult, { sid = '*', timeoutSec = 600, abortSignal = null, notifyProgress = null } = {}) {
+    const host = detectHostLabel(this.clientInfo);
+    const waited = await waitForSubmit({
+      sid,
+      host,
+      timeoutMs: Math.max(1, Math.min(3500, Number(timeoutSec) || 600)) * 1000,
+      signal: abortSignal,
+      onProgress: notifyProgress
+        ? (tick) => notifyProgress(tick, `Waiting for user to click "Send to ${host}" in Video Annotator...`)
+        : null,
+    });
+    if (!waited.submitted) {
+      return {
+        ...baseResult,
+        submitted: false,
+        timed_out: Boolean(waited.timed_out),
+        cancelled: Boolean(waited.cancelled),
+      };
+    }
+    const submittedVideo = waited.video_path || baseResult.video_path || null;
+    let openAnnotations = [];
+    let annotationsPath = baseResult.annotations_path || null;
+    if (submittedVideo) {
+      try {
+        const meta = await probeVideo(submittedVideo);
+        const store = new AnnotationStore(meta.path, meta.fps || 30);
+        annotationsPath = store.path;
+        openAnnotations = store.listSync('open');
+      } catch {}
+    }
+    return {
+      ...baseResult,
+      session_id: waited.sid || baseResult.session_id,
+      shared_session_id: waited.sid || baseResult.shared_session_id || null,
+      video_path: submittedVideo,
+      annotations_path: annotationsPath,
+      submitted: true,
+      submitted_at: waited.submitted_at,
+      approved: openAnnotations.length === 0,
+      open_count: openAnnotations.length,
+      open_annotations: openAnnotations,
+      next_action:
+        openAnnotations.length > 0
+          ? `User clicked Send to ${host} with ${openAnnotations.length} open annotation(s) on \`${submittedVideo}\`. Immediately call \`extract_annotation_frames\` to inspect the exact frames/crops/filmstrips, apply the requested edits, self-verify with \`compare_with_previous=true\`, mark fixed items \`needs_review\` via \`update_annotation_status\`, and call \`open_video_annotator\` with the updated video (and \`parent_video_path\` if a new revision file was rendered) for user A/B acceptance.`
+          : `User clicked Finish Review / Approve on \`${submittedVideo}\` with 0 open annotations. Summarize that the review is approved and do not call \`open_video_annotator\` again unless the user asks for another review.`,
+    };
+  }
+
+  async callTool(name, args, convId = null, ctx = {}) {
     if (name === 'open_video_annotator') {
+      const hostMode = this.resolveHostMode(convId);
+      const openBrowser = args.open_browser !== false;
+      const shouldWait =
+        hostMode === 'standalone' &&
+        (args.wait_for_submit !== undefined
+          ? Boolean(args.wait_for_submit)
+          : openBrowser && process.env.VIDEO_ANNOTATOR_NO_OPEN !== '1');
       const reg = new SharedSessionRegistry();
       let videoPath = args.video_path;
       if (!videoPath) {
         const latest = reg.getSessionSync(null);
         if (!latest) {
+          if (hostMode === 'standalone') {
+            const wb = await this._ensureStandalone({
+              workspaceRoots: [process.cwd()],
+              openBrowser,
+            });
+            const emptyResult = {
+              mode: 'standalone',
+              workbench_url: wb.url,
+              browser_opened: wb.browserOpened,
+              tab_already_open: Boolean(wb.tabAlreadyOpen),
+              session_id: null,
+              video: null,
+              existing_annotation_count: 0,
+            };
+            if (shouldWait) {
+              return await this._awaitStandaloneSubmit(emptyResult, {
+                sid: '*',
+                timeoutSec: args.wait_timeout_sec,
+                abortSignal: ctx.abortSignal,
+                notifyProgress: ctx.notifyProgress,
+              });
+            }
+            return emptyResult;
+          }
           return {
+            mode: 'antigravity',
             sidecar_url: 'sidecar://video-annotator/workbench/',
             session_id: null,
             video: null,
@@ -238,8 +429,8 @@ export class VideoAnnotatorMCP {
         }
       }
       const doc = store.loadDocumentSync();
-      return {
-        sidecar_url: 'sidecar://video-annotator/workbench/',
+      const baseResult = {
+        mode: hostMode,
         session_id: entry.session_id,
         shared_session_id: entry.session_id,
         video_path: entry.video_path,
@@ -248,6 +439,32 @@ export class VideoAnnotatorMCP {
         parent_session_id: parentSessionId,
         annotations_path: store.path,
         existing_annotation_count: doc.annotations.length,
+      };
+      if (hostMode === 'standalone') {
+        const wb = await this._ensureStandalone({
+          sessionId: entry.session_id,
+          workspaceRoots: [dirname(entry.video_path), process.cwd()],
+          openBrowser,
+        });
+        const standaloneResult = {
+          ...baseResult,
+          workbench_url: wb.url,
+          browser_opened: wb.browserOpened,
+          tab_already_open: Boolean(wb.tabAlreadyOpen),
+        };
+        if (shouldWait) {
+          return await this._awaitStandaloneSubmit(standaloneResult, {
+            sid: '*',
+            timeoutSec: args.wait_timeout_sec,
+            abortSignal: ctx.abortSignal,
+            notifyProgress: ctx.notifyProgress,
+          });
+        }
+        return standaloneResult;
+      }
+      return {
+        ...baseResult,
+        sidecar_url: 'sidecar://video-annotator/workbench/',
       };
     }
 
@@ -350,12 +567,21 @@ function writeMessage(outStream, msg, useNdjson) {
 }
 
 export function startStdioServer(inStream = process.stdin, outStream = process.stdout) {
-  const mcp = new VideoAnnotatorMCP();
+  let lastUseNdjson = true;
+  const mcp = new VideoAnnotatorMCP({
+    sendNotification: (notif) => {
+      try {
+        writeMessage(outStream, notif, lastUseNdjson);
+      } catch {}
+    },
+  });
   let buf = Buffer.alloc(0);
 
   // Dispatch parsed JSON-RPC requests concurrently so slow exports never block ping/tools/list
+  const inFlight = new Set();
   const dispatch = (parsed, useNdjson) => {
-    mcp.handleRequest(parsed).then(
+    lastUseNdjson = useNdjson;
+    const p = mcp.handleRequest(parsed).then(
       (resp) => {
         if (resp !== null) writeMessage(outStream, resp, useNdjson);
       },
@@ -364,6 +590,8 @@ export function startStdioServer(inStream = process.stdin, outStream = process.s
         writeMessage(outStream, mcp.error(reqId, -32603, String(err?.message || err)), useNdjson);
       }
     );
+    inFlight.add(p);
+    p.finally(() => inFlight.delete(p));
   };
 
   const pump = () => {
@@ -463,6 +691,25 @@ export function startStdioServer(inStream = process.stdin, outStream = process.s
     buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
     pump();
   });
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    Promise.allSettled(Array.from(inFlight))
+      .then(() => mcp.close())
+      .catch(() => {});
+  };
+  inStream.once('end', shutdown);
+  inStream.once('close', shutdown);
+  if (inStream === process.stdin) {
+    const onSignal = () => {
+      mcp.close().finally(() => process.exit(0));
+    };
+    process.once('SIGINT', onSignal);
+    process.once('SIGTERM', onSignal);
+  }
+  return mcp;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

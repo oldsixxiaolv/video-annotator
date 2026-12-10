@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "video-annotator": {
+      "type": "stdio",
+      "command": "node",
+      "cwd": "./",
+      "args": [
+        "./mcp_server/server.mjs"
+      ],
+      "env": {
+        "VIDEO_ANNOTATOR_MODE": "standalone"
+      },
+      "tool_timeout_sec": 3600
+    }
+  }
+}

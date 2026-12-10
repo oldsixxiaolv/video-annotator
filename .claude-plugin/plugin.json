@@ -1,0 +1,23 @@
+{
+  "name": "video-annotator",
+  "description": "Minimal frame-accurate video annotation workbench: draw boxes and arrows, compare A/B cuts, and send the marked frames to the agent.",
+  "version": "0.8.0",
+  "author": {
+    "name": "oldsixxiaolv",
+    "url": "https://github.com/oldsixxiaolv"
+  },
+  "homepage": "https://github.com/oldsixxiaolv/video-annotator#readme",
+  "repository": "https://github.com/oldsixxiaolv/video-annotator",
+  "license": "MIT",
+  "keywords": [
+    "video",
+    "annotation",
+    "review",
+    "frame-accurate",
+    "ffmpeg",
+    "mcp",
+    "media"
+  ],
+  "hooks": "./.claude-plugin/hooks.json",
+  "mcpServers": "./.claude-plugin/mcp.json"
+}

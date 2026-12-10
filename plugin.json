@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "video-annotator",
   "displayName": "Video Annotator",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Minimal frame-accurate video annotation workbench for Antigravity: draw boxes & arrows, compare A/B cuts, scrub waveforms, and send to AI in one click.",
   "logo": "logo.svg",
   "suggestedPrompts": [
