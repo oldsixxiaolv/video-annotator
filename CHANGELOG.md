@@ -1,19 +1,34 @@
 # Changelog
 
-## v0.8.0
+## v0.8.1
 ### English
-- **Multi-Host Expansion — Claude Code, Claude Desktop & OpenAI Codex (CLI + Desktop)**: extracted the zero-dependency loopback workbench core (`lib/workbench_server.mjs`) shared by Antigravity's native right-pane Sidecar (`sidecars/workbench/main.mjs`) and standalone browser/in-app hosts, with host-aware `mcp_server/server.mjs` and zero regressions on Antigravity.
-- **Native Codex Desktop Integration (`codex://` In-App Browser & Direct Composer Delivery)**: automatically binds `CODEX_THREAD_ID`, opens directly inside Codex Desktop's built-in In-App Browser (`codex://threads/<id>?browserUrl=...`), projects annotations straight into the active thread composer anytime (`codex://threads/<id>?prompt=...`), and adds an opt-in Codex send-mode menu (`prefill` default / `auto_send` with frontmost-app & macOS `AXIsProcessTrusted()` safety guard).
-- **1-Click Live Submit Bridge & Zero-Duplicate-Tab `v2` Hot-Switch (`lib/submit_bridge.mjs`)**: `open_video_annotator` supports `wait_for_submit` with 5s MCP `notifications/progress` keepalive, `notifications/cancelled` handling, 0-open `Finish Review / Approve` wakeup, and in-place `v2` tab switching without spawning duplicate tabs.
-- **Zero-Dependency Setup & Review CLI (`bin/video-annotator.mjs`)**: added `setup <claude|claude-desktop|codex|all>` (using stable absolute `node` paths for GUI desktop apps, `tool_timeout_sec = 3600` for Codex, `MCP_TOOL_TIMEOUT = "3600000"` + `UserPromptSubmit` hook in `~/.claude/settings.json` for Claude, and safe `--dry-run` / `--uninstall`), plus `open [--ensure] [--wait]`, `wait`, `list`, `extract [--compare]`, `status`, and `mcp`.
-- **Native Multi-Host Plugin Manifests & Dual-Format Hook**: added `.claude-plugin/*` and `.codex-plugin/*` alongside `scripts/pre_invocation_hook.mjs` supporting both Antigravity `PreInvocation` and Claude Code `UserPromptSubmit`.
+- **CLI `extract --compare` Diff Fix**: fixed `bin/video-annotator.mjs` to read `doc.last_snapshot?.path` (matching MCP `extract_annotation_frames`) so CLI `--compare` emits `BEFORE | AFTER | DIFF` images and `compared_against`.
+- **Cwd-Independent Codex Plugin MCP Launcher**: removed relative `cwd` / `./mcp_server/server.mjs` from `.codex-plugin/mcp.json` so Codex plugins start reliably from any working directory (including `/tmp`).
+- **macOS Codex Auto-Send Reliability & Accessibility Guide**: matched Codex Desktop by `bundleIdentifier === "com.openai.codex"` (avoiding false triggers on unrelated apps) and added `POST /api/open-accessibility-settings` to prompt macOS TCC and open System Settings → Accessibility when auto-send lacks permission.
+- **Duplicate-Install Guard & OS-Standard Data Dir**: `setup` now detects already-installed native plugins and skips by default (`--force` to override); standalone mode stores data in the OS app-data folder when no legacy Antigravity `<plugin_data>` exists.
+- **Streamlined Docs**: rewrote `README.md` and `README.zh-CN.md` into a concise quick-start focused on Google Antigravity and OpenAI Codex.
 
 ### 中文
-- **三端统一适配 — Google Antigravity、Claude（Code + 桌面端）与 OpenAI Codex（CLI + 桌面端）**：抽离零依赖共享工作台核心（`lib/workbench_server.mjs`），同时驱动 Antigravity 原生右侧 Sidecar 与独立本地工作台，MCP 服务自动识别宿主，保持 Antigravity 零回归。
-- **Codex 桌面端原生融合（内置浏览器 + 对话直投）**：自动绑定 `CODEX_THREAD_ID`，通过 `codex://threads/<id>?browserUrl=...` 直接在 Codex 内置浏览器打开，支持任意时刻通过 `codex://threads/<id>?prompt=...` 直投当前对话输入框，并在 Codex 下提供发送方式切换菜单（默认 `填入输入框`，可选 `点击直接发送` 且带 macOS `AXIsProcessTrusted()` 无弹窗检测与前台窗口防误触保护）。
-- **一键直连提交桥与 `v2` 同页热切换（`lib/submit_bridge.mjs`）**：支持 `open_video_annotator` 实时等待提交、5 秒 MCP `notifications/progress` 心跳保活、`notifications/cancelled` 取消、0 待改项「验收完成」一键通知，以及渲染 `v2` 时原标签页原地热切不重复开新标签。
-- **零依赖配置与审片 CLI（`bin/video-annotator.mjs`）**：提供 `setup <claude|claude-desktop|codex|all>`（自动写入稳定绝对 `node` 路径适配桌面客户端、为 Codex 配置 `tool_timeout_sec = 3600`、为 Claude 在 `~/.claude/settings.json` 写入 `MCP_TOOL_TIMEOUT = "3600000"` 与 `UserPromptSubmit` Hook，支持 `--dry-run` / `--uninstall`），并补齐 `open [--ensure] [--wait]`、`wait`、`list`、`extract [--compare]`、`status`、`mcp` 子命令。
-- **双端原生插件清单与双协议 Hook**：新增 `.claude-plugin/*` 与 `.codex-plugin/*`，`scripts/pre_invocation_hook.mjs` 同时兼容 Antigravity `PreInvocation` 与 Claude Code `UserPromptSubmit`。
+- **修复 CLI `extract --compare` 不产对比图**：修复 `bin/video-annotator.mjs` 字段名（改为读取 `doc.last_snapshot?.path` 并输出 `compared_against`），与 MCP 行为完全一致。
+- **修复 `.codex-plugin/mcp.json` 相对路径启动失败**：移除相对 `cwd` 与 `./mcp_server/server.mjs`，支持在任意工作目录（含 `/tmp`）下自动定位并启动 MCP 服务。
+- **优化 macOS Codex 自动发送与辅助功能权限引导**：前台应用校验改为精准匹配 `bundleIdentifier === "com.openai.codex"`（杜绝误触其他应用），未授权时新增 `/api/open-accessibility-settings` 一键触发系统权限注册并打开辅助功能设置页。
+- **防重复安装检测与系统标准数据目录**：`setup` 自动检测原生插件并默认跳过（可用 `--force` 覆盖）；纯独立模式默认落盘到系统标准应用数据目录，本机已有 Antigravity `<plugin_data>` 时自动复用。
+- **精简中英文文档**：重写 `README.md` 与 `README.zh-CN.md`，聚焦 Google Antigravity 与 OpenAI Codex 快速上手。
+
+## v0.8.0
+### English
+- **OpenAI Codex (Desktop & CLI) Support Alongside Antigravity**: extracted the shared loopback workbench core (`lib/workbench_server.mjs`) powering both Antigravity's native right-pane Sidecar (`sidecars/workbench/main.mjs`) and standalone/in-app browser hosts, with host-aware `mcp_server/server.mjs` and zero regressions on Antigravity.
+- **Native Codex Desktop Integration (`codex://` In-App Browser & Direct Composer Delivery)**: automatically binds `CODEX_THREAD_ID`, opens inside Codex Desktop's built-in In-App Browser (`codex://threads/<id>?browserUrl=...`), sends annotations straight into the active thread composer (`codex://threads/<id>?prompt=...`), and includes an opt-in auto-send mode with macOS `com.openai.codex` frontmost-app check and Accessibility settings prompt.
+- **1-Click Live Submit Bridge & In-Place `v2` Hot-Switch (`lib/submit_bridge.mjs`)**: `open_video_annotator` supports `wait_for_submit` with 5s MCP progress keepalive, cancellation handling, 0-open `Finish Review / Approve` wakeup, and in-place `v2` tab switching without duplicate tabs.
+- **Zero-Dependency Setup & Review CLI (`bin/video-annotator.mjs`)**: added `setup codex` (writes absolute `node` path and `tool_timeout_sec = 3600`, installs the skill, guards against duplicate plugin installs, supports `--dry-run` / `--uninstall`), plus `open [--ensure] [--wait]`, `wait`, `list`, `extract [--compare]`, `status`, and `mcp`.
+- **Portable Data Dir & Codex Plugin Manifest**: added `.codex-plugin/*` (cwd-independent MCP launcher) and OS-standard app-data directory defaults in standalone mode while reusing existing Antigravity `<plugin_data>` directories.
+
+### 中文
+- **新增 OpenAI Codex（桌面端 & CLI）支持，与 Antigravity 共用核心**：抽离零依赖共享工作台核心（`lib/workbench_server.mjs`），同时驱动 Antigravity 原生右侧 Sidecar 与独立/内置浏览器工作台，MCP 自动识别宿主，Antigravity 保持零回归。
+- **Codex 桌面端原生融合（内置浏览器 + 对话直投）**：自动绑定 `CODEX_THREAD_ID`，通过 `codex://threads/<id>?browserUrl=...` 在 Codex 内置浏览器打开，支持任意时刻通过 `codex://threads/<id>?prompt=...` 直投当前对话输入框，并提供可选「点击直接发送」模式（带 macOS `com.openai.codex` 前台校验与辅助功能权限一键引导）。
+- **一键直连提交桥与 `v2` 同页热切换（`lib/submit_bridge.mjs`）**：支持 `open_video_annotator` 实时等待提交、5 秒 MCP 心跳保活、取消处理、0 待改项「验收完成」通知，以及渲染 `v2` 时原标签页原地热切不重复开新标签。
+- **零依赖配置与审片 CLI（`bin/video-annotator.mjs`）**：新增 `setup codex`（写入稳定绝对 `node` 路径与 `tool_timeout_sec = 3600`、安装 Skill、自动防重复注册，支持 `--dry-run` / `--uninstall`），以及 `open [--ensure] [--wait]`、`wait`、`list`、`extract [--compare]`、`status`、`mcp` 子命令。
+- **标准数据目录与 Codex 插件清单**：新增 `.codex-plugin/*`（脱离相对路径，任意目录可启动），独立模式默认使用系统标准应用数据目录，本机已有 Antigravity `<plugin_data>` 时自动复用。
 
 ## v0.7.5
 ### English
