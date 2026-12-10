@@ -11,7 +11,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
 import { gzipSync } from 'node:zlib';
@@ -1594,6 +1594,27 @@ test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and 
     });
     assert.deepEqual(third, {});
 
+    // Unrelated directory (e.g. /tmp or another repo) must NOT inherit annotations from other projects
+    const unrelatedDir = join(dir, 'unrelated');
+    mkdirSync(unrelatedDir, { recursive: true });
+    const crossProject = await runHook({
+      hook_event_name: 'UserPromptSubmit',
+      session_id: 'claude-sess-3',
+      cwd: unrelatedDir,
+      prompt: 'Write a quick helper script',
+    });
+    assert.deepEqual(crossProject, {}, 'hook must not inject annotations from another project cwd');
+
+    // Cross-directory video IS matched when the prompt explicitly names that video file
+    const explicitMention = await runHook({
+      hook_event_name: 'UserPromptSubmit',
+      session_id: 'claude-sess-4',
+      cwd: unrelatedDir,
+      prompt: 'Please apply the open annotations on scene.mp4',
+    });
+    assert.equal(explicitMention.hookSpecificOutput?.hookEventName, 'UserPromptSubmit');
+    assert.ok(explicitMention.hookSpecificOutput?.additionalContext.includes('Center title'));
+
     // 3. CLI: --version, setup all --dry-run --json, and fallback install/uninstall in isolated HOME (empty PATH for claude/codex)
     const runCli = (args, extraEnv = {}) =>
       new Promise((resolveOut, rejectOut) => {
@@ -1751,12 +1772,111 @@ test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and 
       assert.equal(listRes.code, 0);
       assert.equal(JSON.parse(listRes.stdout).count, 1);
 
+      // Verify CLI `extract --compare` reads `doc.last_snapshot` and produces `diff_path` + `compared_against`
+      const { capturePreRenderSnapshot } = await import('../lib/registry.mjs');
+      const vStore = new AnnotationStore(vWork, 24);
+      const snap = await capturePreRenderSnapshot(vWork, vStore, { forceRefresh: true });
+      assert.ok(snap?.path && existsSync(snap.path), 'pre-render snapshot must exist');
+      await makeTestVideo(vWork, { duration: 1.0, size: '320x180', fps: 24, color: 'blue' });
+      const extRes = await runCli(['extract', vWork, '--compare'], { PATH: process.env.PATH || '' });
+      assert.equal(extRes.code, 0, `extract --compare failed: ${extRes.stderr}`);
+      const extJson = JSON.parse(extRes.stdout);
+      assert.equal(extJson.compared_against, snap.path, 'CLI extract --compare must use doc.last_snapshot.path');
+      assert.equal(extJson.extracted_count, 1);
+      assert.ok(extJson.frames[0].diff_path && existsSync(extJson.frames[0].diff_path), 'CLI extract --compare must emit diff_path PNG');
+
       const stRes = await runCli(['status', vWork, 'c1', 'needs_review', 'Centered'], { PATH: process.env.PATH || '' });
       assert.equal(stRes.code, 0);
       assert.equal(JSON.parse(stRes.stdout).annotation.status, 'needs_review');
     } finally {
       await cliWb.close();
     }
+
+    // 5. setup claude skips when native Claude plugin is already installed (unless --force)
+    const claudePluginsDir = join(fakeHome, '.claude', 'plugins');
+    mkdirSync(claudePluginsDir, { recursive: true });
+    writeFileSync(
+      join(claudePluginsDir, 'installed_plugins.json'),
+      JSON.stringify({
+        version: 2,
+        plugins: {
+          'video-annotator@video-annotator': [{ scope: 'user', version: pkg.version }],
+        },
+      })
+    );
+    const conflictRes = await runCli(['setup', 'claude', '--dry-run', '--json']);
+    assert.equal(conflictRes.code, 0, `setup claude conflict dry-run failed: ${conflictRes.stderr}`);
+    assert.ok(conflictRes.stdout.includes('skip-plugin-installed'), 'setup claude must skip when native plugin is installed');
+    const forceRes = await runCli(['setup', 'claude', '--dry-run', '--force', '--json']);
+    assert.equal(forceRes.code, 0);
+    assert.ok(!forceRes.stdout.includes('skip-plugin-installed'), '--force must override native plugin skip');
+
+    // 6. .codex-plugin/mcp.json boots cleanly from an unrelated cwd (e.g. /tmp) via Codex plugin cache without CODEX_PLUGIN_ROOT
+    assert.equal(codexMcp.mcpServers['video-annotator'].cwd, undefined, '.codex-plugin/mcp.json must not hardcode relative cwd');
+    const codexCacheParent = join(fakeHome, '.codex', 'plugins', 'cache', 'local', 'video-annotator');
+    mkdirSync(codexCacheParent, { recursive: true });
+    symlinkSync(REPO_ROOT, join(codexCacheParent, pkg.version), process.platform === 'win32' ? 'junction' : 'dir');
+    const codexRpc = await new Promise((resolveRpc, rejectRpc) => {
+      const cfg = codexMcp.mcpServers['video-annotator'];
+      const envCopy = {
+        ...process.env,
+        HOME: fakeHome,
+        USERPROFILE: fakeHome,
+        CODEX_HOME: join(fakeHome, '.codex'),
+        VIDEO_ANNOTATOR_DATA_DIR: dataDir,
+        ...cfg.env,
+      };
+      delete envCopy.CODEX_PLUGIN_ROOT;
+      delete envCopy.PLUGIN_ROOT;
+      delete envCopy.CLAUDE_PLUGIN_ROOT;
+      const child = spawn(process.execPath, cfg.args, {
+        cwd: unrelatedDir,
+        env: envCopy,
+      });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (d) => {
+        out += d.toString('utf-8');
+        if (out.includes('\n')) {
+          child.stdin.end();
+        }
+      });
+      child.stderr.on('data', (d) => { err += d.toString('utf-8'); });
+      child.on('error', rejectRpc);
+      child.on('close', (code) => resolveRpc({ code, out, err }));
+      child.stdin.write(
+        `${JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'codex-test', version: '1.0' } },
+        })}\n`
+      );
+    });
+    assert.equal(codexRpc.code, 0, `.codex-plugin/mcp.json failed from unrelated cwd: ${codexRpc.err}`);
+    const initLine = JSON.parse(codexRpc.out.trim().split('\n')[0]);
+    assert.equal(initLine.result?.serverInfo?.name, 'video-annotator');
+
+    // 7. Standalone data dir avoids ~/.gemini/antigravity when no legacy Antigravity dir exists
+    const standaloneCheck = await new Promise((resolveOut, rejectOut) => {
+      const envCopy = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, VIDEO_ANNOTATOR_MODE: 'standalone' };
+      delete envCopy.VIDEO_ANNOTATOR_DATA_DIR;
+      delete envCopy.PLUGIN_DATA;
+      delete envCopy.ANTIGRAVITY_APP_DATA_DIR;
+      if (process.platform === 'linux') envCopy.XDG_DATA_HOME = join(fakeHome, '.local', 'share');
+      if (process.platform === 'win32') envCopy.LOCALAPPDATA = join(fakeHome, 'AppData', 'Local');
+      const child = spawn(
+        process.execPath,
+        ['--input-type=module', '-e', `import { resolveBaseDataDir } from ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'lib', 'fs_atomic.mjs')).href)}; console.log(resolveBaseDataDir());`],
+        { env: envCopy }
+      );
+      let out = '';
+      child.stdout.on('data', (d) => { out += d.toString('utf-8'); });
+      child.on('error', rejectOut);
+      child.on('close', () => resolveOut(out.trim()));
+    });
+    assert.ok(!standaloneCheck.includes('antigravity'), `standalone data dir must not default to antigravity path: ${standaloneCheck}`);
+    assert.ok(standaloneCheck.endsWith('video-annotator'), `standalone data dir should end with video-annotator: ${standaloneCheck}`);
   } finally {
     if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
     else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
@@ -1886,8 +2006,19 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
     assert.equal(autoJson.codex_send_mode, 'auto_send');
     assert.equal(autoJson.codex_thread_id, tid);
 
-    const { triggerCodexComposerReturn } = await import('../lib/workbench_server.mjs');
+    const { triggerCodexComposerReturn, requestMacAccessibilityPermission } = await import('../lib/workbench_server.mjs');
     assert.equal(triggerCodexComposerReturn().skipped, true, 'must skip OS keypress when VIDEO_ANNOTATOR_NO_OPEN=1');
+    const axReq = await fetch(`${wb.baseUrl}/api/open-accessibility-settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(axReq.status, 200);
+    if (process.platform === 'darwin') {
+      assert.equal(requestMacAccessibilityPermission().skipped, true);
+    }
+    const wbSrc = readFileSync(join(REPO_ROOT, 'lib', 'workbench_server.mjs'), 'utf-8');
+    assert.ok(wbSrc.includes('bid === "com.openai.codex"'), 'macOS frontmost check must match Codex.app bundleIdentifier');
 
     const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
     assert.ok(html.includes('id="btnSendModeCaret"'));

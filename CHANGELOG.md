@@ -6,14 +6,14 @@
 - **Native Codex Desktop Integration (`codex://` In-App Browser & Direct Composer Delivery)**: automatically binds `CODEX_THREAD_ID`, opens directly inside Codex Desktop's built-in In-App Browser (`codex://threads/<id>?browserUrl=...`), projects annotations straight into the active thread composer anytime (`codex://threads/<id>?prompt=...`), and adds an opt-in Codex send-mode menu (`prefill` default / `auto_send` with frontmost-app & macOS `AXIsProcessTrusted()` safety guard).
 - **1-Click Live Submit Bridge & Zero-Duplicate-Tab `v2` Hot-Switch (`lib/submit_bridge.mjs`)**: `open_video_annotator` supports `wait_for_submit` with 5s MCP `notifications/progress` keepalive, `notifications/cancelled` handling, 0-open `Finish Review / Approve` wakeup, and in-place `v2` tab switching without spawning duplicate tabs.
 - **Zero-Dependency Setup & Review CLI (`bin/video-annotator.mjs`)**: added `setup <claude|claude-desktop|codex|all>` (using stable absolute `node` paths for GUI desktop apps, `tool_timeout_sec = 3600` for Codex, `MCP_TOOL_TIMEOUT = "3600000"` + `UserPromptSubmit` hook in `~/.claude/settings.json` for Claude, and safe `--dry-run` / `--uninstall`), plus `open [--ensure] [--wait]`, `wait`, `list`, `extract [--compare]`, `status`, and `mcp`.
-- **Native Multi-Host Plugin Manifests & Dual-Format Hook**: added `.claude-plugin/*` and `.codex-plugin/*` (passing `agy plugin validate --strict .` and `claude plugin validate --strict .` with 0 warnings) and upgraded `scripts/pre_invocation_hook.mjs` to support both Antigravity `PreInvocation` and Claude Code `UserPromptSubmit`.
+- **Native Multi-Host Plugin Manifests & Dual-Format Hook**: added `.claude-plugin/*` and `.codex-plugin/*` alongside `scripts/pre_invocation_hook.mjs` supporting both Antigravity `PreInvocation` and Claude Code `UserPromptSubmit`.
 
 ### 中文
 - **三端统一适配 — Google Antigravity、Claude（Code + 桌面端）与 OpenAI Codex（CLI + 桌面端）**：抽离零依赖共享工作台核心（`lib/workbench_server.mjs`），同时驱动 Antigravity 原生右侧 Sidecar 与独立本地工作台，MCP 服务自动识别宿主，保持 Antigravity 零回归。
 - **Codex 桌面端原生融合（内置浏览器 + 对话直投）**：自动绑定 `CODEX_THREAD_ID`，通过 `codex://threads/<id>?browserUrl=...` 直接在 Codex 内置浏览器打开，支持任意时刻通过 `codex://threads/<id>?prompt=...` 直投当前对话输入框，并在 Codex 下提供发送方式切换菜单（默认 `填入输入框`，可选 `点击直接发送` 且带 macOS `AXIsProcessTrusted()` 无弹窗检测与前台窗口防误触保护）。
 - **一键直连提交桥与 `v2` 同页热切换（`lib/submit_bridge.mjs`）**：支持 `open_video_annotator` 实时等待提交、5 秒 MCP `notifications/progress` 心跳保活、`notifications/cancelled` 取消、0 待改项「验收完成」一键通知，以及渲染 `v2` 时原标签页原地热切不重复开新标签。
 - **零依赖配置与审片 CLI（`bin/video-annotator.mjs`）**：提供 `setup <claude|claude-desktop|codex|all>`（自动写入稳定绝对 `node` 路径适配桌面客户端、为 Codex 配置 `tool_timeout_sec = 3600`、为 Claude 在 `~/.claude/settings.json` 写入 `MCP_TOOL_TIMEOUT = "3600000"` 与 `UserPromptSubmit` Hook，支持 `--dry-run` / `--uninstall`），并补齐 `open [--ensure] [--wait]`、`wait`、`list`、`extract [--compare]`、`status`、`mcp` 子命令。
-- **双端原生插件清单与双协议 Hook**：新增 `.claude-plugin/*` 与 `.codex-plugin/*`（同时通过 `agy plugin validate --strict .` 与 `claude plugin validate --strict .` 零警告校验），`scripts/pre_invocation_hook.mjs` 同时兼容 Antigravity `PreInvocation` 与 Claude Code `UserPromptSubmit`。
+- **双端原生插件清单与双协议 Hook**：新增 `.claude-plugin/*` 与 `.codex-plugin/*`，`scripts/pre_invocation_hook.mjs` 同时兼容 Antigravity `PreInvocation` 与 Claude Code `UserPromptSubmit`。
 
 ## v0.7.5
 ### English

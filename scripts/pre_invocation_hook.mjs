@@ -18,7 +18,6 @@ import {
 } from '../lib/registry.mjs';
 import { AnnotationStore, annotationsPathFor } from '../lib/store.mjs';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_HOOK_PREVIEW = 10;
 
 function formatItemLine(idx, item) {
@@ -105,28 +104,41 @@ function loadOpen(session) {
   }
 }
 
+function promptMentionsVideo(promptText, videoPath) {
+  const prompt = String(promptText || '');
+  if (!prompt.trim() || !videoPath) return false;
+  const pLower = prompt.toLowerCase();
+  const fullLower = String(videoPath).toLowerCase();
+  if (pLower.includes(fullLower)) return true;
+  const base = basename(videoPath);
+  if (!base) return false;
+  const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![A-Za-z0-9._-])${escaped}(?![A-Za-z0-9._-])`, 'i').test(prompt);
+}
+
 /**
- * Prefer a cwd-local session that still has open notes. Otherwise the latest
- * session whose annotation file changed in the last 24h and still has open notes.
+ * Scope Claude Code injections to the current workspace (`cwd`) so opening an
+ * unrelated session (e.g. in `/tmp` or another repo) never pulls in annotations
+ * from a different project. Cross-directory videos are only matched when the
+ * user's prompt explicitly names that video file or path.
  */
-function pickClaudeSession(reg, cwd) {
+function pickClaudeSession(reg, cwd, prompt) {
   const sessions = reg.listSessionsSync().sessions || [];
   if (!sessions.length) return null;
-  const now = Date.now();
   const cwdResolved = cwd ? resolve(cwd) : '';
   const inCwd = [];
-  const recent = [];
+  const mentioned = [];
   for (const session of sessions) {
     const st = safeRegularFileStat(annotationsPathFor(session.video_path));
     if (!st) continue;
     const inside = cwdResolved ? pathInside(cwdResolved, session.video_path) : false;
-    const fresh = now - st.mtimeMs <= DAY_MS;
-    if (!inside && !fresh) continue;
+    const explicit = promptMentionsVideo(prompt, session.video_path);
+    if (!inside && !explicit) continue;
     const row = { session, mtime: st.mtimeMs };
+    if (explicit) mentioned.push(row);
     if (inside) inCwd.push(row);
-    if (fresh) recent.push(row);
   }
-  const pools = cwdResolved ? [inCwd, recent] : [recent];
+  const pools = [mentioned, inCwd];
   for (const pool of pools) {
     pool.sort(
       (a, b) => b.mtime - a.mtime || String(b.session.opened_at).localeCompare(String(a.session.opened_at))
@@ -168,7 +180,11 @@ async function handleClaude(payload) {
     return;
   }
 
-  const found = pickClaudeSession(new SharedSessionRegistry(), String(payload.cwd || '').trim());
+  const found = pickClaudeSession(
+    new SharedSessionRegistry(),
+    String(payload.cwd || '').trim(),
+    String(payload.prompt || '')
+  );
   if (!found) {
     const delivered = readHookDelivered(dataDir);
     if (dedupKey in delivered) await clearHookDelivered(dedupKey, dataDir);

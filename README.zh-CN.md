@@ -28,7 +28,9 @@
 
 ## 🚀 安装
 
-### Google Antigravity（原生右侧 Sidecar）
+### Google Antigravity（原生右侧 Sidecar — 仅桌面端 / IDE）
+
+*注：原生右侧 Sidecar 面板仅在 **Antigravity 桌面客户端 / IDE** 中提供；纯命令行会话请使用下方独立本地工作台（`node bin/video-annotator.mjs open ./demo.mp4`）。*
 
 **方式一：在 Antigravity 对话框直接发一句话（推荐）**
 > 帮我把这个仓库安装到 Antigravity 全局插件目录并启用 Sidecar：`https://github.com/oldsixxiaolv/video-annotator`
@@ -41,7 +43,15 @@ agy plugin install https://github.com/oldsixxiaolv/video-annotator
 
 ### Claude Code、Claude 桌面端与 OpenAI Codex（CLI + 桌面端）
 
-拉取仓库后运行内置零依赖配置命令（自动使用绝对 `node` 路径注册用户级 MCP，确保 macOS/Windows 桌面客户端无 shell `PATH` 也能直连，并安装 `video-annotator` Skill；支持 `--dry-run` 预览与 `--uninstall` 卸载）：
+**方式 A — Claude Code 原生插件安装（Marketplace）**
+```bash
+claude plugin marketplace add oldsixxiaolv/video-annotator
+claude plugin install video-annotator@video-annotator
+```
+
+**方式 B — 内置零依赖配置命令（Claude Code / Claude 桌面端 / Codex CLI 与桌面端）**
+
+拉取仓库后运行内置配置命令（自动写入绝对 `node` 路径注册用户级 MCP，确保 macOS/Windows 桌面客户端无 shell `PATH` 也能直连，并安装 `video-annotator` Skill；支持 `--dry-run` 预览、`--force` 强制覆盖与 `--uninstall` 卸载）：
 
 ```bash
 git clone https://github.com/oldsixxiaolv/video-annotator.git
@@ -55,18 +65,19 @@ node bin/video-annotator.mjs setup codex
 node bin/video-annotator.mjs setup all
 ```
 
-- **Claude Code 原生插件**：仓库内置 `.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`.claude-plugin/mcp.json` 与 `UserPromptSubmit` Hook（`.claude-plugin/hooks.json`），通过 `claude plugin validate --strict .` 零警告校验。
-- **OpenAI Codex 插件**：内置 `.codex-plugin/plugin.json` + `.codex-plugin/mcp.json`，同时支持 `codex mcp add` 与 `~/.codex/skills/video-annotator`。
-- **独立本地模式（任意 Agent 或纯本地审片）**：
+> **同一客户端二选一（不要混装）：** Claude Code 请在「方式 A 原生插件」与「方式 B `setup claude`」中**只选一种**，同时安装会导致 `video-annotator` MCP、Skill 与 Hook 重复注册（`setup claude` 检测到已装原生插件时默认自动跳过；切换方式前可执行 `node bin/video-annotator.mjs setup claude --uninstall` 清理）。Codex 同理，在 `setup codex` 与 `.codex-plugin/` 之间二选一即可。
+
+- **独立本地模式（任意 Agent、纯命令行 Antigravity 或纯本地审片）**：
   ```bash
   node bin/video-annotator.mjs open ./demo.mp4
   ```
+- **数据目录**：独立模式默认将缓存、会话与经授权下载的便携版 FFmpeg 存放在系统标准应用数据目录（macOS：`~/Library/Application Support/video-annotator`，Linux：`~/.local/share/video-annotator`，Windows：`%LOCALAPPDATA%\video-annotator`）；若本机已有 Antigravity 插件数据目录则自动复用，也可通过 `VIDEO_ANNOTATOR_DATA_DIR` 自定义。
 
 ---
 
 ## 🎬 三步上手
 
-1. **打开视频** — 在 **Antigravity** 中点右侧栏 **`+` → `Plugins > Video Annotator`**；在 **Codex 桌面端** 中自动通过 `codex://threads/<id>?browserUrl=...` 直接在 Codex 内置浏览器打开；在 **Claude / 纯终端 CLI** 下自动拉起本地工作台（`http://127.0.0.1:<port>`）。
+1. **打开视频** — 在 **Antigravity 桌面端 / IDE** 中点右侧栏 **`+` → `Plugins > Video Annotator`**；在 **Codex 桌面端** 中自动通过 `codex://threads/<id>?browserUrl=...` 直接在 Codex 内置浏览器打开；在 **Claude / 纯终端 CLI**（含纯命令行 Antigravity）下自动拉起本地工作台（`http://127.0.0.1:<port>`）。
 2. **逐帧标改、一键投射** — 暂停在目标帧（`Space` 或 `←`/`→`），在画面上拖出**红框 / 箭头**并输入修改意见，点击右上角「**发送给 AI**」：Antigravity 走原生 Sidecar 直发；**Codex / Claude** 在线等待时即刻唤醒，在 **Codex 桌面端** 即使不在等待态也能随时通过 `codex://threads/<id>?prompt=...` 直接投射到当前对话输入框，**无需复制粘贴**。
 3. **分屏验收** — AI 查看对应帧的高清证据包（`image_path`、`crop_path`、`filmstrip_path`）、修改渲染 `v2` 并通过 `BEFORE | AFTER | 4x DIFF` 自检后，工作台自动热重载，拖动画面中间的 `⇄` 分割线同帧对比，点「**✓ 通过**」完成验收。
 

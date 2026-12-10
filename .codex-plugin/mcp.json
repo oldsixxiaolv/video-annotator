@@ -3,9 +3,10 @@
     "video-annotator": {
       "type": "stdio",
       "command": "node",
-      "cwd": "./",
       "args": [
-        "./mcp_server/server.mjs"
+        "--input-type=module",
+        "-e",
+        "import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { pathToFileURL } from 'node:url'; const h = os.homedir(), c = process.env.CODEX_HOME || path.join(h, '.codex'), roots = [process.env.CODEX_PLUGIN_ROOT, process.env.PLUGIN_ROOT, process.env.CLAUDE_PLUGIN_ROOT, process.cwd()].filter(Boolean), addCache = (base) => { try { for (const m of fs.readdirSync(base)) { const d = path.join(base, m, 'video-annotator'); if (!fs.existsSync(d)) continue; const vs = []; try { for (const v of fs.readdirSync(d)) { const vp = path.join(d, v); try { const st = fs.statSync(vp); if (st.isDirectory()) vs.push([st.mtimeMs, vp]); } catch {} } } catch {} vs.sort((a, b) => b[0] - a[0]); for (const [, vp] of vs) roots.push(vp); roots.push(d); } } catch {} }; addCache(path.join(c, 'plugins', 'cache')); try { roots.push(path.resolve(fs.realpathSync(path.join(c, 'skills', 'video-annotator')), '..', '..')); } catch {} roots.push(path.join(h, '.gemini', 'config', 'plugins', 'video-annotator')); addCache(path.join(h, '.claude', 'plugins', 'cache')); const hit = roots.map((r) => path.join(r, 'mcp_server', 'server.mjs')).find((p) => fs.existsSync(p)); if (!hit) { console.error('video-annotator MCP server not found from cwd=' + process.cwd() + '. Run: node <repo>/bin/video-annotator.mjs setup codex'); process.exit(1); } (await import(pathToFileURL(hit).href)).startStdioServer();"
       ],
       "env": {
         "VIDEO_ANNOTATOR_MODE": "standalone"

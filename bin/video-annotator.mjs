@@ -9,6 +9,7 @@ import {
   cpSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -20,7 +21,7 @@ import {
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { atomicWriteText } from '../lib/fs_atomic.mjs';
+import { atomicWriteText, safeRegularFileStat } from '../lib/fs_atomic.mjs';
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const SERVER_MJS = join(REPO_ROOT, 'mcp_server', 'server.mjs');
@@ -42,7 +43,7 @@ Usage:
   video-annotator extract <video_path> [--status <open|needs_review|resolved|all>] [--compare]
   video-annotator status <video_path> <annotation_id> <open|needs_review|resolved> [note]
   video-annotator mcp
-  video-annotator setup <claude|claude-desktop|codex|all> [--dry-run] [--uninstall] [--json]
+  video-annotator setup <claude|claude-desktop|codex|all> [--dry-run] [--uninstall] [--force] [--json]
   video-annotator --help
   video-annotator --version
 
@@ -70,6 +71,7 @@ setup options:
   claude|claude-desktop|codex|all   Which host to configure (all includes claude-desktop when installed).
   --dry-run          Print the exact plan. Does not write files or run claude/codex.
   --uninstall        Remove the skill link and the video-annotator MCP server.
+  --force            Register even if a native Claude/Codex plugin is already installed.
   --json             Also print the action list as JSON.
 
 Examples:
@@ -127,7 +129,7 @@ function parseArgs(argv) {
 
   const spec =
     cmd === 'setup'
-      ? { 'dry-run': 'boolean', uninstall: 'boolean', json: 'boolean' }
+      ? { 'dry-run': 'boolean', uninstall: 'boolean', force: 'boolean', json: 'boolean' }
       : cmd === 'open'
         ? {
             port: 'string',
@@ -730,7 +732,54 @@ function patchClaudeSettings(file, { uninstall, nodeBin = resolveNodeBin() }) {
   return { changed: true };
 }
 
+function detectInstalledNativePlugin(host) {
+  if (host === 'claude') {
+    const installedPath = join(homedir(), '.claude', 'plugins', 'installed_plugins.json');
+    if (!statExists(installedPath)) return null;
+    try {
+      const doc = JSON.parse(readFileSync(installedPath, 'utf8'));
+      const plugins = doc?.plugins && typeof doc.plugins === 'object' ? doc.plugins : null;
+      if (!plugins) return null;
+      let settingsEnabled = null;
+      const settingsPath = claudeSettingsPath();
+      if (statExists(settingsPath)) {
+        try {
+          const sdoc = JSON.parse(readFileSync(settingsPath, 'utf8'));
+          if (sdoc?.enabledPlugins && typeof sdoc.enabledPlugins === 'object') {
+            settingsEnabled = sdoc.enabledPlugins;
+          }
+        } catch {}
+      }
+      for (const [pluginKey, entries] of Object.entries(plugins)) {
+        if (pluginKey !== MCP_NAME && !pluginKey.startsWith(`${MCP_NAME}@`)) continue;
+        if (Array.isArray(entries) && entries.length === 0) continue;
+        if (settingsEnabled && settingsEnabled[pluginKey] === false) continue;
+        return { pluginKey, source: installedPath };
+      }
+    } catch {}
+    return null;
+  }
+  if (host === 'codex') {
+    const codexHome = (process.env.CODEX_HOME || '').trim() || join(homedir(), '.codex');
+    const cacheDir = join(codexHome, 'plugins', 'cache');
+    if (!statExists(cacheDir)) return null;
+    try {
+      for (const market of readdirSync(cacheDir)) {
+        const pluginDir = join(cacheDir, market, MCP_NAME);
+        if (statExists(pluginDir)) {
+          return { pluginKey: `${MCP_NAME}@${market}`, source: pluginDir };
+        }
+      }
+    } catch {}
+    return null;
+  }
+  return null;
+}
+
 function describe(action) {
+  if (action.kind === 'conflict') {
+    return `${action.target}: SKIP — ${action.reason}`;
+  }
   if (action.kind === 'skill') {
     if (action.action === 'symlink' || action.action === 'copy' || action.action === 'refresh-copy') {
       const note = action.note ? ` (${action.note})` : '';
@@ -765,8 +814,27 @@ async function cmdSetup(flags, positionals) {
       : [target];
   const dryRun = Boolean(flags['dry-run']);
   const uninstall = Boolean(flags.uninstall);
+  const force = Boolean(flags.force);
   const actions = [];
   for (const host of hosts) {
+    if (!uninstall && !force && (host === 'claude' || host === 'codex')) {
+      const nativePlugin = detectInstalledNativePlugin(host);
+      if (nativePlugin) {
+        actions.push({
+          target: host,
+          kind: 'conflict',
+          action: 'skip-plugin-installed',
+          pluginKey: nativePlugin.pluginKey,
+          source: nativePlugin.source,
+          ok: true,
+          reason:
+            `native ${host} plugin '${nativePlugin.pluginKey}' is already installed (${nativePlugin.source}). ` +
+            `Use either the native plugin OR 'setup ${host}' (not both) to avoid duplicate MCP/skill registrations. ` +
+            `Pass --force to override, or run 'setup ${host} --uninstall' to clean up manual config.`,
+        });
+        continue;
+      }
+    }
     if (host !== 'claude-desktop') {
       actions.push(planSkill(host, { uninstall }));
     }
@@ -778,7 +846,7 @@ async function cmdSetup(flags, positionals) {
   for (const action of actions) process.stdout.write(`${describe(action)}\n`);
   if (flags.json) {
     process.stdout.write(
-      `${JSON.stringify({ dryRun, uninstall, targets: hosts, actions }, null, 2)}\n`
+      `${JSON.stringify({ dryRun, uninstall, force, targets: hosts, actions }, null, 2)}\n`
     );
   }
   if (dryRun) {
@@ -786,6 +854,9 @@ async function cmdSetup(flags, positionals) {
   }
   let failed = false;
   for (const action of actions) {
+    if (action.kind === 'conflict') {
+      continue;
+    }
     if (!action.ok) {
       failed = true;
       process.stderr.write(`skipped: ${describe(action)}\n`);
@@ -1075,9 +1146,24 @@ async function cmdExtract(flags, positionals) {
   const doc = store.loadDocumentSync();
   const status = flags.status || 'open';
   const items = status === 'all' ? doc.annotations : doc.annotations.filter((a) => a.status === status);
-  const refVideo = flags.compare ? doc.parent_video || doc.pre_render_snapshot?.path || null : null;
+  let refVideo = null;
+  if (flags.compare) {
+    const cand = doc.parent_video || doc.last_snapshot?.path || null;
+    if (cand && safeRegularFileStat(cand)) refVideo = cand;
+  }
   const extracted = await extractAnnotationFrames(meta, items, { referenceVideoPath: refVideo });
-  process.stdout.write(`${JSON.stringify({ video: meta, extracted_count: extracted.length, frames: extracted }, null, 2)}\n`);
+  process.stdout.write(
+    `${JSON.stringify(
+      {
+        video: meta,
+        extracted_count: extracted.length,
+        ...(refVideo ? { compared_against: refVideo } : {}),
+        frames: extracted,
+      },
+      null,
+      2
+    )}\n`
+  );
 }
 
 async function cmdStatus(positionals) {

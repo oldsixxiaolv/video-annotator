@@ -28,7 +28,9 @@ Frame-accurate video review plugin & local workbench for **Google Antigravity, C
 
 ## 🚀 Install
 
-### Google Antigravity (Native Right-Pane Sidecar)
+### Google Antigravity (Native Right-Pane Sidecar — Desktop / IDE)
+
+*Note: The native right-pane Sidecar is available in the **Antigravity Desktop / IDE** app. In terminal-only CLI sessions, use the standalone localhost mode (`node bin/video-annotator.mjs open ./demo.mp4`) below.*
 
 **Option 1 — Paste One Sentence into Antigravity Chat (Recommended)**
 > Install this repository into my Antigravity global plugins directory and enable its Sidecar: `https://github.com/oldsixxiaolv/video-annotator`
@@ -41,7 +43,15 @@ agy plugin install https://github.com/oldsixxiaolv/video-annotator
 
 ### Claude Code, Claude Desktop & OpenAI Codex (CLI + Desktop App)
 
-Clone or download this repository, then run the built-in zero-dependency setup CLI (registers the user-scoped MCP server with the absolute `node` path so GUI desktop apps work without shell `PATH`, and installs the `video-annotator` skill; supports `--dry-run` and `--uninstall`):
+**Option A — Claude Code Native Plugin (Marketplace)**
+```bash
+claude plugin marketplace add oldsixxiaolv/video-annotator
+claude plugin install video-annotator@video-annotator
+```
+
+**Option B — Built-in Setup CLI (Claude Code, Claude Desktop, and Codex CLI + Desktop)**
+
+Clone or download this repository, then run the zero-dependency setup CLI (registers the user-scoped MCP server with an absolute `node` path so GUI desktop apps work without shell `PATH`, and installs the `video-annotator` skill; supports `--dry-run`, `--force`, and `--uninstall`):
 
 ```bash
 git clone https://github.com/oldsixxiaolv/video-annotator.git
@@ -55,18 +65,19 @@ node bin/video-annotator.mjs setup codex
 node bin/video-annotator.mjs setup all
 ```
 
-- **Claude Code Native Plugin**: This repo also ships `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.claude-plugin/mcp.json`, and a `UserPromptSubmit` hook (`.claude-plugin/hooks.json`) validated with `claude plugin validate --strict .`.
-- **OpenAI Codex Plugin**: Ships `.codex-plugin/plugin.json` + `.codex-plugin/mcp.json` alongside `codex mcp add` + `~/.codex/skills/video-annotator`.
-- **Standalone Localhost Mode (any agent or manual review)**:
+> **Choose one method per host (do not mix):** For Claude Code, use **either** the native plugin (`claude plugin install`, Option A) **or** `setup claude` (Option B) — installing both registers duplicate `video-annotator` MCP servers, skills, and hooks (`setup claude` auto-detects an installed Claude plugin and skips by default; run `node bin/video-annotator.mjs setup claude --uninstall` if switching). Likewise, for Codex, use either `setup codex` or the `.codex-plugin/` manifest.
+
+- **Standalone Localhost Mode (any agent, CLI-only Antigravity, or manual review)**:
   ```bash
   node bin/video-annotator.mjs open ./demo.mp4
   ```
+- **Data Directory**: Standalone mode stores sessions, caches, and optional portable FFmpeg binaries in your OS app-data directory (`~/Library/Application Support/video-annotator` on macOS, `~/.local/share/video-annotator` on Linux, `%LOCALAPPDATA%\video-annotator` on Windows), reuses `<plugin_data>` if Antigravity already created one, and can be overridden with `VIDEO_ANNOTATOR_DATA_DIR`.
 
 ---
 
 ## 🎬 3-Step Workflow
 
-1. **Open Video** — In **Antigravity**, click **`+` → `Plugins > Video Annotator`** in the right pane; in **Codex Desktop**, it opens directly inside Codex's built-in In-App Browser (`codex://threads/<id>?browserUrl=...`); in **Claude / terminal CLI**, `open_video_annotator` (or `node bin/video-annotator.mjs open ./demo.mp4 --wait`) opens the local workbench (`http://127.0.0.1:<port>`).
+1. **Open Video** — In **Antigravity Desktop / IDE**, click **`+` → `Plugins > Video Annotator`** in the right pane; in **Codex Desktop**, it opens directly inside Codex's built-in In-App Browser (`codex://threads/<id>?browserUrl=...`); in **Claude / terminal CLI** (including CLI-only Antigravity), `open_video_annotator` (or `node bin/video-annotator.mjs open ./demo.mp4 --wait`) opens the local workbench (`http://127.0.0.1:<port>`).
 2. **Annotate & 1-Click Send** — Pause on any frame (`Space` or `←`/`→`), drag on the video to draw a **Box / Arrow**, write your edit note, and click **`Send to AI`**: Antigravity sends via Sidecar SDK; **Codex / Claude** live waiters wake up immediately, and in **Codex Desktop** clicking **Send to Codex** anytime also projects the prompt directly into your active thread composer (`codex://threads/<id>?prompt=...`) with **zero copy-paste**.
 3. **Verify A/B** — AI inspects your exact annotated PNG frames (`image_path`, `crop_path`, `filmstrip_path`), edits or renders `v2`, self-verifies via `BEFORE | AFTER | 4x DIFF`, and marks items **`Needs Review`**. Drag the `⇄` A/B split slider to verify and click **`✓ Approve`**.
 

@@ -914,7 +914,7 @@ const I18N = {
     sentToHost: (h, n) => `已直接发送 ${n} 条批注给 ${h}`,
     sentToComposer: (h, n) => `已直达 ${h} 当前对话输入框（${n} 条批注，按回车即可发送）`,
     sentAutoCodex: (h, n) => `已直接发送 ${n} 条批注到 ${h}`,
-    sentAutoPermNeeded: (h, n) => `已填入 ${h} 输入框（${n} 条批注）。自动回车需在「系统设置 → 隐私与安全性 → 辅助功能」授权，请先按回车发送`,
+    sentAutoPermNeeded: (h, n) => `已填入 ${h} 输入框（${n} 条批注）。系统尚未对 Codex.app（列表里可能显示为 Codex 或 ChatGPT）授予「辅助功能」权限，已为你打开设置页，开启后请重启一次 Codex 即可自动发送（本次先按回车）`,
     sentHostDone: (h) => `已通知 ${h} 审片完成`,
     savedForClaudeHook: (n) => `已保存并复制 ${n} 条批注（在 Claude Code 里直接发任意消息也会自动注入）`,
     copiedToAI: (n) => `已提交并复制 ${n} 条批注（当前无直连会话，请粘贴给 Codex / Claude）`,
@@ -1109,7 +1109,7 @@ const I18N = {
     sentToHost: (h, n) => `Sent ${n} annotation(s) directly to ${h}`,
     sentToComposer: (h, n) => `Sent ${n} annotation(s) to ${h} composer — press Enter to run`,
     sentAutoCodex: (h, n) => `Sent ${n} annotation(s) directly to ${h}`,
-    sentAutoPermNeeded: (h, n) => `Filled ${h} composer (${n} note(s)). Enable Accessibility in System Settings for auto-Enter, or press Enter now.`,
+    sentAutoPermNeeded: (h, n) => `Filled ${h} composer (${n} note(s)). Enable Accessibility for Codex.app (shown as Codex or ChatGPT) in System Settings and restart Codex once — press Enter for now.`,
     sentHostDone: (h) => `Notified ${h}: review complete`,
     savedForClaudeHook: (n) => `Saved & copied ${n} annotation(s) (Claude Code also auto-injects them on your next message)`,
     copiedToAI: (n) => `Submitted & copied ${n} annotation(s) (no live host waiting — paste into Codex / Claude)`,
@@ -1675,11 +1675,11 @@ function setLiveDot(mode) {
   liveDot.classList.toggle('offline', mode === 'offline');
 }
 
-function showToast(msg) {
+function showToast(msg, durationMs = 2100) {
   toastEl.textContent = msg;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2100);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), Math.max(1200, Number(durationMs) || 2100));
 }
 
 function fmtTime(sec) {
@@ -3840,11 +3840,12 @@ async function sendBatchToAI() {
       if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(msg).catch(() => {});
       }
-      showToast(
-        body.auto_send_permission_needed
-          ? t('sentAutoPermNeeded', host, openItems.length)
-          : t('sentToComposer', host, openItems.length)
-      );
+      if (body.auto_send_permission_needed) {
+        apiFetch('/api/open-accessibility-settings', { method: 'POST', body: '{}' }).catch(() => {});
+        showToast(t('sentAutoPermNeeded', host, openItems.length), 6500);
+      } else {
+        showToast(t('sentToComposer', host, openItems.length));
+      }
     } else if (body.delivered) {
       const host = body.delivery_host || 'AI';
       syncAiWaiter({ active: false, host: '' });
