@@ -9,7 +9,7 @@ English | [简体中文](./README.zh-CN.md)
 
 Stop screenshotting frames to explain video edits to your AI.
 
-Pause on the exact frame, draw a box or arrow, write what's wrong, and hit **Send**. Works in **Google Antigravity** (right-pane Sidecar) and **OpenAI Codex** (built-in browser + direct composer delivery). Pure Node.js 20+, zero dependencies.
+Pause on the exact frame, draw a box or arrow, write what's wrong, and hit **Send**. Works in **Google Antigravity**, **OpenAI Codex**, **Claude** (Desktop & Code), and **Cursor** — with 1-click composer delivery (`Prefill` or `Auto-send`). Pure Node.js 20+, zero dependencies.
 
 ![Video Annotator demo](./assets/demo-live.webp)
 
@@ -41,7 +41,21 @@ cd video-annotator
 node bin/video-annotator.mjs setup codex
 ```
 
-Restart Codex once. In **Codex Desktop**, videos open inside the built-in browser (you can also drag & drop local video files right into the pane) and clicking **Send to Codex** drops your notes straight into the active thread composer — no copy-paste, with optional auto-send and 1-click approval notify.
+Restart Codex once. In **Codex Desktop**, videos open inside the built-in browser (you can also drag & drop local video files right into the pane) and clicking **Send to Codex ▾** drops your notes straight into the active thread composer (`Prefill` or `Auto-send`) with 1-click approval notify.
+
+### Claude (Desktop & Code) & Cursor
+
+```bash
+git clone https://github.com/oldsixxiaolv/video-annotator.git
+cd video-annotator
+node bin/video-annotator.mjs setup claude          # Claude Code (MCP + skill + UserPromptSubmit hook)
+node bin/video-annotator.mjs setup claude-desktop  # Claude Desktop
+node bin/video-annotator.mjs setup cursor          # Cursor (~/.cursor/mcp.json + skill)
+# Or configure every detected host at once:
+node bin/video-annotator.mjs setup all
+```
+
+Restart the app once (pass `--uninstall` anytime to remove cleanly). Clicking **Send to Claude ▾** or **Send to Cursor ▾** delivers directly into the active conversation composer with the same two-option split button (`Prefill composer` or `Send immediately`) plus 1-click `✓ Approve`. *(On macOS, grant Accessibility once when prompted if you want auto-paste / auto-send.)*
 
 ### Standalone (any editor or manual review)
 

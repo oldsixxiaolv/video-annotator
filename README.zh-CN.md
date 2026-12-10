@@ -9,7 +9,7 @@
 
 别再截屏打字教 AI 改视频了。
 
-停在问题帧，直接画框或箭头写修改意见，点一下 **发送**。支持 **Google Antigravity**（右侧原生 Sidecar）和 **OpenAI Codex**（内置浏览器 + 对话直投）。纯 Node.js 20+，零依赖。
+停在问题帧，直接画框或箭头写修改意见，点一下 **发送**。支持 **Google Antigravity**、**OpenAI Codex**、**Claude**（桌面端 & Code）和 **Cursor**，全部支持一键直达对话输入框（填入待发 / 自动回车发送）。纯 Node.js 20+，零依赖。
 
 ![Video Annotator 演示](./assets/demo-live.webp)
 
@@ -41,7 +41,21 @@ cd video-annotator
 node bin/video-annotator.mjs setup codex
 ```
 
-重启一次 Codex。在 **Codex 桌面端**里视频会直接在内置浏览器打开（也支持把本地视频直接拖进画面），点 **发送给 Codex** 批注会直达当前对话输入框，无需复制粘贴，还支持一键直接发送和验收通过通知。
+重启一次 Codex。在 **Codex 桌面端**里视频会直接在内置浏览器打开（也支持把本地视频直接拖进画面），点 **发送给 Codex ▾** 批注会直达当前对话输入框（支持「填入输入框」与「点击直接发送」两档），审完支持一键通知验收通过。
+
+### Claude（桌面端 & Code）& Cursor
+
+```bash
+git clone https://github.com/oldsixxiaolv/video-annotator.git
+cd video-annotator
+node bin/video-annotator.mjs setup claude          # Claude Code（MCP + skill + 自动注入 Hook）
+node bin/video-annotator.mjs setup claude-desktop  # Claude 桌面端
+node bin/video-annotator.mjs setup cursor          # Cursor（~/.cursor/mcp.json + skill）
+# 或一次性配置本机已检测到的全部客户端：
+node bin/video-annotator.mjs setup all
+```
+
+重启一次客户端（随时可加 `--uninstall` 无痕卸载）。点 **发送给 Claude ▾** 或 **发送给 Cursor ▾** 同样提供两档下拉菜单（填入输入框 / 点击直接发送）与一键 **✓ 通知已通过**。*（macOS 首次用自动粘贴/发送时会弹出辅助功能授权页，勾上对应应用并重启一次即可。）*
 
 ### 独立运行（任意编辑器或纯本地审片）
 

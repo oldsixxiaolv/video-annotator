@@ -1,6 +1,6 @@
 ---
 name: video-annotator
-description: Frame-accurate video review for Antigravity, Claude Code, and Codex. Inspect boxes and arrows, apply the requested edits, and hand the revision back for acceptance.
+description: Frame-accurate video review for Antigravity, Claude Code, Codex, and Cursor. Inspect boxes and arrows, apply the requested edits, and hand the revision back for acceptance.
 ---
 
 # Video Annotator
@@ -16,7 +16,7 @@ The workbench is a global right-pane Sidecar: `Plugins > Video Annotator`, `side
 - Sending any chat message runs the `PreInvocation` hook, which injects open annotations for this conversation once per fingerprint. **发送给 AI / Send to AI** (`window.sidecar.agent.sendMessage`) submits them directly.
 - Call `open_video_annotator(video_path)` only when the user asks to load or refresh a file, or when you rendered a new revision. Omit `video_path` to reopen the active session. Include `[Video Annotator](sidecar://video-annotator/workbench/)` so they can focus the pane. Never pre-populate unsolicited draft annotations.
 
-## Claude Code, Claude Desktop, and OpenAI Codex (CLI + Desktop)
+## Claude Code, Claude Desktop, OpenAI Codex, and Cursor
 
 There is no Antigravity Sidecar. The workbench runs on a local loopback URL (`http://127.0.0.1:<port>/?sid=...`).
 
@@ -38,8 +38,8 @@ When running inside **Codex Desktop (`Codex.app`)** with its built-in In-App Bro
    - In **Claude Desktop**: open `url` in the built-in browser/preview pane if available.
 3. **1-click direct Send to Codex / Claude**:
    - **Live waiter (0-click auto-run)**: attach `open_video_annotator(video_path, open_browser=false, wait_for_submit=true)` or `node <plugin_root>/bin/video-annotator.mjs wait --host Codex` so the button lights up **● Send to Codex / Claude** and wakes the current turn immediately.
-   - **Anytime Codex thread composer delivery**: even when no waiter is blocking, the workbench stays bound to `CODEX_THREAD_ID`; clicking **Send to Codex** dispatches `codex://threads/<thread_id>?prompt=...` directly into the opening Codex thread's composer (no copy-paste).
-   - **Anytime Claude Code delivery (`UserPromptSubmit` hook)**: `setup claude` registers `scripts/pre_invocation_hook.mjs` and `MCP_TOOL_TIMEOUT=3600000` in `~/.claude/settings.json`; even if no waiter is active, any next message in Claude Code automatically receives all open annotations with zero copy-paste.
+   - **Anytime Codex thread composer delivery**: even when no waiter is blocking, the workbench stays bound to `CODEX_THREAD_ID`; clicking **Send to Codex ▾** dispatches `codex://threads/<thread_id>?prompt=...` directly into the opening Codex thread's composer (Prefill or Auto-send).
+   - **Anytime Claude / Cursor composer delivery**: clicking **Send to Claude ▾** or **Send to Cursor ▾** (with the same two-option menu: Prefill composer vs Send immediately) activates your active Claude Desktop / Claude Code terminal / Cursor IDE window and pastes (or pastes + presses Enter) directly into the conversation — plus `setup claude` registers the `UserPromptSubmit` hook (`scripts/pre_invocation_hook.mjs`) and `MCP_TOOL_TIMEOUT=3600000` in `~/.claude/settings.json`, and `setup cursor` wires `~/.cursor/mcp.json` + `~/.cursor/skills/video-annotator`.
 
 ### 2. Pure Terminal CLI Fallback (`codex` / `claude` CLI with no built-in browser)
 

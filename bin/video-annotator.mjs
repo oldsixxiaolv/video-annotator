@@ -34,7 +34,7 @@ const PKG = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
 
 const HELP = `video-annotator ${PKG.version}
 
-Standalone frame-accurate video annotation workbench, plus Claude Code / Codex setup.
+Standalone frame-accurate video annotation workbench, plus Claude / Codex / Cursor setup.
 
 Usage:
   video-annotator [open] [video_path] [--port <n>] [--no-open] [--cwd <dir>] [--parent <v1>] [--ensure] [--wait] [--host <name>] [--timeout <sec>]
@@ -44,7 +44,7 @@ Usage:
   video-annotator qc <video_path> [--force]
   video-annotator status <video_path> <annotation_id> <open|needs_review|resolved> [note]
   video-annotator mcp
-  video-annotator setup <claude|claude-desktop|codex|all> [--dry-run] [--uninstall] [--force] [--json]
+  video-annotator setup <claude|claude-desktop|codex|cursor|all> [--dry-run] [--uninstall] [--force] [--json]
   video-annotator --help
   video-annotator --version
 
@@ -70,7 +70,7 @@ open options:
   --timeout <sec>  Max wait seconds with --wait (default: 600, max: 3500).
 
 setup options:
-  claude|claude-desktop|codex|all   Which host to configure (all includes claude-desktop when installed).
+  claude|claude-desktop|codex|cursor|all   Which host to configure (all includes claude-desktop/cursor when installed).
   --dry-run          Print the exact plan. Does not write files or run claude/codex.
   --uninstall        Remove the skill link and the video-annotator MCP server.
   --force            Register even if a native Claude/Codex plugin is already installed.
@@ -185,7 +185,7 @@ function parseArgs(argv) {
 }
 
 function skillDest(host) {
-  const base = host === 'claude' ? '.claude' : '.codex';
+  const base = host === 'claude' ? '.claude' : host === 'cursor' ? '.cursor' : '.codex';
   return join(homedir(), base, 'skills', SKILL_NAME);
 }
 
@@ -370,6 +370,10 @@ function claudeDesktopConfigPath() {
   return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Claude', 'claude_desktop_config.json');
 }
 
+function cursorMcpConfigPath() {
+  return join(homedir(), '.cursor', 'mcp.json');
+}
+
 function mcpCliPlan(host, { uninstall }) {
   const nodeBin = resolveNodeBin();
   if (host === 'claude-desktop') {
@@ -382,6 +386,18 @@ function mcpCliPlan(host, { uninstall }) {
       nodeBin,
       ok: true,
       reason: `${uninstall ? 'remove' : 'write'} the MCP entry in Claude Desktop config (${file})`,
+    };
+  }
+  if (host === 'cursor') {
+    const file = cursorMcpConfigPath();
+    return {
+      target: host,
+      kind: 'mcp',
+      action: uninstall ? 'patch-remove' : 'patch-add',
+      file,
+      nodeBin,
+      ok: true,
+      reason: `${uninstall ? 'remove' : 'write'} the MCP entry in Cursor config (${file})`,
     };
   }
   const binName = host === 'claude' ? 'claude' : 'codex';
@@ -631,7 +647,7 @@ function applyMcp(action) {
     const result =
       action.target === 'claude'
         ? patchClaudeJson(action.file, { uninstall, includeType: true, nodeBin: action.nodeBin })
-        : action.target === 'claude-desktop'
+        : action.target === 'claude-desktop' || action.target === 'cursor'
           ? patchClaudeJson(action.file, { uninstall, includeType: false, nodeBin: action.nodeBin })
           : patchCodexToml(action.file, { uninstall, nodeBin: action.nodeBin });
     return { ok: true, detail: result.changed ? `updated ${action.file}` : `no change in ${action.file}` };
@@ -806,15 +822,18 @@ function describe(action) {
 
 async function cmdSetup(flags, positionals) {
   const target = positionals[0];
-  if (!target || !['claude', 'claude-desktop', 'codex', 'all'].includes(target)) {
-    fail('setup requires <claude|claude-desktop|codex|all>. Run video-annotator --help.');
+  if (!target || !['claude', 'claude-desktop', 'codex', 'cursor', 'all'].includes(target)) {
+    fail('setup requires <claude|claude-desktop|codex|cursor|all>. Run video-annotator --help.');
   }
   if (positionals.length > 1) fail(`Unexpected argument: ${positionals[1]}`);
   const hosts =
     target === 'all'
-      ? statExists(dirname(claudeDesktopConfigPath()))
-        ? ['claude', 'claude-desktop', 'codex']
-        : ['claude', 'codex']
+      ? [
+          'claude',
+          ...(statExists(dirname(claudeDesktopConfigPath())) ? ['claude-desktop'] : []),
+          'codex',
+          ...(statExists(dirname(cursorMcpConfigPath())) ? ['cursor'] : []),
+        ]
       : [target];
   const dryRun = Boolean(flags['dry-run']);
   const uninstall = Boolean(flags.uninstall);
@@ -968,19 +987,49 @@ async function awaitCliSubmit({ host = 'AI', timeoutSec = 600, workbenchUrl = nu
 
 async function syncHostContextFromCli(hostFlag = '') {
   const bridge = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'submit_bridge.mjs')).href);
-  const cleanHost = String(hostFlag || '').trim();
+  const rawHost = String(hostFlag || '').trim();
+  const claudeEnv = bridge.detectClaudeEnv();
+  const cursorEnv = bridge.detectCursorEnv();
+  const codexEnv =
+    rawHost && rawHost !== 'Codex' && rawHost !== 'AI'
+      ? { isCodex: false, isCodexDesktop: false, threadId: '', originator: '', host: '' }
+      : bridge.detectCodexEnv();
+  const cleanHost =
+    rawHost ||
+    (!codexEnv.threadId && claudeEnv.isClaude
+      ? 'Claude'
+      : !codexEnv.threadId && cursorEnv.isCursor
+        ? 'Cursor'
+        : codexEnv.isCodex
+          ? 'Codex'
+          : '');
   const isNonCodex = Boolean(cleanHost && cleanHost !== 'Codex' && cleanHost !== 'AI');
-  const codexEnv = isNonCodex
-    ? { isCodex: false, isCodexDesktop: false, threadId: '', originator: '', host: '' }
-    : bridge.detectCodexEnv();
-  if (isNonCodex) {
+  if (cleanHost === 'Claude') {
+    await bridge
+      .saveHostContext({
+        host: 'Claude',
+        threadId: '',
+        isDesktop: claudeEnv.isClaudeDesktop || !claudeEnv.isClaudeCode,
+        terminalApp: claudeEnv.terminalApp,
+      })
+      .catch(() => {});
+  } else if (cleanHost === 'Cursor') {
+    await bridge
+      .saveHostContext({
+        host: 'Cursor',
+        threadId: '',
+        isDesktop: true,
+        terminalApp: '',
+      })
+      .catch(() => {});
+  } else if (isNonCodex) {
     await bridge.saveHostContext({ host: cleanHost, threadId: '', isDesktop: false }).catch(() => {});
   } else if (codexEnv.threadId) {
     await bridge
       .saveHostContext({ host: 'Codex', threadId: codexEnv.threadId, isDesktop: codexEnv.isCodexDesktop })
       .catch(() => {});
   }
-  return { bridge, codexEnv, cleanHost, isNonCodex };
+  return { bridge, codexEnv, claudeEnv, cursorEnv, cleanHost, isNonCodex };
 }
 
 async function cmdOpen(flags, positionals) {
@@ -1004,8 +1053,10 @@ async function cmdOpen(flags, positionals) {
 
   const { startStandaloneWorkbench, ensureStandaloneWorkbench, findLiveStandaloneWorkbench, openSystemBrowser } =
     await import(pathToFileURL(join(REPO_ROOT, 'lib', 'workbench_server.mjs')).href);
-  const { bridge, codexEnv, cleanHost, isNonCodex } = await syncHostContextFromCli(flags.host);
+  const { bridge, codexEnv, claudeEnv, cleanHost, isNonCodex } = await syncHostContextFromCli(flags.host);
   const preferCodexBrowser = isNonCodex ? false : codexEnv.isCodexDesktop || Boolean(codexEnv.threadId) ? true : null;
+  const hostIsDesktop = cleanHost === 'Claude' ? claudeEnv.isClaudeDesktop || !claudeEnv.isClaudeCode : null;
+  const hostTerminalApp = cleanHost === 'Claude' ? claudeEnv.terminalApp : '';
 
   // In --ensure or --wait mode, ensure a persistent detached workbench is alive.
   // --ensure prints JSON { url, tab_already_open } and exits 0 so Desktop hosts (Codex iab / Claude Preview)
@@ -1031,6 +1082,8 @@ async function cmdOpen(flags, positionals) {
       codexThreadId: codexEnv.threadId,
       preferCodexBrowser,
       hostHint: cleanHost,
+      hostIsDesktop,
+      hostTerminalApp,
     });
     if (flags.ensure && !flags.wait) {
       const codexBrowserUrl =
@@ -1073,6 +1126,8 @@ async function cmdOpen(flags, positionals) {
       persistState: true,
       ownerKind: 'cli',
       hostHint: cleanHost,
+      hostIsDesktop,
+      hostTerminalApp,
     });
   } catch (err) {
     fail(err?.message || String(err));
@@ -1114,8 +1169,8 @@ async function cmdOpen(flags, positionals) {
 
 async function cmdWait(flags, positionals) {
   if (positionals.length) fail(`Unexpected argument: ${positionals[0]}`);
-  const host = String(flags.host || 'AI').trim() || 'AI';
-  await syncHostContextFromCli(flags.host);
+  const { cleanHost } = await syncHostContextFromCli(flags.host);
+  const host = cleanHost || 'AI';
   const timeoutSec = flags.timeout != null ? Number(flags.timeout) : 600;
   const { findLiveStandaloneWorkbench } = await import(
     pathToFileURL(join(REPO_ROOT, 'lib', 'workbench_server.mjs')).href

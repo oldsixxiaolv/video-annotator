@@ -359,7 +359,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.9.0');
+    assert.equal(expectedVersion, '0.9.1');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf-8').includes(`## v${expectedVersion}`));
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes('/releases/latest'));
@@ -2286,6 +2286,299 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
     if (wb) await wb.close();
     if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
     else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('29. Claude & Cursor parity: host detection, 2-option split Send menu, direct composer delivery, and setup cursor', async () => {
+  const {
+    detectClaudeEnv,
+    detectCursorEnv,
+    resolveHostTargetSync,
+    saveHostContext,
+  } = await import('../lib/submit_bridge.mjs');
+  const {
+    deliverPromptToClaudeComposer,
+    deliverPromptToCursorComposer,
+    resolveClaudeMacBundleIds,
+    startStandaloneWorkbench,
+  } = await import('../lib/workbench_server.mjs');
+  const { VideoAnnotatorMCP } = await import('../mcp_server/server.mjs');
+
+  // 1. detectClaudeEnv distinguishes Claude Desktop vs Claude Code terminal
+  const desktopEnv = detectClaudeEnv({ __CFBundleIdentifier: 'com.anthropic.claudefordesktop' });
+  assert.equal(desktopEnv.isClaude, true);
+  assert.equal(desktopEnv.isClaudeDesktop, true);
+  assert.equal(desktopEnv.isClaudeCode, false);
+  assert.equal(desktopEnv.host, 'Claude');
+
+  const codeEnv = detectClaudeEnv({ CLAUDECODE: '1', TERM_PROGRAM: 'iTerm.app' });
+  assert.equal(codeEnv.isClaude, true);
+  assert.equal(codeEnv.isClaudeDesktop, false);
+  assert.equal(codeEnv.isClaudeCode, true);
+  assert.equal(codeEnv.terminalApp, 'iTerm.app');
+
+  const tmuxEnv = detectClaudeEnv({ CLAUDECODE: '1', TERM_PROGRAM: 'tmux', __CFBundleIdentifier: 'com.jetbrains.intellij' });
+  assert.equal(tmuxEnv.terminalApp, 'com.jetbrains.intellij');
+  assert.deepEqual(resolveClaudeMacBundleIds({ isDesktop: false, terminalApp: tmuxEnv.terminalApp }), [
+    'com.jetbrains.intellij',
+    'com.anthropic.claudefordesktop',
+  ]);
+
+  // 2. macOS bundle resolution prioritizes Claude.app for Desktop and terminal for Claude Code
+  assert.deepEqual(resolveClaudeMacBundleIds({ isDesktop: true, terminalApp: 'iTerm.app' }), [
+    'com.anthropic.claudefordesktop',
+    'com.googlecode.iterm2',
+  ]);
+  assert.deepEqual(resolveClaudeMacBundleIds({ isDesktop: false, terminalApp: 'iTerm.app' }), [
+    'com.googlecode.iterm2',
+    'com.anthropic.claudefordesktop',
+  ]);
+
+  const dir = mkdtempSync(join(tmpdir(), 'va-claude-parity-'));
+  const dataDir = join(dir, 'data');
+  const fakeCodexHome = join(dir, 'codex-home');
+  const sessDir = join(fakeCodexHome, 'sessions', '2026', '12', '10');
+  mkdirSync(sessDir, { recursive: true });
+  writeFileSync(
+    join(sessDir, 'rollout-2026-12-10T10-00-00-01a25e35-5e29-7e91-b1a0-0141d0e3c21f.jsonl'),
+    '{}\n',
+    'utf8'
+  );
+
+  const workDir = join(dir, 'work');
+  mkdirSync(workDir, { recursive: true });
+  const vp = join(workDir, 'claude_cut.mp4');
+  await makeTestVideo(vp, { duration: 1.0, size: '320x180', fps: 24 });
+
+  const prevDataDir = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  const prevNoOpen = process.env.VIDEO_ANNOTATOR_NO_OPEN;
+  const prevCodexHome = process.env.CODEX_HOME;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = dataDir;
+  process.env.VIDEO_ANNOTATOR_NO_OPEN = '1';
+  process.env.CODEX_HOME = fakeCodexHome;
+
+  let wb = null;
+  const mcpClaudeDesktop = new VideoAnnotatorMCP();
+  try {
+    // 3. Claude env and saved Claude host_context MUST resolve to claude_composer and NEVER leak into Codex session scan
+    const envTarget = resolveHostTargetSync({
+      env: { CLAUDECODE: '1', TERM_PROGRAM: 'ghostty', CODEX_HOME: fakeCodexHome },
+      dataDir,
+    });
+    assert.equal(envTarget.host, 'Claude');
+    assert.equal(envTarget.mode, 'claude_composer');
+    assert.equal(envTarget.terminal_app, 'ghostty');
+    assert.equal(envTarget.thread_id, '');
+
+    await saveHostContext({ host: 'Claude', isDesktop: true, terminalApp: '', dataDir });
+    const savedTarget = resolveHostTargetSync({ env: { CODEX_HOME: fakeCodexHome }, dataDir });
+    assert.equal(savedTarget.host, 'Claude');
+    assert.equal(savedTarget.is_desktop, true);
+    assert.equal(savedTarget.mode, 'claude_composer');
+
+    // 4. deliverPromptToClaudeComposer respects VIDEO_ANNOTATOR_NO_OPEN=1 and includes frontmost guards
+    const skipped = deliverPromptToClaudeComposer('Fix frame 12', { sendMode: 'auto_send', isDesktop: true });
+    assert.equal(skipped.skipped, true);
+    assert.equal(skipped.targetHint, 'com.anthropic.claudefordesktop');
+
+    // 5. Claude Desktop MCP initialize + open_video_annotator exposes claude_composer target on /api/rev & /api/session-submit
+    await mcpClaudeDesktop.handleRequest({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-11-25', clientInfo: { name: 'claude-ai', version: '1.0.0' } },
+    });
+    const openRes = await mcpClaudeDesktop.handleRequest({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'open_video_annotator', arguments: { video_path: vp, open_browser: false, wait_for_submit: false } },
+    });
+    assert.equal(openRes.result.isError, false);
+    const wbOrigin = new URL(openRes.result.structuredContent.workbench_url).origin;
+    const sid = openRes.result.structuredContent.session_id;
+
+    const revRes = await fetch(`${wbOrigin}/api/rev?sid=${encodeURIComponent(sid)}`);
+    const revJson = await revRes.json();
+    assert.equal(revJson.host_target?.host, 'Claude');
+    assert.equal(revJson.host_target?.mode, 'claude_composer');
+    assert.equal(revJson.host_target?.is_desktop, true);
+
+    await new AnnotationStore(vp, 24).replaceAll([
+      { id: 'c-claude', time: 0.2, frame: 5, text: 'Brighten title', box: { x: 0.1, y: 0.1, w: 0.3, h: 0.2 } },
+    ]);
+
+    const prefillRes = await fetch(`${wbOrigin}/api/session-submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid, message: 'Fix frame 5', host_send_mode: 'prefill' }),
+    });
+    const prefillJson = await prefillRes.json();
+    assert.equal(prefillJson.ok, true);
+    assert.equal(prefillJson.host_send_mode, 'prefill');
+    assert.equal(prefillJson.claude_target_hint, 'com.anthropic.claudefordesktop');
+
+    const autoRes = await fetch(`${wbOrigin}/api/session-submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid, message: 'Fix frame 5 immediately', host_send_mode: 'auto_send' }),
+    });
+    const autoJson = await autoRes.json();
+    assert.equal(autoJson.ok, true);
+    assert.equal(autoJson.host_send_mode, 'auto_send');
+    assert.equal(autoJson.claude_target_hint, 'com.anthropic.claudefordesktop');
+
+    // 6. 0-open approval notification also routes cleanly to Claude target
+    await new AnnotationStore(vp, 24).updateStatus('c-claude', 'resolved', 'Approved');
+    const approveRes = await fetch(`${wbOrigin}/api/session-submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid, message: 'Review approved for claude_cut.mp4', host_send_mode: 'auto_send' }),
+    });
+    const approveJson = await approveRes.json();
+    assert.equal(approveJson.ok, true);
+    assert.equal(approveJson.claude_target_hint, 'com.anthropic.claudefordesktop');
+
+    // 7. Standalone workbench with hostHint='Claude' + terminalApp resolves Claude Code target
+    wb = await startStandaloneWorkbench({
+      port: 0,
+      workspaceRoots: [workDir],
+      videoPath: vp,
+      persistState: false,
+      ownerKind: 'cli',
+      hostHint: 'Claude',
+      hostIsDesktop: false,
+      hostTerminalApp: 'Apple_Terminal',
+    });
+    const cliRev = await (await fetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`)).json();
+    assert.equal(cliRev.host_target?.host, 'Claude');
+    assert.equal(cliRev.host_target?.mode, 'claude_composer');
+    assert.equal(cliRev.host_target?.is_desktop, false);
+    assert.equal(cliRev.host_target?.terminal_app, 'Apple_Terminal');
+
+    // 7b. Live /api/push-target must switch a running CLI workbench cleanly from Claude -> Cursor -> Codex
+    await fetch(`${wb.baseUrl}/api/push-target`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId, host_context: { host: 'Cursor', is_desktop: true } }),
+    });
+    const switchedToCursor = await (await fetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`)).json();
+    assert.equal(switchedToCursor.host_target?.host, 'Cursor');
+    assert.equal(switchedToCursor.host_target?.mode, 'cursor_composer');
+
+    await fetch(`${wb.baseUrl}/api/push-target`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sid: wb.sessionId,
+        host_context: { host: 'Codex', thread_id: '01a25e35-5e29-7e91-b1a0-0141d0e3c21f', is_desktop: true },
+      }),
+    });
+    const switchedToCodex = await (await fetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`)).json();
+    assert.equal(switchedToCodex.host_target?.host, 'Codex');
+    assert.equal(switchedToCodex.host_target?.mode, 'codex_deeplink');
+    assert.equal(switchedToCodex.host_target?.thread_id, '01a25e35-5e29-7e91-b1a0-0141d0e3c21f');
+
+    // 8. Cursor parity: detectCursorEnv, MCP clientInfo='cursor-vscode', /api/rev, /api/session-submit, and setup cursor
+    const cursorEnvDet = detectCursorEnv({ TERM_PROGRAM: 'cursor', CURSOR_TRACE_ID: 'abc123' });
+    assert.equal(cursorEnvDet.isCursor, true);
+    assert.equal(cursorEnvDet.host, 'Cursor');
+    const cursorEnvTarget = resolveHostTargetSync({
+      env: { __CFBundleIdentifier: 'com.todesktop.230313mzl4w4u92', CODEX_HOME: fakeCodexHome },
+      dataDir: join(dir, 'empty-data'),
+    });
+    assert.equal(cursorEnvTarget.host, 'Cursor');
+    assert.equal(cursorEnvTarget.mode, 'cursor_composer');
+    assert.equal(deliverPromptToCursorComposer('Fix frame 5', { sendMode: 'auto_send' }).targetHint, 'com.todesktop.230313mzl4w4u92');
+
+    const mcpCursor = new VideoAnnotatorMCP();
+    try {
+      await mcpCursor.handleRequest({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-11-25', clientInfo: { name: 'cursor-vscode', version: '1.0.0' } },
+      });
+      const cOpen = await mcpCursor.handleRequest({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'open_video_annotator', arguments: { video_path: vp, open_browser: false, wait_for_submit: false } },
+      });
+      assert.equal(cOpen.result.isError, false);
+      const cOrigin = new URL(cOpen.result.structuredContent.workbench_url).origin;
+      const cSid = cOpen.result.structuredContent.session_id;
+      const cRev = await (await fetch(`${cOrigin}/api/rev?sid=${encodeURIComponent(cSid)}`)).json();
+      assert.equal(cRev.host_target?.host, 'Cursor');
+      assert.equal(cRev.host_target?.mode, 'cursor_composer');
+
+      const cSub = await (await fetch(`${cOrigin}/api/session-submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sid: cSid, message: 'Fix frame 5 in Cursor', host_send_mode: 'auto_send' }),
+      })).json();
+      assert.equal(cSub.ok, true);
+      assert.equal(cSub.host_send_mode, 'auto_send');
+      assert.equal(cSub.cursor_target_hint, 'com.todesktop.230313mzl4w4u92');
+    } finally {
+      await mcpCursor.close();
+    }
+
+    // `video-annotator setup cursor` install & uninstall in isolated HOME
+    const cursorHome = join(dir, 'cursor-home');
+    mkdirSync(join(cursorHome, '.cursor'), { recursive: true });
+    const cursorMcpFile = join(cursorHome, '.cursor', 'mcp.json');
+    writeFileSync(cursorMcpFile, JSON.stringify({ mcpServers: { keep: { command: 'echo' } } }, null, 2));
+    const runCursorSetup = (extraArgs) =>
+      new Promise((resolveRun, rejectRun) => {
+        const child = spawn(process.execPath, [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'setup', 'cursor', ...extraArgs], {
+          env: { ...process.env, HOME: cursorHome, USERPROFILE: cursorHome },
+        });
+        let out = '';
+        let err = '';
+        child.stdout.on('data', (d) => { out += d.toString('utf8'); });
+        child.stderr.on('data', (d) => { err += d.toString('utf8'); });
+        child.on('error', rejectRun);
+        child.on('close', (code) => resolveRun({ code, out, err }));
+      });
+    const inst = await runCursorSetup([]);
+    assert.equal(inst.code, 0, `setup cursor failed: ${inst.stderr}`);
+    const cursorCfgAfter = JSON.parse(readFileSync(cursorMcpFile, 'utf8'));
+    assert.equal(cursorCfgAfter.mcpServers.keep.command, 'echo');
+    assert.equal(cursorCfgAfter.mcpServers['video-annotator'].env.VIDEO_ANNOTATOR_MODE, 'standalone');
+    assert.equal(cursorCfgAfter.mcpServers['video-annotator'].type, undefined);
+    assert.ok(existsSync(join(cursorHome, '.cursor', 'skills', 'video-annotator', 'SKILL.md')));
+    const uninst = await runCursorSetup(['--uninstall']);
+    assert.equal(uninst.code, 0, `setup cursor --uninstall failed: ${uninst.stderr}`);
+    const cursorCfgUninst = JSON.parse(readFileSync(cursorMcpFile, 'utf8'));
+    assert.equal(cursorCfgUninst.mcpServers.keep.command, 'echo');
+    assert.equal(cursorCfgUninst.mcpServers['video-annotator'], undefined);
+    assert.equal(existsSync(join(cursorHome, '.cursor', 'skills', 'video-annotator')), false);
+
+    // 9. Verify frontend split-button generalization & backend OS safety guards
+    const htmlSrc = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
+    assert.ok(htmlSrc.includes("va.claudeSendMode"), 'UI must persist Claude send mode separately');
+    assert.ok(htmlSrc.includes("va.cursorSendMode"), 'UI must persist Cursor send mode separately');
+    assert.ok(htmlSrc.includes("hostTarget.host === 'Claude'"), 'UI split button must activate for Claude');
+    assert.ok(htmlSrc.includes("hostTarget.host === 'Cursor'"), 'UI split button must activate for Cursor');
+    assert.ok(htmlSrc.includes("delivery_mode === 'claude_auto_send'"), 'UI must handle claude_auto_send');
+    assert.ok(htmlSrc.includes("delivery_mode === 'cursor_auto_send'"), 'UI must handle cursor_auto_send');
+    assert.ok(htmlSrc.includes("delivery_mode === 'claude_composer'"), 'UI must handle claude_composer');
+    assert.ok(htmlSrc.includes("delivery_mode === 'cursor_composer'"), 'UI must handle cursor_composer');
+    const wbSrc = readFileSync(join(REPO_ROOT, 'lib', 'workbench_server.mjs'), 'utf-8');
+    assert.ok(wbSrc.includes('com.anthropic.claudefordesktop'), 'macOS Claude delivery must target Claude Desktop bundleIdentifier');
+    assert.ok(wbSrc.includes('com.todesktop.230313mzl4w4u92'), 'macOS Cursor delivery must target Cursor bundleIdentifier');
+    assert.ok(wbSrc.includes('isFront()'), 'macOS app composer delivery must verify frontmost app before pasting/sending');
+  } finally {
+    await mcpClaudeDesktop.close();
+    if (wb) await wb.close();
+    if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
+    if (prevNoOpen === undefined) delete process.env.VIDEO_ANNOTATOR_NO_OPEN;
+    else process.env.VIDEO_ANNOTATOR_NO_OPEN = prevNoOpen;
+    if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = prevCodexHome;
     rmSync(dir, { recursive: true, force: true });
   }
 });

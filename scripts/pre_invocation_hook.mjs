@@ -68,7 +68,11 @@ function buildSystemMessage(entry, openItems) {
 
 function promptAlreadyAddresses(text) {
   const input = String(text || '');
-  return input.includes('请处理我在视频中提交的') || input.includes('Please address the video annotations');
+  return (
+    input.includes('请处理我在视频中提交的') ||
+    input.includes('请处理视频批注') ||
+    input.includes('Please address the video annotations')
+  );
 }
 
 function writeEmpty() {

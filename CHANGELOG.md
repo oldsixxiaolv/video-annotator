@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.9.1
+### English
+- **Claude (Desktop & Code) & Cursor Full Parity**:
+  - Added the same two-option split Send button (**Send to Claude ▾** / **Send to Cursor ▾**) with `Prefill composer (press Enter)` and `Send immediately (auto Enter)`, independently persisted per host (`va.claudeSendMode`, `va.cursorSendMode`, `va.codexSendMode`), plus 1-click **✓ Approve → Claude / Cursor** closure when 0 open notes remain.
+  - Added direct OS composer delivery (`deliverPromptToClaudeComposer` / `deliverPromptToCursorComposer`) with frontmost-app identity checks (`com.anthropic.claudefordesktop`, `com.todesktop.230313mzl4w4u92`, or the active macOS terminal bundle including nested `tmux`; Win32 `GetForegroundWindow` on Windows), clipboard fallback, and one-time macOS Accessibility settings guidance.
+  - Added `video-annotator setup cursor` (installs/uninstalls `~/.cursor/mcp.json` non-destructively and links `~/.cursor/skills/video-annotator`) and included Cursor auto-detection in `setup all`.
+- **Cross-Host & UX Polish**:
+  - Live `/api/push-target` now updates the running workbench's active host cleanly when switching between Claude, Cursor, and Codex without restarting the daemon.
+  - Added `Esc` close, single-key shortcut guard, and mutual-exclusion closing with Export menu for the send-mode dropdown.
+
+### 中文
+- **Claude（桌面端 & Code）与 Cursor 全面对齐 Codex 丝滑体验**：
+  - 统一升级为同款两选项分割发送按钮（**发送给 Claude ▾** / **发送给 Cursor ▾**），支持「填入输入框（按回车发送）」与「点击直接发送（自动回车）」两档，各宿主偏好独立持久化，并支持 0 待改项一键 **✓ 通知 Claude / Cursor 已通过**。
+  - 新增直达对话框发送引擎（`deliverPromptToClaudeComposer` / `deliverPromptToCursorComposer`）：自动激活目标客户端或对应终端（支持 `tmux` 穿透识别外层终端），严格校验前台应用后再粘贴/回车，macOS 未授辅助功能权限时自动切窗 + 剪贴板保底 + 会话内仅弹一次设置页引导。
+  - 新增 `video-annotator setup cursor` 一键安装/卸载（无损写入 `~/.cursor/mcp.json` 并软链 `~/.cursor/skills/video-annotator`），`setup all` 检测到 Cursor 时自动纳入。
+- **跨宿主与细节打磨**：
+  - 共享 CLI 工作台收到 `/api/push-target` 时实时切换活跃宿主（`Claude ↔ Cursor ↔ Codex` 不串台）。
+  - 发送模式下拉菜单补齐 `Esc` 关闭、展开时屏蔽单键快捷键以及与导出菜单互斥关闭。
+
 ## v0.9.0
 ### English
 - **Precision Visual Markup Suite (`Move-To` / Freehand Pen / Eyedropper / Reference Images)**:

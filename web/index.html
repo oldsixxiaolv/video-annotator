@@ -647,7 +647,7 @@
         <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         <span id="sendAILabel">发送给 AI</span>
       </button>
-      <button type="button" class="btn-send-caret" id="btnSendModeCaret" aria-haspopup="menu" aria-expanded="false" title="Codex 发送方式设置" aria-label="Codex 发送方式设置">
+      <button type="button" class="btn-send-caret" id="btnSendModeCaret" aria-haspopup="menu" aria-expanded="false" title="发送方式设置" aria-label="发送方式设置">
         <svg viewBox="0 0 24 24" style="width:12px;height:12px;"><polyline points="6 9 12 15 18 9"/></svg>
       </button>
       <div class="send-mode-menu" id="sendModeMenu" role="menu">
@@ -894,11 +894,11 @@ const I18N = {
     sendHostDoneTitle: (h) => `已直连 ${h} — 当前无待改项，点击通知 ${h} 审片通过/完成`,
     sendTargetTitle: (h) => `点击直接发送到 ${h} 当前对话输入框（无需复制粘贴）`,
     sendTargetAutoTitle: (h) => `点击后自动填入 ${h} 对话框并回车发送`,
-    codexModeCaretTitle: 'Codex 发送方式（填入输入框 / 点击直接发送）',
+    codexModeCaretTitle: (h = 'AI') => `${h} 发送方式（填入输入框 / 点击直接发送）`,
     codexModePrefill: '填入输入框（按回车发送）',
     codexModeAuto: '点击直接发送（自动回车）',
-    codexModeSwitchedPrefill: 'Codex 发送模式：填入输入框（按回车发送）',
-    codexModeSwitchedAuto: 'Codex 发送模式：点击直接发送（自动回车）',
+    codexModeSwitchedPrefill: (h = 'AI') => `${h} 发送模式：填入输入框（按回车发送）`,
+    codexModeSwitchedAuto: (h = 'AI') => `${h} 发送模式：点击直接发送（自动回车）`,
     copyAITitle: '提交批注给 AI（若未直连等待中的会话，将自动复制提示词兜底）',
     shortcutsTitle: '快捷键（PR / 达芬奇键位）',
     singleKeysOn: '单键快捷键：已开启',
@@ -1040,6 +1040,7 @@ const I18N = {
     sentToComposer: (h, n) => `已直达 ${h} 当前对话输入框（${n} 条批注，按回车即可发送）`,
     sentAutoCodex: (h, n) => `已直接发送 ${n} 条批注到 ${h}`,
     sentAutoPermNeeded: (h, n) => `已填入 ${h} 输入框（${n} 条批注）。系统尚未对 Codex.app（列表里可能显示为 Codex 或 ChatGPT）授予「辅助功能」权限，已为你打开设置页，开启后请重启一次 Codex 即可自动发送（本次先按回车）`,
+    sentClaudePermNeeded: (h, n) => `已复制并切到 ${h}（${n} 条批注）。系统尚未对 ${h} / 终端授予「辅助功能」权限，已为你打开设置页，开启后重启一次即可自动填入/发送（本次直接按 ⌘V 粘贴）`,
     sentHostDone: (h) => `已通知 ${h} 审片完成`,
     savedForClaudeHook: (n) => `已保存并复制 ${n} 条批注（在 Claude Code 里直接发任意消息也会自动注入）`,
     copiedToAI: (n) => `已提交并复制 ${n} 条批注（当前无直连会话，请粘贴给 AI）`,
@@ -1134,11 +1135,11 @@ const I18N = {
     sendHostDoneTitle: (h) => `Connected to ${h} — 0 open notes; click to notify ${h} review is approved/done`,
     sendTargetTitle: (h) => `Send directly to your active ${h} thread composer (no copy-paste)`,
     sendTargetAutoTitle: (h) => `Fill your active ${h} composer and press Enter automatically`,
-    codexModeCaretTitle: 'Codex send mode (Prefill / Auto-send)',
+    codexModeCaretTitle: (h = 'AI') => `${h} send mode (Prefill / Auto-send)`,
     codexModePrefill: 'Prefill composer (press Enter)',
     codexModeAuto: 'Send immediately (auto Enter)',
-    codexModeSwitchedPrefill: 'Codex send mode: Prefill composer (press Enter)',
-    codexModeSwitchedAuto: 'Codex send mode: Send immediately (auto Enter)',
+    codexModeSwitchedPrefill: (h = 'AI') => `${h} send mode: Prefill composer (press Enter)`,
+    codexModeSwitchedAuto: (h = 'AI') => `${h} send mode: Send immediately (auto Enter)`,
     copyAITitle: 'Submit annotations to AI (copies prompt to clipboard if no live host is waiting)',
     shortcutsTitle: 'Shortcuts (Premiere / Resolve)',
     singleKeysOn: 'Single-key: ON',
@@ -1280,6 +1281,7 @@ const I18N = {
     sentToComposer: (h, n) => `Sent ${n} annotation(s) to ${h} composer — press Enter to run`,
     sentAutoCodex: (h, n) => `Sent ${n} annotation(s) directly to ${h}`,
     sentAutoPermNeeded: (h, n) => `Filled ${h} composer (${n} note(s)). Enable Accessibility for Codex.app (shown as Codex or ChatGPT) in System Settings and restart Codex once — press Enter for now.`,
+    sentClaudePermNeeded: (h, n) => `Copied & focused ${h} (${n} note(s)). Enable Accessibility for ${h} / Terminal in System Settings and restart once for auto-paste & auto-send — press ⌘V for now.`,
     sentHostDone: (h) => `Notified ${h}: review complete`,
     savedForClaudeHook: (n) => `Saved & copied ${n} annotation(s) (Claude Code also auto-injects them on your next message)`,
     copiedToAI: (n) => `Submitted & copied ${n} annotation(s) (no live host waiting — paste into your AI chat)`,
@@ -1426,14 +1428,31 @@ let sessionId = null, sessionsList = [], annotations = [], serverBaseStates = {}
 let meta = { name: '', fps: 30, duration: 0, width: 1920, height: 1080, size_bytes: 0, mtime_ms: 0 };
 let lastKnownRev = '', pendingHotReloadStamp = '', annVersion = 0;
 let sidecarCorruptMsg = '', parentReview = null, prevSnapshot = null, activeParentAnnId = null;
-let aiWaiter = { active: false, host: '' }, hostTarget = { host: '', thread_id: '', mode: 'none' }, lastTargetSessionSeq = 0;
-let codexSendMode = (() => {
+let aiWaiter = { active: false, host: '' }, hostTarget = { host: '', thread_id: '', is_desktop: false, terminal_app: '', mode: 'none' }, lastTargetSessionSeq = 0;
+let accessibilitySettingsPrompted = false;
+const hostSendModes = {
+  Codex: (() => {
+    try { return localStorage.getItem('va.codexSendMode') === 'auto_send' ? 'auto_send' : 'prefill'; } catch { return 'prefill'; }
+  })(),
+  Claude: (() => {
+    try { return localStorage.getItem('va.claudeSendMode') === 'auto_send' ? 'auto_send' : 'prefill'; } catch { return 'prefill'; }
+  })(),
+  Cursor: (() => {
+    try { return localStorage.getItem('va.cursorSendMode') === 'auto_send' ? 'auto_send' : 'prefill'; } catch { return 'prefill'; }
+  })(),
+};
+function getActiveHostSendMode(host = hostTarget?.host) {
+  return hostSendModes[host] === 'auto_send' ? 'auto_send' : 'prefill';
+}
+function setActiveHostSendMode(host, mode) {
+  const clean = mode === 'auto_send' ? 'auto_send' : 'prefill';
+  const key = host === 'Claude' ? 'Claude' : host === 'Cursor' ? 'Cursor' : 'Codex';
+  hostSendModes[key] = clean;
   try {
-    return localStorage.getItem('va.codexSendMode') === 'auto_send' ? 'auto_send' : 'prefill';
-  } catch {
-    return 'prefill';
-  }
-})();
+    const lsKey = key === 'Claude' ? 'va.claudeSendMode' : key === 'Cursor' ? 'va.cursorSendMode' : 'va.codexSendMode';
+    localStorage.setItem(lsKey, clean);
+  } catch {}
+}
 let lastFfmpegStatus = null, ffmpegInstallRunning = false, ffmpegDismissed = false, ffmpegLastError = '', pendingFfmpegActivate = null;
 const transcodeSessions = new Set();
 
@@ -4071,20 +4090,31 @@ function renderParentReviewBanner() {
   parentReviewBanner.append(label, actions);
 }
 
-function isCodexModeUIActive() {
-  return !sidecarMode && hostTarget && hostTarget.host === 'Codex' && Boolean(hostTarget.thread_id);
+function hasDirectHostTarget() {
+  if (sidecarMode || !hostTarget || !hostTarget.host) return false;
+  if (hostTarget.host === 'Codex') return Boolean(hostTarget.thread_id);
+  if (hostTarget.host === 'Claude') return hostTarget.mode === 'claude_composer';
+  if (hostTarget.host === 'Cursor') return hostTarget.mode === 'cursor_composer';
+  return false;
 }
 
-function renderCodexSendModeMenu() {
-  const show = isCodexModeUIActive();
+function isHostSendMenuActive() {
+  return hasDirectHostTarget();
+}
+
+function renderHostSendModeMenu() {
+  const show = isHostSendMenuActive();
+  const host = hostTarget?.host || 'AI';
+  const currentMode = getActiveHostSendMode(host);
   sendWrap.classList.toggle('codex-split', show);
   if (!show) closeSendModeMenu();
-  btnSendModeCaret.title = t('codexModeCaretTitle');
-  btnSendModeCaret.setAttribute('aria-label', t('codexModeCaretTitle'));
+  const caretTitle = t('codexModeCaretTitle', host);
+  btnSendModeCaret.title = caretTitle;
+  btnSendModeCaret.setAttribute('aria-label', caretTitle);
   codexModePrefillLabel.textContent = t('codexModePrefill');
   codexModeAutoLabel.textContent = t('codexModeAuto');
   sendModeMenu.querySelectorAll('button[data-codex-mode]').forEach((btn) => {
-    const active = btn.dataset.codexMode === codexSendMode;
+    const active = btn.dataset.codexMode === currentMode;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
     const dot = btn.querySelector('.send-mode-dot');
@@ -4102,14 +4132,14 @@ function canNotifyAllApproved(openCount = annotations.filter((a) => a.status ===
 
 function updateSendButtonUI(openCount = annotations.filter((a) => a.status === 'open').length) {
   const allApproved = canNotifyAllApproved(openCount);
-  const hasCodexTarget = !sidecarMode && hostTarget && hostTarget.host === 'Codex' && Boolean(hostTarget.thread_id);
+  const hasDirectTarget = hasDirectHostTarget();
   const canFinishReview =
     Boolean(sessionId) &&
     ((!sidecarMode && Boolean(aiWaiter && aiWaiter.active)) ||
       (sidecarMode && allApproved) ||
-      (hasCodexTarget && allApproved));
+      (hasDirectTarget && allApproved));
   btnSendToAI.disabled = Boolean(sidecarCorruptMsg) || (openCount === 0 && !canFinishReview);
-  renderCodexSendModeMenu();
+  renderHostSendModeMenu();
   if (sidecarMode) {
     if (openCount === 0 && allApproved) {
       sendAILabel.textContent = t('sendAIApproved');
@@ -4122,14 +4152,15 @@ function updateSendButtonUI(openCount = annotations.filter((a) => a.status === '
     const host = aiWaiter.host || 'AI';
     sendAILabel.textContent = openCount > 0 ? t('sendHostCount', host, openCount) : t('sendHost', host);
     btnSendToAI.title = openCount > 0 ? t('sendHostTitle', host) : t('sendHostDoneTitle', host);
-  } else if (hostTarget && hostTarget.host && hostTarget.thread_id) {
+  } else if (hasDirectTarget) {
     const host = hostTarget.host;
+    const mode = getActiveHostSendMode(host);
     if (openCount === 0 && allApproved) {
       sendAILabel.textContent = t('sendTargetApproved', host);
       btnSendToAI.title = t('sendTargetApprovedTitle', host);
     } else {
       sendAILabel.textContent = openCount > 0 ? t('sendTargetCount', host, openCount) : t('sendTarget', host);
-      btnSendToAI.title = codexSendMode === 'auto_send' ? t('sendTargetAutoTitle', host) : t('sendTargetTitle', host);
+      btnSendToAI.title = mode === 'auto_send' ? t('sendTargetAutoTitle', host) : t('sendTargetTitle', host);
     }
   } else {
     sendAILabel.textContent = openCount > 0 ? t('copyAICount', openCount) : t('copyAI');
@@ -4151,9 +4182,17 @@ function syncHostTarget(next) {
   if (sidecarMode) return;
   const host = String(next?.host || '');
   const threadId = String(next?.thread_id || '');
+  const isDesktop = Boolean(next?.is_desktop);
+  const terminalApp = String(next?.terminal_app || '');
   const mode = String(next?.mode || 'none');
-  if (hostTarget.host !== host || hostTarget.thread_id !== threadId || hostTarget.mode !== mode) {
-    hostTarget = { host, thread_id: threadId, mode };
+  if (
+    hostTarget.host !== host ||
+    hostTarget.thread_id !== threadId ||
+    hostTarget.is_desktop !== isDesktop ||
+    hostTarget.terminal_app !== terminalApp ||
+    hostTarget.mode !== mode
+  ) {
+    hostTarget = { host, thread_id: threadId, is_desktop: isDesktop, terminal_app: terminalApp, mode };
     updateSendButtonUI();
   }
 }
@@ -4469,13 +4508,13 @@ async function submitComment() {
 async function sendBatchToAI() {
   const openItems = annotations.filter((a) => a.status === 'open');
   const allApproved = canNotifyAllApproved(openItems.length);
-  const hasCodexTarget = !sidecarMode && hostTarget && hostTarget.host === 'Codex' && Boolean(hostTarget.thread_id);
+  const hasDirectTarget = hasDirectHostTarget();
   const finishOnly =
     openItems.length === 0 &&
     Boolean(sessionId) &&
     ((!sidecarMode && Boolean(aiWaiter?.active)) ||
       (sidecarMode && allApproved) ||
-      (hasCodexTarget && allApproved));
+      (hasDirectTarget && allApproved));
   if ((!openItems.length && !finishOnly) || !sessionId) return;
   btnSendToAI.disabled = true;
   sendAILabel.textContent = t('sending');
@@ -4501,13 +4540,15 @@ async function sendBatchToAI() {
       : approvalMsg;
 
     const activeConvId = getCurrentConvId();
+    const activeSendMode = isHostSendMenuActive() ? getActiveHostSendMode() : 'prefill';
     const res = await apiFetch('/api/session-submit', {
       method: 'POST',
       body: JSON.stringify({
         sid: sessionId,
         conversationId: activeConvId,
-        message: openItems.length > 0 || (hasCodexTarget && allApproved) ? msg : '',
-        codex_send_mode: isCodexModeUIActive() ? codexSendMode : 'prefill',
+        message: openItems.length > 0 || (hasDirectTarget && allApproved) ? msg : '',
+        host_send_mode: activeSendMode,
+        codex_send_mode: activeSendMode,
       }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -4522,20 +4563,49 @@ async function sendBatchToAI() {
         await agentApi.startConversation(msg, `Video Annotations: ${meta.name}`);
       }
       showToast(openItems.length > 0 ? t('sentToAI', openItems.length) : t('approvedSent', 'AI'));
-    } else if (body.delivered && body.delivery_mode === 'codex_auto_send') {
-      const host = body.delivery_host || 'Codex';
+    } else if (
+      body.delivered &&
+      (body.delivery_mode === 'codex_auto_send' ||
+        body.delivery_mode === 'claude_auto_send' ||
+        body.delivery_mode === 'cursor_auto_send')
+    ) {
+      const host =
+        body.delivery_host ||
+        (body.delivery_mode === 'claude_auto_send'
+          ? 'Claude'
+          : body.delivery_mode === 'cursor_auto_send'
+            ? 'Cursor'
+            : 'Codex');
       if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(msg).catch(() => {});
       }
       showToast(openItems.length > 0 ? t('sentAutoCodex', host, openItems.length) : t('approvedSent', host));
-    } else if (body.delivered && body.delivery_mode === 'codex_deeplink') {
-      const host = body.delivery_host || 'Codex';
+    } else if (
+      body.delivered &&
+      (body.delivery_mode === 'codex_deeplink' ||
+        body.delivery_mode === 'claude_composer' ||
+        body.delivery_mode === 'cursor_composer')
+    ) {
+      const isAppComposer = body.delivery_mode === 'claude_composer' || body.delivery_mode === 'cursor_composer';
+      const host =
+        body.delivery_host ||
+        (body.delivery_mode === 'claude_composer'
+          ? 'Claude'
+          : body.delivery_mode === 'cursor_composer'
+            ? 'Cursor'
+            : 'Codex');
       if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(msg).catch(() => {});
       }
       if (body.auto_send_permission_needed) {
-        apiFetch('/api/open-accessibility-settings', { method: 'POST', body: '{}' }).catch(() => {});
-        showToast(t('sentAutoPermNeeded', host, openItems.length || resolvedTotal), 6500);
+        if (!accessibilitySettingsPrompted) {
+          accessibilitySettingsPrompted = true;
+          apiFetch('/api/open-accessibility-settings', { method: 'POST', body: '{}' }).catch(() => {});
+        }
+        showToast(
+          t(isAppComposer ? 'sentClaudePermNeeded' : 'sentAutoPermNeeded', host, openItems.length || resolvedTotal),
+          6500
+        );
       } else {
         showToast(openItems.length > 0 ? t('sentToComposer', host, openItems.length) : t('approvedSent', host));
       }
@@ -5260,6 +5330,7 @@ async function runExport(format) {
 btnExport.onclick = (e) => {
   e.stopPropagation();
   if (btnExport.disabled) return;
+  closeSendModeMenu();
   const open = !exportMenu.classList.contains('open');
   exportMenu.classList.toggle('open', open);
   btnExport.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -5279,12 +5350,12 @@ btnSendModeCaret.onclick = (e) => {
 sendModeMenu.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-codex-mode]');
   if (!btn) return;
+  const host = hostTarget?.host || 'Codex';
   const next = btn.dataset.codexMode === 'auto_send' ? 'auto_send' : 'prefill';
-  codexSendMode = next;
-  try { localStorage.setItem('va.codexSendMode', next); } catch {}
+  setActiveHostSendMode(host, next);
   closeSendModeMenu();
   updateSendButtonUI();
-  showToast(next === 'auto_send' ? t('codexModeSwitchedAuto') : t('codexModeSwitchedPrefill'));
+  showToast(next === 'auto_send' ? t('codexModeSwitchedAuto', host) : t('codexModeSwitchedPrefill', host));
 });
 document.addEventListener('click', (e) => {
   if (exportMenu.classList.contains('open') && !exportWrap.contains(e.target)) closeExportMenu();
@@ -5397,6 +5468,7 @@ function handleEscapeAction() {
   if (jumpMode !== null) { closeJumpInput(); return true; }
   if (shortcutsBackdrop.classList.contains('open')) { shortcutsBackdrop.classList.remove('open'); return true; }
   if (exportMenu.classList.contains('open')) { closeExportMenu(); return true; }
+  if (sendModeMenu.classList.contains('open')) { closeSendModeMenu(); return true; }
   if (pickerBackdrop.classList.contains('open')) {
     closePicker();
     return true;
@@ -5460,7 +5532,12 @@ window.addEventListener('keydown', (e) => {
     shortcutsBackdrop.classList.toggle('open');
     return;
   }
-  if (shortcutsBackdrop.classList.contains('open') || exportMenu.classList.contains('open') || !singleKeyShortcutsEnabled) return;
+  if (
+    shortcutsBackdrop.classList.contains('open') ||
+    exportMenu.classList.contains('open') ||
+    sendModeMenu.classList.contains('open') ||
+    !singleKeyShortcutsEnabled
+  ) return;
 
   if (e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); recoverWorkbench(); return; }
   if (e.code === 'Space') {

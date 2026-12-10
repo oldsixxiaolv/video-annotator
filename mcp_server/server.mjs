@@ -17,7 +17,13 @@ import {
   SharedSessionRegistry,
 } from '../lib/registry.mjs';
 import { AnnotationStore } from '../lib/store.mjs';
-import { detectHostLabel, resolveHostTargetSync, waitForSubmit } from '../lib/submit_bridge.mjs';
+import {
+  detectClaudeEnv,
+  detectCursorEnv,
+  detectHostLabel,
+  resolveHostTargetSync,
+  waitForSubmit,
+} from '../lib/submit_bridge.mjs';
 import { ensureStandaloneWorkbench } from '../lib/workbench_server.mjs';
 
 const PKG_VERSION = JSON.parse(
@@ -194,8 +200,27 @@ export class VideoAnnotatorMCP {
   async _ensureStandalone(opts) {
     const run = async () => {
       const gen = this._closeGen;
-      const hostLabel = detectHostLabel(this.clientInfo);
+      const claudeEnv = detectClaudeEnv();
+      const cursorEnv = detectCursorEnv();
+      const rawHostLabel = detectHostLabel(this.clientInfo);
+      const hostLabel =
+        rawHostLabel === 'AI'
+          ? claudeEnv.isClaude
+            ? 'Claude'
+            : cursorEnv.isCursor
+              ? 'Cursor'
+              : 'AI'
+          : rawHostLabel;
       const isCodexClient = hostLabel === 'Codex';
+      const isClaudeClient = hostLabel === 'Claude';
+      const clientName = String(this.clientInfo?.name || '').toLowerCase();
+      const isClaudeCode = isClaudeClient && (/claude-code/i.test(clientName) || claudeEnv.isClaudeCode);
+      const hostIsDesktop = isClaudeClient
+        ? !isClaudeCode || claudeEnv.isClaudeDesktop
+        : hostLabel === 'Cursor'
+          ? true
+          : null;
+      const hostTerminalApp = isClaudeCode ? claudeEnv.terminalApp : '';
       const hostTarget = isCodexClient ? resolveHostTargetSync() : null;
       const wb = await ensureStandaloneWorkbench({
         ...opts,
@@ -205,6 +230,8 @@ export class VideoAnnotatorMCP {
         codexThreadId: hostTarget?.thread_id || '',
         preferCodexBrowser: isCodexClient ? true : hostLabel === 'AI' ? null : false,
         hostHint: hostLabel,
+        hostIsDesktop,
+        hostTerminalApp,
       });
       if (!wb.reused && typeof wb.close === 'function') {
         if (this._closeGen !== gen) {
@@ -353,7 +380,15 @@ export class VideoAnnotatorMCP {
   }
 
   async _awaitStandaloneSubmit(baseResult, { sid = '*', timeoutSec = 600, abortSignal = null, notifyProgress = null } = {}) {
-    const host = detectHostLabel(this.clientInfo);
+    const rawHost = detectHostLabel(this.clientInfo);
+    const host =
+      rawHost === 'AI'
+        ? detectClaudeEnv().isClaude
+          ? 'Claude'
+          : detectCursorEnv().isCursor
+            ? 'Cursor'
+            : 'AI'
+        : rawHost;
     const waited = await waitForSubmit({
       sid,
       host,
