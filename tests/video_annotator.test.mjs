@@ -1703,7 +1703,7 @@ test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and 
       ownerKind: 'cli',
     });
     try {
-      const ensureRes = await runCli(['open', vWork, '--ensure', '--cwd', workDir]);
+      const ensureRes = await runCli(['open', vWork, '--ensure', '--cwd', workDir], { PATH: process.env.PATH || '' });
       assert.equal(ensureRes.code, 0, `open --ensure failed: ${ensureRes.stderr}`);
       const ensureJson = JSON.parse(ensureRes.stdout);
       assert.equal(ensureJson.ok, true);
@@ -1747,11 +1747,11 @@ test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and 
       assert.equal(waitPayload.open_count, 1);
       assert.equal(waitPayload.open_annotations[0].text, 'Center title');
 
-      const listRes = await runCli(['list', vWork, '--status', 'open']);
+      const listRes = await runCli(['list', vWork, '--status', 'open'], { PATH: process.env.PATH || '' });
       assert.equal(listRes.code, 0);
       assert.equal(JSON.parse(listRes.stdout).count, 1);
 
-      const stRes = await runCli(['status', vWork, 'c1', 'needs_review', 'Centered']);
+      const stRes = await runCli(['status', vWork, 'c1', 'needs_review', 'Centered'], { PATH: process.env.PATH || '' });
       assert.equal(stRes.code, 0);
       assert.equal(JSON.parse(stRes.stdout).annotation.status, 'needs_review');
     } finally {
