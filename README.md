@@ -51,8 +51,9 @@ node bin/video-annotator.mjs open ./demo.mp4
 
 ## What's inside
 
-- **Frame-accurate markup** — draw/resize boxes (`B`) and arrows (`A`), mark `[In, Out]` ranges (`I`/`O`), loop spans, and undo/redo (`⌘/Ctrl+Z`).
-- **Real visual context for the AI** — sends annotated frames, 1:1 crop zooms, and 4-frame filmstrips over MCP; after re-rendering, the agent self-checks with a `BEFORE | AFTER | DIFF` image.
+- **Precision visual markup** — draw/resize boxes (`B`), drag a green **Move-To** ghost box (`G`) for exact pixel offsets & scale, draw arrows (`A`) or freehand sketches (`P`), sample exact `#HEX` colors (`E`), paste reference images (`⌘/Ctrl+V`), mark `[In, Out]` spans, and undo/redo (`⌘/Ctrl+Z`).
+- **Auto-QC radar** — 1-click FFmpeg check (and `inspect_video_qc` MCP tool) flags black flashes, frozen frames, silence gaps, LUFS loudness, and scene cuts (`Shift+[`/`]`), and turns any issue into an AI note in one click.
+- **Real visual context for the AI** — sends annotated frames, pixel `move_delta`, 1:1 crop zooms, 4-frame filmstrips, and pasted reference images over MCP; after re-rendering, the agent self-checks with `BEFORE | AFTER | DIFF` and `inspect_video_qc`.
 - **A/B split compare** — drag the `⇄` divider to compare `v1` vs `v2` (works even when a render overwrites the same file), toggle `Δ` pixel-diff, slip `±1f`, and click **Approve**.
 - **Plays anything, zero setup** — native playback for H.264/WebM; on-demand playback for HEVC, ProRes `.mov`, 10-bit, MKV, and AVI. Missing `ffmpeg`? The UI asks before downloading a portable binary (Windows / macOS / Linux).
 - **Audio & export** — HD waveform with red clipping markers (`>= -1 dBFS`), Premiere-style zoombar, EN/中文 UI, and 1-click export to Markdown, SRT, or burned-in MP4.
@@ -65,9 +66,9 @@ node bin/video-annotator.mjs open ./demo.mp4
 | `Space` / `K` | Play / Pause |
 | `←` `→` or `,` `.` | Step ±1 frame (`Shift` = ±5) |
 | `J` / `L` | Back 1s / Speed ramp `1× → 4×` |
-| `B` / `A` / `M` | Box / Arrow / Focus note |
+| `B` / `G` / `A` / `P` / `E` | Box / Move-To / Arrow / Pen / Eyedropper |
 | `I` / `O` / `X` | Set In / Out / Clear range |
-| `[` / `]` / `C` | Prev / Next note / Peek A/B compare |
+| `[` `]` / `Shift+[` `]` / `C` | Prev/Next note / Prev/Next scene cut / Peek A/B |
 | `Wheel` / `Pinch` / `=` `-` `\` | Zoom timeline / Reset `1×` |
 | `⌘/Ctrl + Z` / `⇧Z` | Undo / Redo |
 | `Esc` / `⌘/Ctrl + ↵` | Cancel / Submit note |

@@ -41,6 +41,7 @@ Usage:
   video-annotator wait [--host <name>] [--timeout <sec>]
   video-annotator list <video_path> [--status <open|needs_review|resolved>]
   video-annotator extract <video_path> [--status <open|needs_review|resolved|all>] [--compare]
+  video-annotator qc <video_path> [--force]
   video-annotator status <video_path> <annotation_id> <open|needs_review|resolved> [note]
   video-annotator mcp
   video-annotator setup <claude|claude-desktop|codex|all> [--dry-run] [--uninstall] [--force] [--json]
@@ -52,6 +53,7 @@ Commands:
   wait     Attach a live 1-click Send waiter to the running workbench and output submitted annotations as JSON.
   list     Print saved annotations for a video as JSON.
   extract  Extract annotated keyframe PNGs (+ 1:1 ROI crops, filmstrips, optional --compare BEFORE|AFTER|DIFF).
+  qc       Run automated FFmpeg quality control (black frames, freezes, silence, LUFS loudness, scene cuts).
   status   Update an annotation's status (needs_review / resolved / open).
   mcp      Speak MCP over stdio. Sets VIDEO_ANNOTATOR_MODE=standalone when unset.
   setup    Install or remove the skill symlink and user-scoped MCP server (CLI & Desktop apps).
@@ -119,7 +121,7 @@ function parseArgs(argv) {
     process.exit(0);
   }
 
-  const known = new Set(['open', 'wait', 'list', 'extract', 'status', 'mcp', 'setup']);
+  const known = new Set(['open', 'wait', 'list', 'extract', 'qc', 'status', 'mcp', 'setup']);
   let cmd = 'open';
   let rest = argv;
   if (argv[0] && known.has(argv[0])) {
@@ -147,7 +149,9 @@ function parseArgs(argv) {
             ? { status: 'string' }
             : cmd === 'extract'
               ? { status: 'string', compare: 'boolean' }
-              : {};
+              : cmd === 'qc'
+                ? { force: 'boolean' }
+                : {};
   const flags = {};
   const positionals = [];
   for (let i = 0; i < rest.length; i++) {
@@ -1166,6 +1170,13 @@ async function cmdExtract(flags, positionals) {
   );
 }
 
+async function cmdQc(flags, positionals) {
+  if (positionals.length !== 1) fail('qc requires <video_path>.');
+  const { analyzeVideoQC } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'qc.mjs')).href);
+  const report = await analyzeVideoQC(resolve(positionals[0]), { forceRefresh: Boolean(flags.force) });
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+}
+
 async function cmdStatus(positionals) {
   if (positionals.length < 3) fail('status requires <video_path> <annotation_id> <open|needs_review|resolved> [note].');
   const [videoArg, annId, nextStatus, ...noteParts] = positionals;
@@ -1191,6 +1202,8 @@ if (parsed.cmd === 'setup') {
   await cmdList(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'extract') {
   await cmdExtract(parsed.flags, parsed.positionals);
+} else if (parsed.cmd === 'qc') {
+  await cmdQc(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'status') {
   await cmdStatus(parsed.positionals);
 } else {

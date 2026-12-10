@@ -69,6 +69,8 @@ app.api(
   'POST'
 );
 app.api('/api/link-parent', async (data) => toSidecarResponse(await core.handlers.linkParent(data)), 'POST');
+app.api('/api/qc', async (data) => toSidecarResponse(await core.handlers.runQc(data)), 'POST');
+app.api('/api/upload-ref-image', async (data) => toSidecarResponse(await core.handlers.uploadRefImage(data)), 'POST');
 
 const server = await app.run();
 server.timeout = 0;
@@ -99,6 +101,11 @@ server.on('request', async (req, res) => {
     if (url.pathname === '/api/video-segment' && req.method === 'GET') {
       if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) return;
       await core.serveVideoSegment(req, res, url);
+      return;
+    }
+    if (url.pathname === '/api/ref-image' && req.method === 'GET') {
+      if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) return;
+      await core.serveRefImage(req, res, url);
       return;
     }
 

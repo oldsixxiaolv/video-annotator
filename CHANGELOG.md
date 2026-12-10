@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.9.0
+### English
+- **Precision Visual Markup Suite (`Move-To` / Freehand Pen / Eyedropper / Reference Images)**:
+  - **Move-To Ghost Box (`G`)**: draw or click a green dashed destination box after boxing an element; shows live pixel offset & scale (`+142px, -38px · 1.25×`) and passes exact `move_delta` (`from_px`, `to_px`, `dx_px`, `dy_px`, `scale_x`, `scale_y`) to the AI.
+  - **Freehand Sketch Pen (`P`)**: draw multi-stroke circles, motion arcs, or X-out marks directly on frames, rendered cleanly onto extracted PNGs via a pure-Node RGBA overlay rasterizer (zero external dependencies, no FFmpeg filter-length limits).
+  - **Pixel Color Eyedropper (`E`)**: click any video pixel to sample `#HEX`, auto-insert into the note, copy to clipboard, and show a swatch badge.
+  - **Paste Reference Images (`⌘/Ctrl + V`)**: paste or attach PNG/JPEG/WebP reference images (magic-byte verified, 4 MiB cap) stored in `<video_dir>/.va_refs/` and returned as `reference_image_path` in `extract_annotation_frames`.
+- **Zero-Dependency Auto-QC Radar (`lib/qc.mjs` + `inspect_video_qc` MCP + `video-annotator qc` CLI)**:
+  - Single-pass FFmpeg scan detects **black flashes** (`blackdetect`), **frozen/stalled frames** (`freezedetect`), **silence gaps** (`silencedetect`), **EBU R128 loudness** (`LUFS` / `True Peak dBTP`), and **scene cuts** (`Shift+[` / `Shift+]` shot jumping), cached on disk by file stamp.
+  - New **QC** button & collapsible panel in the workbench with timeline markers and 1-click **+ Note** conversion; AI agents can call `inspect_video_qc` after rendering to catch technical glitches before handing the cut back for review.
+
+### 中文
+- **精准视觉标注套件（目标移位框 / 自由画笔 / 颜色吸管 / 粘贴参考图）**：
+  - **⇥ 目标移位框（`G` 键）**：框出原元素后再拖出绿色虚线目标位置，画布实时显示像素位移与缩放（如 `+142px, -38px · 1.25×`），并将精确 `move_delta` 传给 AI，告别“往右挪一点”的反复返工。
+  - **✎ 自由画笔（`P` 键）**：支持多笔手绘圈点、画轨迹或打叉，通过纯 Node RGBA 软光栅叠层无损合成到证据帧 PNG（零依赖、不受 FFmpeg 滤镜长度限制）。
+  - **💧 颜色吸管（`E` 键）**：点击画面任意像素直接提取 `#HEX` 色号并自动插入批注与剪贴板。
+  - **🖼 参考图粘贴（`⌘/Ctrl + V`）**：输入框直接粘贴或选择 PNG/JPEG/WebP 参考图（魔数校验、上限 4 MiB），落盘到视频目录 `.va_refs/` 并通过 `reference_image_path` 交给 AI 查看。
+- **零依赖自动视频体检雷达（`lib/qc.mjs` + `inspect_video_qc` MCP 工具 + `qc` CLI）**：
+  - 单次 FFmpeg 扫描即可检出**闪黑/漏帧**、**画面冻帧卡死**、**异常静音**、**EBU R128 真实响度（LUFS / True Peak）**与**自动切镜点**（`Shift+[` / `Shift+]` 逐镜跳切），按文件指纹磁盘缓存秒开。
+  - 顶栏新增 **体检 / QC** 按钮与折叠诊断面板，时间轴直观标出问题区间与切镜刻度，支持一键「+ 批注」发给 AI 修复；AI 渲染完新版视频也能先自行调用 `inspect_video_qc` 自查再交片。
+
 ## v0.8.2
 ### English
 - **Codex Native Plugin Marketplace Support**: added `.agents/plugins/marketplace.json` so Codex users can install directly via `codex plugin marketplace add oldsixxiaolv/video-annotator && codex plugin add video-annotator@video-annotator` without cloning the repository.

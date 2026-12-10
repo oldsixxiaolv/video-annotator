@@ -348,7 +348,7 @@ test('6. Exporter: path confinement, EOF frame extraction with box+arrow, and od
   }
 });
 
-test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 5 tools', async () => {
+test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 6 tools', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-mcp-'));
   const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
   process.env.VIDEO_ANNOTATOR_DATA_DIR = join(dir, 'data');
@@ -359,14 +359,14 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.8.2');
+    assert.equal(expectedVersion, '0.9.0');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf-8').includes(`## v${expectedVersion}`));
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes('/releases/latest'));
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
 
     const toolsResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
-    assert.equal(toolsResp.result.tools.length, 5);
+    assert.equal(toolsResp.result.tools.length, 6);
 
     const openResp = await mcp.handleRequest({
       jsonrpc: '2.0',
@@ -2091,6 +2091,201 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
     else process.env.CODEX_HOME = prevCodexHome;
     if (prevDisableScan === undefined) delete process.env.VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN;
     else process.env.VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN = prevDisableScan;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedropper, ref image) and Auto-QC radar', async () => {
+  const { computeMoveDelta } = await import('../lib/store.mjs');
+  const { renderAnnotationOverlayRgba, renderMarkdown } = await import('../lib/exporter.mjs');
+  const { analyzeVideoQC, parseQcStderr } = await import('../lib/qc.mjs');
+  const { startStandaloneWorkbench } = await import('../lib/workbench_server.mjs');
+
+  // 1. Pure move-delta math and QC stderr parser
+  const delta = computeMoveDelta(
+    { x: 0.1, y: 0.2, w: 0.2, h: 0.1 },
+    { x: 0.3, y: 0.25, w: 0.3, h: 0.15 },
+    1000,
+    1000
+  );
+  assert.equal(delta.dx_px, 250);
+  assert.equal(delta.dy_px, 75);
+  assert.equal(delta.scale_x, 1.5);
+  assert.equal(delta.scale_y, 1.5);
+
+  const syntheticStderr = [
+    '[blackdetect @ 0x1] black_start:1.200 black_end:1.450 black_duration:0.250',
+    '[freezedetect @ 0x2] lavfi.freezedetect.freeze_start: 3.000',
+    '[freezedetect @ 0x2] lavfi.freezedetect.freeze_end: 5.000',
+    '[silencedetect @ 0x3] silence_start: 2.000',
+    '[silencedetect @ 0x3] silence_end: 3.500',
+    '[Parsed_showinfo_3 @ 0x4] n:10 pts:100 pts_time:1.500 pos:1234',
+    'Summary:',
+    '  Integrated loudness:',
+    '    I:         -8.5 LUFS',
+    '  Loudness range:',
+    '    LRA:         4.2 LU',
+    '  True peak:',
+    '    Peak:       -0.2 dBFS',
+  ].join('\n');
+  const parsedQc = parseQcStderr(syntheticStderr, { fps: 30, duration: 8, hasAudio: true });
+  assert.equal(parsedQc.summary.black_frames, 1);
+  assert.equal(parsedQc.summary.freeze_frames, 1);
+  assert.equal(parsedQc.summary.silence_gaps, 1);
+  assert.equal(parsedQc.summary.scene_cuts, 1);
+  assert.equal(parsedQc.summary.loudness_lufs, -8.5);
+  assert.equal(parsedQc.summary.true_peak_dbtp, -0.2);
+  assert.equal(parsedQc.summary.loudness_status, 'too_loud');
+  assert.equal(parsedQc.summary.issue_count, 4);
+
+  const dir = mkdtempSync(join(tmpdir(), 'va-feat12-'));
+  const dataDir = join(dir, 'data');
+  const prevDataDir = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = dataDir;
+  let wb = null;
+  try {
+    // 2. Synthesize a real 2.4s clip with red -> 0.4s black flash -> blue (guarantees blackdetect + scene cut)
+    const qcVideo = join(dir, 'flash_clip.mp4');
+    const ffmpegBin = await resolveMediaBin('ffmpeg');
+    await new Promise((resRun, rejRun) => {
+      const child = spawn(
+        ffmpegBin,
+        [
+          '-y',
+          '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=24:d=1.0',
+          '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=24:d=0.4',
+          '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24:d=1.0',
+          '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=2.4',
+          '-filter_complex', '[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]',
+          '-map', '[v]', '-map', '3:a',
+          '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+          qcVideo,
+        ],
+        { stdio: ['ignore', 'ignore', 'pipe'] }
+      );
+      let err = '';
+      child.stderr.on('data', (d) => { err += d.toString('utf8'); });
+      child.on('error', rejRun);
+      child.on('close', (code) => (code === 0 ? resRun() : rejRun(new Error(err))));
+    });
+
+    wb = await startStandaloneWorkbench({
+      port: 0,
+      workspaceRoots: [dir],
+      videoPath: qcVideo,
+      persistState: true,
+      ownerKind: 'cli',
+    });
+
+    // 3. Upload valid PNG reference image & reject invalid binary/path traversal
+    const tinyPngB64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+    const badUp = await fetch(`${wb.baseUrl}/api/upload-ref-image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId, data_url: 'data:image/png;base64,bm90YXBuZw==' }),
+    });
+    assert.equal(badUp.status, 400, 'non-PNG binary must be rejected');
+
+    const okUp = await fetch(`${wb.baseUrl}/api/upload-ref-image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId, data_url: `data:image/png;base64,${tinyPngB64}`, filename: 'logo.png' }),
+    });
+    assert.equal(okUp.status, 200);
+    const upJson = await okUp.json();
+    assert.equal(upJson.ok, true);
+    assert.ok(existsSync(upJson.ref_image));
+
+    const previewRes = await fetch(`${wb.baseUrl}${upJson.preview_url}`);
+    assert.equal(previewRes.status, 200);
+    assert.equal(previewRes.headers.get('content-type'), 'image/png');
+
+    const badTraversal = await fetch(`${wb.baseUrl}/api/ref-image?sid=${encodeURIComponent(wb.sessionId)}&file=..%2Fflash_clip.mp4`);
+    assert.equal(badTraversal.status, 400);
+
+    // 4. Save rich annotation (box + target_box + strokes + color_sample + ref_image) & verify extraction + RGBA overlay + Markdown
+    const store = new AnnotationStore(qcVideo, 24);
+    await store.replaceAll([
+      {
+        id: 'rich-1',
+        time: 0.5,
+        frame: 12,
+        text: 'Move title to bottom right and match #38BDF8',
+        box: { x: 0.1, y: 0.1, w: 0.25, h: 0.18 },
+        target_box: { x: 0.55, y: 0.65, w: 0.35, h: 0.22 },
+        strokes: [{ color: '#f97316', width: 3, points: [{ x: 0.15, y: 0.4 }, { x: 0.3, y: 0.5 }, { x: 0.45, y: 0.42 }] }],
+        color_sample: { hex: '#38BDF8', x: 0.2, y: 0.2 },
+        ref_image: upJson.ref_image,
+      },
+    ]);
+    const savedDoc = store.loadDocumentSync({ bypassCache: true });
+    assert.equal(savedDoc.annotations[0].target_box.x, 0.55);
+    assert.equal(savedDoc.annotations[0].strokes.length, 1);
+    assert.equal(savedDoc.annotations[0].color_sample.hex, '#38BDF8');
+    assert.equal(savedDoc.annotations[0].ref_image, upJson.ref_image);
+
+    const rgba = renderAnnotationOverlayRgba(savedDoc.annotations[0], 320, 180);
+    assert.equal(rgba.length, 320 * 180 * 4);
+    assert.ok(rgba.some((b, idx) => idx % 4 === 3 && b > 0), 'RGBA overlay must paint visible pixels');
+
+    const meta = await probeVideo(qcVideo);
+    const extracted = await extractAnnotationFrames(meta, savedDoc.annotations);
+    assert.equal(extracted.length, 1);
+    assert.ok(existsSync(extracted[0].image_path) && statSync(extracted[0].image_path).size > 200);
+    assert.ok(extracted[0].move_delta && extracted[0].move_delta.dx_px > 100);
+    assert.equal(extracted[0].strokes_count, 1);
+    assert.equal(extracted[0].color_sample?.hex, '#38BDF8');
+    assert.equal(extracted[0].reference_image_path, upJson.ref_image);
+
+    const md = renderMarkdown(meta, savedDoc.annotations);
+    assert.ok(md.includes('MoveTo(') && md.includes('Sketch(1 stroke)') && md.includes('Color(#38BDF8)') && md.includes('Ref('));
+
+    // 5. Real Auto-QC via HTTP /api/qc, MCP inspect_video_qc, cache hit, and CLI `qc`
+    const qcHttp = await fetch(`${wb.baseUrl}/api/qc`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId }),
+    });
+    assert.equal(qcHttp.status, 200);
+    const qcJson = await qcHttp.json();
+    assert.equal(qcJson.ok, true);
+    assert.equal(qcJson.cached, false);
+    assert.ok(qcJson.summary.black_frames >= 1, `expected black flash detection, got ${JSON.stringify(qcJson.summary)}`);
+    assert.ok(qcJson.issues.some((i) => i.kind === 'black'));
+    assert.ok(qcJson.summary.scene_cuts >= 1, 'expected scene cut detection on red->black->blue');
+
+    const qcCached = await analyzeVideoQC(qcVideo, { dataDir });
+    assert.equal(qcCached.cached, true, 'second QC call on unchanged file must hit disk cache');
+
+    const mcp = new VideoAnnotatorMCP();
+    const qcMcp = await mcp.handleRequest({
+      jsonrpc: '2.0',
+      id: 99,
+      method: 'tools/call',
+      params: { name: 'inspect_video_qc', arguments: { video_path: qcVideo } },
+    });
+    assert.equal(qcMcp.result.isError, false);
+    assert.ok(qcMcp.result.structuredContent.summary.black_frames >= 1);
+    await mcp.close();
+
+    const cliQc = await new Promise((resolveOut, rejectOut) => {
+      const child = spawn(process.execPath, [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'qc', qcVideo], {
+        env: { ...process.env, VIDEO_ANNOTATOR_DATA_DIR: dataDir },
+      });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (d) => { out += d.toString('utf8'); });
+      child.stderr.on('data', (d) => { err += d.toString('utf8'); });
+      child.on('error', rejectOut);
+      child.on('close', (code) => resolveOut({ code, out, err }));
+    });
+    assert.equal(cliQc.code, 0, `CLI qc failed: ${cliQc.err}`);
+    assert.ok(JSON.parse(cliQc.out).summary.black_frames >= 1);
+  } finally {
+    if (wb) await wb.close();
+    if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
     rmSync(dir, { recursive: true, force: true });
   }
 });

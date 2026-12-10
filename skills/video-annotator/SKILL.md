@@ -5,7 +5,7 @@ description: Frame-accurate video review for Antigravity, Claude Code, and Codex
 
 # Video Annotator
 
-The same five MCP tools work in every host: `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, and `export_annotations`.
+The same six MCP tools work in every host: `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `export_annotations`, and `inspect_video_qc`.
 
 ## Google Antigravity
 
@@ -45,7 +45,7 @@ When running inside **Codex Desktop (`Codex.app`)** with its built-in In-App Bro
 
 - **Via MCP**: call `open_video_annotator(video_path)` (automatically opens the default browser and waits for 1-click **● Send to Codex / Claude**).
 - **Via CLI fallback**: run `node <plugin_root>/bin/video-annotator.mjs open [video_path] --wait --host Codex` (or `--host Claude`).
-- If MCP tools are unavailable for the remaining steps too, use `video-annotator list <video>`, `video-annotator extract <video> [--compare]`, and `video-annotator status <video> <id> needs_review "<note>"`.
+- If MCP tools are unavailable for the remaining steps too, use `video-annotator list <video>`, `video-annotator extract <video> [--compare]`, `video-annotator qc <video>`, and `video-annotator status <video> <id> needs_review "<note>"`.
 
 3. Immediately follow the inspect/edit/verify loop below when the submitted annotations arrive. Only pass `wait_for_submit: false` if you explicitly do not want to wait for user annotations.
 
@@ -53,11 +53,11 @@ When running inside **Codex Desktop (`Codex.app`)** with its built-in In-App Bro
 
 When Comment chips, **Send to AI**, the PreInvocation / UserPromptSubmit injection, or a copied annotation block arrives:
 
-1. Call `list_annotations(video_path, status="open")`. Read timestamps, integer frames, optional end ranges, normalized boxes (`box: { x, y, w, h }` in `[0, 1]`), and arrows (`arrow: { x1, y1, x2, y2 }` in `[0, 1]`, tail to arrowhead).
-2. Call `extract_annotation_frames(video_path, status="open")`. This writes the exact PNG with red boxes and arrows, a 1:1 un-tinted `crop_path` for sub-screen boxes, and a 4-frame `filmstrip_path` for `[time, end_time]` spans.
-3. Visually inspect every `image_path`, `crop_path`, and `filmstrip_path` before proposing or applying an edit.
+1. Call `list_annotations(video_path, status="open")`. Read timestamps, integer frames, optional end ranges, normalized boxes (`box`), optional ghost destination boxes (`target_box` for exact move/resize), directional arrows (`arrow`), freehand `strokes`, eyedropper `color_sample`, and optional reference image paths (`ref_image`).
+2. Call `extract_annotation_frames(video_path, status="open")`. This writes the exact PNG with boxes, green dashed target boxes (plus exact pixel `move_delta`), arrows, and freehand sketches, a 1:1 un-tinted `crop_path` for sub-screen boxes, a 4-frame `filmstrip_path` for `[time, end_time]` spans, and surfaces `reference_image_path` if the user pasted a reference image.
+3. Visually inspect every `image_path`, `crop_path`, `filmstrip_path`, and `reference_image_path` before proposing or applying an edit.
 4. Apply the requested edits and re-render, in place or to a new file such as `v2.mp4`.
-5. Call `extract_annotation_frames(video_path, compare_with_previous=true)` and inspect `diff_path` (`BEFORE | AFTER | 4x DIFF`). Confirm the marked region changed and nothing else regressed.
+5. Self-verify before handing back: call `extract_annotation_frames(video_path, compare_with_previous=true)` to inspect `diff_path` (`BEFORE | AFTER | 4x DIFF`), and run `inspect_video_qc(video_path)` to catch accidental black flashes, frozen frames, silence gaps, or clipping loudness before the user sees the render.
 6. Mark the fixed notes in one atomic call: `update_annotation_status(video_path, updates=[{ annotation_id, status: "needs_review", resolution_note }])`. A single `annotation_id` + `status` is fine for one note.
 7. If the render is a **new file**, call `open_video_annotator(video_path=v2, parent_video_path=v1)` so the workbench links the lineage and offers side-by-side acceptance. An in-place re-render hot-reloads against the pre-render snapshot; do not pass `parent_video_path` for that case.
 

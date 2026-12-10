@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { exportAnnotations, extractAnnotationFrames } from '../lib/exporter.mjs';
 import { safeRegularFileStat } from '../lib/fs_atomic.mjs';
 import { probeVideo } from '../lib/probe.mjs';
+import { analyzeVideoQC } from '../lib/qc.mjs';
 import {
   capturePreRenderSnapshot,
   clearHookDeliveredForSession,
@@ -79,7 +80,7 @@ export const TOOLS = [
   {
     name: 'extract_annotation_frames',
     description:
-      'Extract exact keyframe PNGs (with red boxes/arrows, plus automatic 1:1 un-tinted crop_path for boxes, 4-frame filmstrip_path for time spans, and optional BEFORE|AFTER|DIFF diff_path when compare_with_previous=true) so the agent can visually inspect or self-verify edits via read_file.',
+      'Extract exact keyframe PNGs (with red boxes, green dashed target_box + move_delta pixel offsets, directional arrows, freehand strokes, optional reference_image_path, automatic 1:1 un-tinted crop_path for boxes, 4-frame filmstrip_path for time spans, and optional BEFORE|AFTER|DIFF diff_path when compare_with_previous=true) so the agent can visually inspect or self-verify edits via read_file.',
     inputSchema: objSchema(
       {
         video_path: strProp('Absolute path to the local video file.'),
@@ -144,6 +145,37 @@ export const TOOLS = [
         output_path: strProp("Optional explicit output file path inside the video's parent directory."),
       },
       ['video_path', 'format']
+    ),
+  },
+  {
+    name: 'inspect_video_qc',
+    description:
+      'Run automated zero-dependency FFmpeg quality control on a local video: detects black flashes, frozen/stalled frames, silence gaps, scene cuts, and EBU R128 loudness (LUFS / True Peak dBTP). Call after rendering a new cut to catch technical glitches before handing it to the user.',
+    inputSchema: objSchema(
+      {
+        video_path: strProp('Absolute path to the local video file to inspect.'),
+        force_refresh: {
+          type: 'boolean',
+          description: 'Bypass the file-stamp QC cache and force a fresh FFmpeg scan (default: false).',
+        },
+        scene_threshold: {
+          type: 'number',
+          description: 'Scene-cut sensitivity in [0.1, 0.9] (default: 0.35; lower finds more cuts).',
+        },
+        black_min_sec: {
+          type: 'number',
+          description: 'Minimum black-frame duration in seconds to flag (default: 0.10).',
+        },
+        freeze_min_sec: {
+          type: 'number',
+          description: 'Minimum static/frozen duration in seconds to flag (default: 1.50).',
+        },
+        silence_min_sec: {
+          type: 'number',
+          description: 'Minimum silence gap in seconds to flag (default: 1.20).',
+        },
+      },
+      ['video_path']
     ),
   },
 ];
@@ -549,6 +581,19 @@ export class VideoAnnotatorMCP {
       return await exportAnnotations(meta, store.listSync(), String(args.format), {
         outputPath: args.output_path || null,
         allowExternalOutput: false,
+      });
+    }
+
+    if (name === 'inspect_video_qc') {
+      if (!args.video_path) {
+        throw new Error('video_path is required');
+      }
+      return await analyzeVideoQC(args.video_path, {
+        forceRefresh: Boolean(args.force_refresh),
+        sceneThreshold: args.scene_threshold,
+        blackMinSec: args.black_min_sec,
+        freezeMinSec: args.freeze_min_sec,
+        silenceMinSec: args.silence_min_sec,
       });
     }
 

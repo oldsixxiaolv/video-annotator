@@ -31,8 +31,20 @@ function formatItemLine(idx, item) {
   if (item.box && typeof item.box === 'object') {
     extras += ` · Box(x=${Number(item.box.x || 0).toFixed(2)}, y=${Number(item.box.y || 0).toFixed(2)}, w=${Number(item.box.w || 0).toFixed(2)}, h=${Number(item.box.h || 0).toFixed(2)})`;
   }
+  if (item.target_box && typeof item.target_box === 'object') {
+    extras += ` · MoveTo(x=${Number(item.target_box.x || 0).toFixed(2)}, y=${Number(item.target_box.y || 0).toFixed(2)}, w=${Number(item.target_box.w || 0).toFixed(2)}, h=${Number(item.target_box.h || 0).toFixed(2)})`;
+  }
   if (item.arrow && typeof item.arrow === 'object') {
     extras += ` · Arrow(${Number(item.arrow.x1 || 0).toFixed(2)},${Number(item.arrow.y1 || 0).toFixed(2)} -> ${Number(item.arrow.x2 || 0).toFixed(2)},${Number(item.arrow.y2 || 0).toFixed(2)})`;
+  }
+  if (Array.isArray(item.strokes) && item.strokes.length) {
+    extras += ` · Sketch(${item.strokes.length})`;
+  }
+  if (item.color_sample?.hex) {
+    extras += ` · Color(${item.color_sample.hex})`;
+  }
+  if (item.ref_image) {
+    extras += ` · Ref(${basename(item.ref_image)})`;
   }
   return `${idx}. [${tc}${extras}] ${String(item.text || '').trim()}`;
 }

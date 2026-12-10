@@ -547,6 +547,60 @@
     padding: 16px 24px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--hairline-strong);
     color: var(--text); font-size: 14px; font-weight: 600; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   }
+
+  .btn-subtle.qc-ok { color: #86efac; border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.10); }
+  .btn-subtle.qc-warn { color: #fde68a; border-color: rgba(245, 158, 11, 0.42); background: rgba(245, 158, 11, 0.14); }
+  .qc-panel {
+    display: none; flex-direction: column; gap: 6px; padding: 8px 10px;
+    border-bottom: 1px solid var(--hairline); background: rgba(15, 23, 42, 0.55); max-height: 210px; overflow-y: auto;
+  }
+  .qc-panel.visible { display: flex; }
+  .qc-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 11.5px; }
+  .qc-metrics { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; color: var(--text-2); font-family: var(--mono); font-size: 11px; }
+  .qc-pill { padding: 1px 6px; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--hairline); }
+  .qc-pill.ok { color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+  .qc-pill.warn { color: #fde68a; border-color: rgba(245, 158, 11, 0.4); }
+  .qc-issue-list { display: flex; flex-direction: column; gap: 4px; }
+  .qc-issue-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 5px 7px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--hairline); font-size: 11.5px;
+  }
+  .qc-issue-main { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+  .qc-kind {
+    flex-shrink: 0; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600;
+    background: rgba(245, 158, 11, 0.18); color: #fcd34d;
+  }
+  .qc-kind.black { background: rgba(244, 63, 94, 0.22); color: #fda4af; }
+  .qc-kind.freeze { background: rgba(168, 85, 247, 0.22); color: #d8b4fe; }
+  .qc-kind.silence { background: rgba(249, 115, 22, 0.22); color: #fdba74; }
+  .qc-issue-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .qc-issue-btns { display: inline-flex; gap: 4px; flex-shrink: 0; }
+  .qc-issue-btns button { padding: 2px 6px; font-size: 10.5px; border-radius: 5px; }
+
+  .ref-preview-row {
+    display: none; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px;
+    background: var(--surface-2); border: 1px solid var(--hairline-strong); font-size: 11.5px;
+  }
+  .ref-preview-row.visible { display: flex; }
+  .ref-preview-thumb { width: 34px; height: 24px; object-fit: cover; border-radius: 4px; border: 1px solid var(--hairline); flex-shrink: 0; }
+  .ref-preview-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); color: var(--text-2); font-size: 11px; }
+  .color-dot-badge {
+    display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 999px;
+    font-size: 10px; font-family: var(--mono); background: var(--surface-3); border: 1px solid var(--hairline); color: var(--text-2);
+  }
+  .color-dot-swatch { width: 8px; height: 8px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.4); display: inline-block; }
+  .mini-badge.move { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+  .mini-badge.pen { background: rgba(249, 115, 22, 0.18); color: #fdba74; }
+  .mini-badge.ref { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; }
+  .qc-tl-mark {
+    position: absolute; bottom: 0; height: 4px; border-radius: 2px; opacity: 0.9; pointer-events: auto; cursor: pointer; z-index: 2;
+  }
+  .qc-tl-mark.black { background: #f43f5e; }
+  .qc-tl-mark.freeze { background: #a855f7; }
+  .qc-tl-mark.silence { background: #f97316; }
+  .qc-scene-tick {
+    position: absolute; top: 0; width: 1px; height: 10px; background: rgba(56, 189, 248, 0.55); pointer-events: none; z-index: 1;
+  }
 </style>
 </head>
 <body>
@@ -566,6 +620,10 @@
       <button class="btn-subtle" id="btnCompare" title="同帧分屏对比 (C)">
         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
         <span id="compareBtnLabel">对比</span>
+      </button>
+      <button class="btn-subtle" id="btnQc" disabled title="自动视频体检（黑帧/冻帧/静音/响度/切镜）">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span id="qcBtnLabel">体检</span>
       </button>
       <button class="btn-subtle" id="btnRefresh" title="刷新恢复工作台 (Shift+R)" aria-label="刷新恢复工作台">
         <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
@@ -723,6 +781,7 @@
     <div class="ffmpeg-banner" id="ffmpegBanner"></div>
     <div class="corrupt-banner" id="corruptBanner"></div>
     <div class="parent-review-banner" id="parentReviewBanner"></div>
+    <div class="qc-panel" id="qcPanel"></div>
 
     <div class="composer">
       <div class="composer-top">
@@ -733,14 +792,25 @@
         <div class="composer-tools">
           <div class="tool-seg">
             <button id="btnToolBox" class="active" title="拖拽画红框 (B)">▭ 框选</button>
+            <button id="btnToolMove" title="拖出绿色目标框，给 AI 精确像素位移 (G)">⇥ 移位</button>
             <button id="btnToolArrow" title="拖拽画箭头 (A)">↗ 箭头</button>
+            <button id="btnToolPen" title="自由画笔圈点/涂鸦 (P)">✎ 画笔</button>
+            <button id="btnToolEye" title="吸管取画面颜色色号 (E)">💧</button>
           </div>
+          <button class="chip-toggle" id="btnRefAttach" title="附带参考图（也可在输入框直接 Cmd/Ctrl+V 粘贴）">🖼</button>
+          <input id="refFileInput" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" />
           <button class="chip-toggle" id="btnSpanToggle" title="标起止时间段 (I/O)">+ 时间段</button>
           <button class="chip-toggle box-active" id="btnClearSelection" style="display:none">清除选区 ×</button>
         </div>
       </div>
 
-      <textarea id="commentInput" placeholder="在当前帧写下修改意见…（画面拖拽画红框或箭头，Esc 取消选区）"></textarea>
+      <div class="ref-preview-row" id="refPreviewRow">
+        <img class="ref-preview-thumb" id="refPreviewThumb" alt="" />
+        <span class="ref-preview-name" id="refPreviewName"></span>
+        <button class="btn-subtle" id="btnRemoveRef" type="button" style="padding:1px 6px;font-size:11px;">×</button>
+      </div>
+
+      <textarea id="commentInput" placeholder="在当前帧写下修改意见…（画框/移位/画笔/吸色，也可直接 Cmd+V 贴参考图）"></textarea>
 
       <div class="composer-actions">
         <span class="composer-hint" id="composerHint"><span class="kbd">←</span><span class="kbd">→</span> 逐帧 · <span class="kbd">Esc</span> 取消 · <span class="kbd">⌘↵</span> 加入</span>
@@ -870,9 +940,38 @@ const I18N = {
     frameLabel: (f) => `帧 ${f}`,
     frameShort: (f) => `帧${f}`,
     toolBox: '▭ 框选',
+    toolMove: '⇥ 移位',
     toolArrow: '↗ 箭头',
+    toolPen: '✎ 画笔',
+    toolEye: '💧',
     toolBoxTitle: '拖拽画红框 (B)',
+    toolMoveTitle: '拖出绿色目标框，计算精确像素位移与缩放 (G)',
     toolArrowTitle: '拖拽画箭头 (A)',
+    toolPenTitle: '自由画笔圈点/涂鸦 (P)',
+    toolEyeTitle: '吸管取画面颜色色号 (E)',
+    refAttachTitle: '附带参考图（也可在输入框直接 Cmd/Ctrl+V 粘贴）',
+    refUploaded: (name) => `已附带参考图：${name}`,
+    refUploadFail: (msg) => `参考图上传失败：${msg}`,
+    eyedropPicked: (hex) => `已吸取颜色 ${hex}（已插入批注并复制）`,
+    eyedropFailed: '当前帧尚未渲染完成，请先定位到有效画面再吸色',
+    moveNeedSource: '已画红框！再拖一次画出绿色目标位置',
+    qcBtn: '体检',
+    qcScanning: '体检中…',
+    qcTitle: '自动视频体检（黑帧 / 冻帧 / 静音 / 响度 / 切镜）',
+    qcClean: '✓ 体检全部通过（无黑帧、冻帧或异常静音）',
+    qcNoAudio: '无音轨',
+    qcScenes: (n) => `${n} 切镜`,
+    qcLoudness: (lufs, pk) => `${lufs} LUFS${pk !== null ? ` · 峰值 ${pk} dBTP` : ''}`,
+    qcRescan: '重扫',
+    qcJump: '看',
+    qcToNote: '+ 批注',
+    qcAddedNote: '已将该体检问题转为待改批注',
+    qcFail: (msg) => `自动体检失败：${msg}`,
+    qcKindBlack: '黑帧',
+    qcKindFreeze: '冻帧',
+    qcKindSilence: '静音',
+    qcKindLoudness: '响度',
+    qcNoScenes: '未检测到切镜点（请先点顶栏「体检」）',
     spanAdd: '+ 时间段',
     spanSetOut: '设为出点',
     spanClear: '清除时间段 ×',
@@ -880,10 +979,15 @@ const I18N = {
     selBoxArrow: '红框+箭头 ×',
     selArrow: '箭头 ×',
     selBox: '红框 ×',
+    selRich: '清除标注 ×',
     badgeBox: '红框',
+    badgeMove: '⇥ 移位',
     badgeArrow: '箭头',
+    badgePen: '✎ 画笔',
+    badgeRef: '🖼 参考图',
     draftTag: '草稿',
-    commentPlaceholder: '在当前帧写下修改意见…（画面拖拽画红框或箭头，Esc 取消选区）',
+    targetTag: '目标位',
+    commentPlaceholder: '在当前帧写下修改意见…（画框/移位/画笔/吸色，也可 Cmd+V 贴参考图）',
     composerHintHtml: '<span class="kbd">←</span><span class="kbd">→</span> 逐帧 · <span class="kbd">Esc</span> 取消 · <span class="kbd">⌘Z</span> 撤销 · <span class="kbd">⌘↵</span> 加入',
     cancel: '取消',
     addComment: '加入批注',
@@ -963,7 +1067,10 @@ const I18N = {
     outPoint: (tc) => `出点 Out: ${tc}`,
     spanCleared: '已清除时间段 (X)',
     toolBoxToast: '▭ 框选工具',
+    toolMoveToast: '⇥ 目标移位工具（先框原位，再拖绿框到目标位）',
     toolArrowToast: '↗ 箭头工具',
+    toolPenToast: '✎ 自由画笔工具',
+    toolEyeToast: '💧 颜色吸管（点击视频画面取色）',
     undone: '已撤销',
     redone: '已重做',
     invalidJump: '时间码/帧号格式无效',
@@ -975,9 +1082,10 @@ const I18N = {
       ['← / →  或  , / .', '逐帧后退 / 前进 1 帧'],
       ['Shift + ← / →', '快退 / 快进 5 帧'],
       ['I / O / X', '打入点 / 打出点 / 清除时间段'],
-      ['B / A', '切红框工具 / 切箭头工具'],
+      ['B / G / A / P / E', '框选 / 移位目标框 / 箭头 / 画笔 / 吸管'],
+      ['⌘/Ctrl + V（输入框）', '直接粘贴参考图附着到当前批注'],
       ['M', '暂停并聚焦批注输入框'],
-      ['[ / ]', '上一条 / 下一条批注'],
+      ['[ / ]  ·  Shift+[ / ]', '上/下一条批注 · 上/下一个切镜点'],
       ['C', '打开或闪切 A/B 分屏对比'],
       ['⌘/Ctrl + Z / ⇧Z', '撤销 / 重做画布与批注操作'],
       ['滚轮 / 捏合 / 缩放细条', '平滑缩放时间轴，拖细条两端伸缩、中间平移'],
@@ -1072,9 +1180,38 @@ const I18N = {
     frameLabel: (f) => `F ${f}`,
     frameShort: (f) => `F${f}`,
     toolBox: '▭ Box',
+    toolMove: '⇥ Move',
     toolArrow: '↗ Arrow',
+    toolPen: '✎ Pen',
+    toolEye: '💧',
     toolBoxTitle: 'Drag to draw red box (B)',
+    toolMoveTitle: 'Draw green destination box for exact pixel move/resize (G)',
     toolArrowTitle: 'Drag to draw arrow (A)',
+    toolPenTitle: 'Freehand pen sketch (P)',
+    toolEyeTitle: 'Eyedropper — sample pixel color from video (E)',
+    refAttachTitle: 'Attach reference image (or paste with Cmd/Ctrl+V in note box)',
+    refUploaded: (name) => `Attached reference: ${name}`,
+    refUploadFail: (msg) => `Reference upload failed: ${msg}`,
+    eyedropPicked: (hex) => `Sampled ${hex} (inserted & copied)`,
+    eyedropFailed: 'Video frame not ready yet — seek to a visible frame first',
+    moveNeedSource: 'Source box set! Drag again to place the green destination box',
+    qcBtn: 'QC',
+    qcScanning: 'QC…',
+    qcTitle: 'Auto Video QC (black frames / freezes / silence / loudness / scene cuts)',
+    qcClean: '✓ QC passed (no black frames, freezes, or silence gaps)',
+    qcNoAudio: 'No audio',
+    qcScenes: (n) => `${n} cuts`,
+    qcLoudness: (lufs, pk) => `${lufs} LUFS${pk !== null ? ` · Peak ${pk} dBTP` : ''}`,
+    qcRescan: 'Rescan',
+    qcJump: 'View',
+    qcToNote: '+ Note',
+    qcAddedNote: 'Converted QC finding into an open annotation',
+    qcFail: (msg) => `Auto-QC failed: ${msg}`,
+    qcKindBlack: 'Black',
+    qcKindFreeze: 'Freeze',
+    qcKindSilence: 'Silence',
+    qcKindLoudness: 'Loudness',
+    qcNoScenes: 'No scene cuts loaded (click QC first)',
     spanAdd: '+ Span',
     spanSetOut: 'Set Out',
     spanClear: 'Clear Span ×',
@@ -1082,10 +1219,15 @@ const I18N = {
     selBoxArrow: 'Box+Arrow ×',
     selArrow: 'Arrow ×',
     selBox: 'Box ×',
+    selRich: 'Clear Markup ×',
     badgeBox: 'Box',
+    badgeMove: '⇥ Move',
     badgeArrow: 'Arrow',
+    badgePen: '✎ Sketch',
+    badgeRef: '🖼 Ref',
     draftTag: 'Draft',
-    commentPlaceholder: 'Write feedback for this frame… (drag on video to draw box/arrow, Esc to clear)',
+    targetTag: 'Target',
+    commentPlaceholder: 'Write feedback… (box/move/pen/eyedropper, or Cmd+V paste a reference image)',
     composerHintHtml: '<span class="kbd">←</span><span class="kbd">→</span> Frame · <span class="kbd">Esc</span> Clear · <span class="kbd">⌘Z</span> Undo · <span class="kbd">⌘↵</span> Add',
     cancel: 'Cancel',
     addComment: 'Add Note',
@@ -1165,7 +1307,10 @@ const I18N = {
     outPoint: (tc) => `Out: ${tc}`,
     spanCleared: 'Span cleared (X)',
     toolBoxToast: '▭ Box tool',
+    toolMoveToast: '⇥ Move-To tool (box source, then drag green target)',
     toolArrowToast: '↗ Arrow tool',
+    toolPenToast: '✎ Freehand pen tool',
+    toolEyeToast: '💧 Eyedropper (click video frame to sample color)',
     undone: 'Undone',
     redone: 'Redone',
     invalidJump: 'Invalid timecode or frame number',
@@ -1177,9 +1322,10 @@ const I18N = {
       ['← / →  or  , / .', 'Step -1 / +1 frame'],
       ['Shift + ← / →', 'Step -5 / +5 frames'],
       ['I / O / X', 'Set In / Out / Clear span'],
-      ['B / A', 'Box tool / Arrow tool'],
+      ['B / G / A / P / E', 'Box / Move-To / Arrow / Pen / Eyedropper'],
+      ['⌘/Ctrl + V (in note)', 'Paste reference image into annotation'],
       ['M', 'Pause & focus comment box'],
-      ['[ / ]', 'Previous / Next annotation'],
+      ['[ / ]  ·  Shift+[ / ]', 'Prev/Next note · Prev/Next scene cut'],
       ['C', 'Open or peek A/B split compare'],
       ['⌘/Ctrl + Z / ⇧Z', 'Undo / Redo canvas & notes'],
       ['Wheel / Pinch / Zoombar', 'Smooth zoom, drag handles to resize or middle to pan'],
@@ -1243,7 +1389,10 @@ const liveDot = $('liveDot'), sessionSelect = $('sessionSelect'), btnOpenPicker 
   ffmpegBanner = $('ffmpegBanner'),
   corruptBanner = $('corruptBanner'), parentReviewBanner = $('parentReviewBanner'), toastEl = $('toast');
 // Composer & Comments Rail
-const composerTc = $('composerTc'), btnToolBox = $('btnToolBox'), btnToolArrow = $('btnToolArrow'),
+const composerTc = $('composerTc'), btnToolBox = $('btnToolBox'), btnToolMove = $('btnToolMove'), btnToolArrow = $('btnToolArrow'),
+  btnToolPen = $('btnToolPen'), btnToolEye = $('btnToolEye'), btnRefAttach = $('btnRefAttach'), refFileInput = $('refFileInput'),
+  refPreviewRow = $('refPreviewRow'), refPreviewThumb = $('refPreviewThumb'), refPreviewName = $('refPreviewName'), btnRemoveRef = $('btnRemoveRef'),
+  btnQc = $('btnQc'), qcBtnLabel = $('qcBtnLabel'), qcPanel = $('qcPanel'),
   btnSpanToggle = $('btnSpanToggle'), btnClearSelection = $('btnClearSelection'), commentInput = $('commentInput'),
   composerHint = $('composerHint'), btnCancelEdit = $('btnCancelEdit'), btnSubmit = $('btnSubmit'),
   submitLabel = $('submitLabel'), railTitleText = $('railTitleText'), countPill = $('countPill'), commentsList = $('commentsList');
@@ -1302,7 +1451,10 @@ let waveformDetailLoading = false, waveformDetailAbort = null;
 
 // 4) Composer, Draft Shapes & Pointer Drag
 let filterMode = 'all', activeId = null, editingId = null, reopenOnSubmit = false, drawTool = 'box';
-let draftBox = null, draftBoxFrame = null, draftArrow = null, draftArrowFrame = null;
+let draftBox = null, draftBoxFrame = null, draftTargetBox = null, draftTargetBoxFrame = null;
+let draftArrow = null, draftArrowFrame = null, draftStrokes = [], draftStrokesFrame = null, activePenStroke = null;
+let draftColorSample = null, draftRefImage = null, draftRefPreviewUrl = '';
+let qcReport = null, qcSid = null, qcInFlight = false, qcPanelOpen = false;
 let spanStart = null, spanEnd = null;
 let boxDragging = false, dragOrigin = null, dragPointerId = null, dragEditMode = null;
 
@@ -1884,14 +2036,32 @@ player.addEventListener('emptied', syncTransportUI);
 function clearShapes() {
   draftBox = null;
   draftBoxFrame = null;
+  draftTargetBox = null;
+  draftTargetBoxFrame = null;
   draftArrow = null;
   draftArrowFrame = null;
+  draftStrokes = [];
+  draftStrokesFrame = null;
+  activePenStroke = null;
+  draftColorSample = null;
+}
+
+function clearDraftRefImage() {
+  draftRefImage = null;
+  draftRefPreviewUrl = '';
+  if (refPreviewRow) refPreviewRow.classList.remove('visible');
+  if (refPreviewThumb) refPreviewThumb.src = '';
+  if (refPreviewName) refPreviewName.textContent = '';
+}
+
+function hasAnyDraftShape() {
+  return Boolean(draftBox || draftTargetBox || draftArrow || draftStrokes.length);
 }
 
 player.addEventListener('play', () => {
   syncTransportUI();
   if (!(loopRangeEnabled && getActiveLoopSpan())) activeId = null;
-  if (!editingId && spanStart === null && (draftBox || draftArrow)) {
+  if (!editingId && spanStart === null && hasAnyDraftShape()) {
     clearShapes();
     updateComposerControls();
   }
@@ -2404,8 +2574,15 @@ function captureUndoState() {
     annotations: structuredClone(annotations),
     draftBox: draftBox ? { ...draftBox } : null,
     draftBoxFrame,
+    draftTargetBox: draftTargetBox ? { ...draftTargetBox } : null,
+    draftTargetBoxFrame,
     draftArrow: draftArrow ? { ...draftArrow } : null,
     draftArrowFrame,
+    draftStrokes: structuredClone(draftStrokes),
+    draftStrokesFrame,
+    draftColorSample: draftColorSample ? { ...draftColorSample } : null,
+    draftRefImage,
+    draftRefPreviewUrl,
     spanStart,
     spanEnd,
   };
@@ -2428,8 +2605,16 @@ function applyHistoryState(snap, labelKey) {
   annotations = structuredClone(snap.annotations);
   draftBox = snap.draftBox ? { ...snap.draftBox } : null;
   draftBoxFrame = snap.draftBoxFrame;
+  draftTargetBox = snap.draftTargetBox ? { ...snap.draftTargetBox } : null;
+  draftTargetBoxFrame = snap.draftTargetBoxFrame ?? null;
   draftArrow = snap.draftArrow ? { ...snap.draftArrow } : null;
   draftArrowFrame = snap.draftArrowFrame;
+  draftStrokes = Array.isArray(snap.draftStrokes) ? structuredClone(snap.draftStrokes) : [];
+  draftStrokesFrame = snap.draftStrokesFrame ?? null;
+  draftColorSample = snap.draftColorSample ? { ...snap.draftColorSample } : null;
+  draftRefImage = snap.draftRefImage || null;
+  draftRefPreviewUrl = snap.draftRefPreviewUrl || '';
+  renderRefPreview();
   spanStart = snap.spanStart;
   spanEnd = snap.spanEnd;
   if (activeId && !annotations.some((a) => a.id === activeId)) activeId = null;
@@ -2667,30 +2852,87 @@ function isFrameInAnn(a, frameIdx) {
   return frameIdx === s;
 }
 
+function formatMoveBadge(srcBox, dstBox) {
+  if (!dstBox) return '';
+  const vw = meta.width || overlay.width || 1920;
+  const vh = meta.height || overlay.height || 1080;
+  if (!srcBox) return t('targetTag');
+  const dx = Math.round(((dstBox.x + dstBox.w / 2) - (srcBox.x + srcBox.w / 2)) * vw);
+  const dy = Math.round(((dstBox.y + dstBox.h / 2) - (srcBox.y + srcBox.h / 2)) * vh);
+  const sx = dstBox.w / Math.max(0.001, srcBox.w);
+  const sy = dstBox.h / Math.max(0.001, srcBox.h);
+  const sc = Math.abs(sx - 1) > 0.04 || Math.abs(sy - 1) > 0.04 ? ` · ${((sx + sy) / 2).toFixed(2)}×` : '';
+  return `${dx >= 0 ? '+' : ''}${dx}px, ${dy >= 0 ? '+' : ''}${dy}px${sc}`;
+}
+
+function drawTargetMove(srcBox, dstBox, stroke = '#22c55e', fill = 'rgba(34,197,94,0.13)', label = '') {
+  if (!dstBox) return;
+  const dpr = window.devicePixelRatio || 1;
+  ctx.save();
+  ctx.setLineDash([6 * dpr, 4 * dpr]);
+  drawBox(dstBox, stroke, fill, label || formatMoveBadge(srcBox, dstBox));
+  if (srcBox) {
+    drawArrow(
+      { x1: srcBox.x + srcBox.w / 2, y1: srcBox.y + srcBox.h / 2, x2: dstBox.x + dstBox.w / 2, y2: dstBox.y + dstBox.h / 2 },
+      stroke,
+      ''
+    );
+  }
+  ctx.restore();
+}
+
+function drawStrokes(strokes, fallbackColor = '#f97316') {
+  if (!Array.isArray(strokes) || !strokes.length) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = overlay.width, h = overlay.height;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const s of strokes) {
+    if (!s || !Array.isArray(s.points) || s.points.length < 2) continue;
+    const lw = Math.max(2, Number(s.width) || 3) * dpr;
+    ctx.beginPath();
+    ctx.moveTo(s.points[0].x * w, s.points[0].y * h);
+    for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i].x * w, s.points[i].y * h);
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = lw + 2 * dpr;
+    ctx.stroke();
+    ctx.strokeStyle = s.color || fallbackColor;
+    ctx.lineWidth = lw;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawOverlay(force = false) {
   if ((window.devicePixelRatio || 1) !== lastDpr) { resizeCanvas(); return; }
   const fIdx = currentFrameIndex();
   const pLen = parentReview?.items?.length || 0;
-  const key = `${fIdx}|${overlay.width}x${overlay.height}|${activeId || ''}|${activeParentAnnId || ''}:${pLen}|${editingId || ''}|${spanStart ?? ''}|${draftBox ? 1 : 0}|${draftArrow ? 1 : 0}|${annotations.length}`;
+  const key = `${fIdx}|${overlay.width}x${overlay.height}|${activeId || ''}|${activeParentAnnId || ''}:${pLen}|${editingId || ''}|${spanStart ?? ''}|${draftBox ? 1 : 0}|${draftTargetBox ? 1 : 0}|${draftArrow ? 1 : 0}|${draftStrokes.length}|${annotations.length}`;
   if (!force && !boxDragging && key === lastOverlayKey) return;
   lastOverlayKey = key;
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   for (const a of annotations) {
-    if (a.id === editingId || (!a.box && !a.arrow) || !isFrameInAnn(a, fIdx)) continue;
+    const hasVisual = Boolean(a.box || a.target_box || a.arrow || (Array.isArray(a.strokes) && a.strokes.length));
+    if (a.id === editingId || !hasVisual || !isFrameInAnn(a, fIdx)) continue;
     const sel = a.id === activeId;
     const stroke = sel ? '#f43f5e' : a.status === 'resolved' ? '#22c55e' : a.status === 'needs_review' ? '#38bdf8' : '#f59e0b';
     const fill = sel ? 'rgba(244,63,94,0.14)' : a.status === 'resolved' ? 'rgba(34,197,94,0.10)' : a.status === 'needs_review' ? 'rgba(56,189,248,0.12)' : 'rgba(245,158,11,0.12)';
     if (a.box) drawBox(a.box, stroke, fill, fmtTime(a.time));
+    if (a.target_box) drawTargetMove(a.box, a.target_box, '#22c55e', 'rgba(34,197,94,0.12)');
     if (a.arrow) drawArrow(a.arrow, stroke, a.box ? '' : fmtTime(a.time));
+    if (Array.isArray(a.strokes) && a.strokes.length) drawStrokes(a.strokes, stroke);
   }
   if (activeParentAnnId && parentReview?.items) {
     const pa = parentReview.items.find((x) => x.id === activeParentAnnId);
-    if (pa && (pa.box || pa.arrow) && isFrameInAnn(pa, fIdx)) {
+    if (pa && (pa.box || pa.target_box || pa.arrow || pa.strokes?.length) && isFrameInAnn(pa, fIdx)) {
       const dpr = window.devicePixelRatio || 1;
       ctx.save();
       ctx.setLineDash([6 * dpr, 4 * dpr]);
       if (pa.box) drawBox(pa.box, '#38bdf8', 'rgba(56,189,248,0.10)', fmtTime(pa.time));
+      if (pa.target_box) drawTargetMove(pa.box, pa.target_box, '#22c55e', 'rgba(34,197,94,0.08)');
       if (pa.arrow) drawArrow(pa.arrow, '#38bdf8', pa.box ? '' : fmtTime(pa.time));
+      if (pa.strokes?.length) drawStrokes(pa.strokes, '#38bdf8');
       ctx.restore();
     }
   }
@@ -2710,6 +2952,22 @@ function drawOverlay(force = false) {
     }
     ctx.restore();
   }
+  if (draftTargetBox && (editingId !== null || draftTargetBoxFrame === null || fIdx === draftTargetBoxFrame || spanStart !== null)) {
+    drawTargetMove(draftBox, draftTargetBox, '#22c55e', 'rgba(34,197,94,0.14)');
+    const dpr = window.devicePixelRatio || 1, hs = 6 * dpr;
+    ctx.save();
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 1.6 * dpr;
+    for (const [hx, hy] of [
+      [draftTargetBox.x, draftTargetBox.y],
+      [draftTargetBox.x + draftTargetBox.w, draftTargetBox.y],
+      [draftTargetBox.x, draftTargetBox.y + draftTargetBox.h],
+      [draftTargetBox.x + draftTargetBox.w, draftTargetBox.y + draftTargetBox.h],
+    ]) {
+      ctx.fillRect(hx * overlay.width - hs / 2, hy * overlay.height - hs / 2, hs, hs);
+      ctx.strokeRect(hx * overlay.width - hs / 2, hy * overlay.height - hs / 2, hs, hs);
+    }
+    ctx.restore();
+  }
   if (draftArrow && (editingId !== null || draftArrowFrame === null || fIdx === draftArrowFrame || spanStart !== null)) {
     drawArrow(draftArrow, '#3b82f6', draftBox ? '' : t('draftTag'));
     const dpr = window.devicePixelRatio || 1;
@@ -2720,6 +2978,9 @@ function drawOverlay(force = false) {
       ctx.fill(); ctx.stroke();
     }
     ctx.restore();
+  }
+  if (draftStrokes.length && (editingId !== null || draftStrokesFrame === null || fIdx === draftStrokesFrame || spanStart !== null)) {
+    drawStrokes(draftStrokes, '#f97316');
   }
 }
 
@@ -2839,7 +3100,48 @@ function relCoords(e) {
   };
 }
 
+function sampleVideoPixelHex(pt) {
+  if (!player || player.readyState < 2 || !player.videoWidth || !player.videoHeight) return null;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 1;
+    c.height = 1;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    const sx = Math.min(player.videoWidth - 1, Math.max(0, Math.round(pt.x * player.videoWidth)));
+    const sy = Math.min(player.videoHeight - 1, Math.max(0, Math.round(pt.y * player.videoHeight)));
+    g.drawImage(player, sx, sy, 1, 1, 0, 0, 1, 1);
+    const d = g.getImageData(0, 0, 1, 1).data;
+    const hex = `#${[d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+    return hex;
+  } catch {
+    return null;
+  }
+}
+
+function hitTestBoxHandles(box, pt, prefix) {
+  const x1 = box.x, y1 = box.y, x2 = box.x + box.w, y2 = box.y + box.h;
+  const corners = [
+    ['nw', x1, y1, x2, y2],
+    ['ne', x2, y1, x1, y2],
+    ['sw', x1, y2, x2, y1],
+    ['se', x2, y2, x1, y1],
+  ];
+  for (const [c, cx, cy, ax, ay] of corners) {
+    if (Math.hypot(pt.x - cx, pt.y - cy) < 0.026) return { kind: `${prefix}-corner`, corner: c, ax, ay };
+  }
+  if (pt.x >= x1 && pt.x <= x2 && pt.y >= y1 && pt.y <= y2) {
+    return { kind: `${prefix}-move`, dx: pt.x - x1, dy: pt.y - y1, w: box.w, h: box.h };
+  }
+  return null;
+}
+
 function hitTestDraftShape(pt, fIdx) {
+  if (drawTool === 'pen' || drawTool === 'eyedropper') return null;
+  const targetVis = draftTargetBox && (editingId !== null || draftTargetBoxFrame === null || fIdx === draftTargetBoxFrame || spanStart !== null);
+  if (targetVis) {
+    const thit = hitTestBoxHandles(draftTargetBox, pt, 'target');
+    if (thit) return thit;
+  }
   const arrowVis = draftArrow && (editingId !== null || draftArrowFrame === null || fIdx === draftArrowFrame || spanStart !== null);
   if (arrowVis) {
     if (Math.hypot(pt.x - draftArrow.x1, pt.y - draftArrow.y1) < 0.028) return { kind: 'arrow-p1', orig: { ...draftArrow } };
@@ -2847,19 +3149,8 @@ function hitTestDraftShape(pt, fIdx) {
   }
   const boxVis = draftBox && (editingId !== null || draftBoxFrame === null || fIdx === draftBoxFrame || spanStart !== null);
   if (boxVis) {
-    const x1 = draftBox.x, y1 = draftBox.y, x2 = draftBox.x + draftBox.w, y2 = draftBox.y + draftBox.h;
-    const corners = [
-      ['nw', x1, y1, x2, y2],
-      ['ne', x2, y1, x1, y2],
-      ['sw', x1, y2, x2, y1],
-      ['se', x2, y2, x1, y1],
-    ];
-    for (const [c, cx, cy, ax, ay] of corners) {
-      if (Math.hypot(pt.x - cx, pt.y - cy) < 0.026) return { kind: 'box-corner', corner: c, ax, ay };
-    }
-    if (pt.x >= x1 && pt.x <= x2 && pt.y >= y1 && pt.y <= y2) {
-      return { kind: 'box-move', dx: pt.x - x1, dy: pt.y - y1, w: draftBox.w, h: draftBox.h };
-    }
+    const bhit = hitTestBoxHandles(draftBox, pt, 'box');
+    if (bhit) return bhit;
   }
   return null;
 }
@@ -2884,16 +3175,45 @@ function hitTestSavedAnnotation(pt, fIdx) {
 overlay.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || sidecarCorruptMsg) return;
   player.pause();
+  const pt = relCoords(e);
+  if (drawTool === 'eyedropper') {
+    const hex = sampleVideoPixelHex(pt);
+    if (!hex) {
+      showToast(t('eyedropFailed'));
+      return;
+    }
+    pushUndo();
+    draftColorSample = { hex, x: Number(pt.x.toFixed(4)), y: Number(pt.y.toFixed(4)) };
+    const curVal = commentInput.value;
+    commentInput.value = curVal && !/\s$/.test(curVal) ? `${curVal} ${hex} ` : `${curVal}${hex} `;
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(hex).catch(() => {});
+    updateComposerControls();
+    commentInput.focus();
+    showToast(t('eyedropPicked', hex));
+    return;
+  }
   dragUndoSnap = captureUndoState();
   boxDragging = true;
   dragPointerId = e.pointerId;
-  dragOrigin = relCoords(e);
+  dragOrigin = pt;
   const fIdx = currentFrameIndex();
   dragEditMode = hitTestDraftShape(dragOrigin, fIdx);
   if (!dragEditMode) {
     if (drawTool === 'arrow') {
       draftArrow = { x1: dragOrigin.x, y1: dragOrigin.y, x2: dragOrigin.x, y2: dragOrigin.y };
       draftArrowFrame = fIdx;
+    } else if (drawTool === 'pen') {
+      activePenStroke = { color: '#f97316', width: 3, points: [{ x: dragOrigin.x, y: dragOrigin.y }] };
+      draftStrokes.push(activePenStroke);
+      draftStrokesFrame = fIdx;
+    } else if (drawTool === 'move') {
+      if (!draftBox) {
+        draftBox = { x: dragOrigin.x, y: dragOrigin.y, w: 0, h: 0 };
+        draftBoxFrame = fIdx;
+      } else {
+        draftTargetBox = { x: dragOrigin.x, y: dragOrigin.y, w: 0, h: 0 };
+        draftTargetBoxFrame = fIdx;
+      }
     } else {
       draftBox = { x: dragOrigin.x, y: dragOrigin.y, w: 0, h: 0 };
       draftBoxFrame = fIdx;
@@ -2905,7 +3225,7 @@ overlay.addEventListener('pointerdown', (e) => {
 overlay.addEventListener('pointermove', (e) => {
   if (!boxDragging) {
     const hit = hitTestDraftShape(relCoords(e), currentFrameIndex());
-    overlay.style.cursor = !hit ? 'crosshair' : hit.kind === 'box-move' ? 'move' : 'grab';
+    overlay.style.cursor = drawTool === 'eyedropper' ? 'copy' : !hit ? 'crosshair' : hit.kind.endsWith('-move') ? 'move' : 'grab';
     return;
   }
   const cur = relCoords(e);
@@ -2928,12 +3248,37 @@ overlay.addEventListener('pointermove', (e) => {
         w: dragEditMode.w,
         h: dragEditMode.h,
       };
+    } else if (dragEditMode.kind === 'target-corner') {
+      draftTargetBox = {
+        x: Math.min(dragEditMode.ax, cur.x),
+        y: Math.min(dragEditMode.ay, cur.y),
+        w: Math.max(0.012, Math.abs(cur.x - dragEditMode.ax)),
+        h: Math.max(0.012, Math.abs(cur.y - dragEditMode.ay)),
+      };
+    } else if (dragEditMode.kind === 'target-move') {
+      draftTargetBox = {
+        x: Math.min(1 - dragEditMode.w, Math.max(0, cur.x - dragEditMode.dx)),
+        y: Math.min(1 - dragEditMode.h, Math.max(0, cur.y - dragEditMode.dy)),
+        w: dragEditMode.w,
+        h: dragEditMode.h,
+      };
     }
     drawOverlay(true);
     return;
   }
   if (drawTool === 'arrow') {
     draftArrow = { x1: dragOrigin.x, y1: dragOrigin.y, x2: cur.x, y2: cur.y };
+  } else if (drawTool === 'pen' && activePenStroke) {
+    const pts = activePenStroke.points;
+    const prev = pts[pts.length - 1];
+    if (pts.length < 160 && Math.hypot(cur.x - prev.x, cur.y - prev.y) >= 0.004) {
+      pts.push({ x: cur.x, y: cur.y });
+    }
+  } else if (drawTool === 'move' && draftTargetBox && draftTargetBoxFrame !== null) {
+    draftTargetBox = {
+      x: Math.min(dragOrigin.x, cur.x), y: Math.min(dragOrigin.y, cur.y),
+      w: Math.abs(cur.x - dragOrigin.x), h: Math.abs(cur.y - dragOrigin.y),
+    };
   } else {
     draftBox = {
       x: Math.min(dragOrigin.x, cur.x), y: Math.min(dragOrigin.y, cur.y),
@@ -2967,6 +3312,52 @@ overlay.addEventListener('pointerup', (e) => {
       if (hitAnn) { activeId = hitAnn.id; renderAll(); }
       else togglePlayPause();
     } else { drewShape = true; commentInput.focus(); }
+  } else if (drawTool === 'pen') {
+    const stroke = activePenStroke;
+    activePenStroke = null;
+    if (!stroke || stroke.points.length < 2) {
+      draftStrokes = preSnap ? structuredClone(preSnap.draftStrokes) : [];
+      draftStrokesFrame = preSnap ? preSnap.draftStrokesFrame : null;
+      const hitAnn = hitTestSavedAnnotation(dragOrigin, currentFrameIndex());
+      if (hitAnn) { activeId = hitAnn.id; renderAll(); }
+      else togglePlayPause();
+    } else {
+      if (draftStrokes.length > 24) draftStrokes = draftStrokes.slice(-24);
+      drewShape = true;
+      commentInput.focus();
+    }
+  } else if (drawTool === 'move') {
+    const wasSettingTarget = Boolean(preSnap && preSnap.draftBox);
+    if (wasSettingTarget) {
+      if (!draftTargetBox || draftTargetBox.w < 0.012 || draftTargetBox.h < 0.012) {
+        // Click with Move tool when source box exists: place a same-size target box centered at click!
+        if (draftBox && Math.hypot(relCoords(e).x - dragOrigin.x, relCoords(e).y - dragOrigin.y) < 0.012) {
+          const endPt = relCoords(e);
+          draftTargetBox = {
+            x: Math.min(1 - draftBox.w, Math.max(0, endPt.x - draftBox.w / 2)),
+            y: Math.min(1 - draftBox.h, Math.max(0, endPt.y - draftBox.h / 2)),
+            w: draftBox.w,
+            h: draftBox.h,
+          };
+          draftTargetBoxFrame = currentFrameIndex();
+          drewShape = true;
+          commentInput.focus();
+        } else {
+          draftTargetBox = preSnap ? preSnap.draftTargetBox : null;
+          draftTargetBoxFrame = preSnap ? preSnap.draftTargetBoxFrame : null;
+        }
+      } else {
+        drewShape = true;
+        commentInput.focus();
+      }
+    } else if (!draftBox || draftBox.w < 0.012 || draftBox.h < 0.012) {
+      draftBox = preSnap ? preSnap.draftBox : null;
+      draftBoxFrame = preSnap ? preSnap.draftBoxFrame : null;
+      togglePlayPause();
+    } else {
+      drewShape = true;
+      showToast(t('moveNeedSource'), 2800);
+    }
   } else {
     if (!draftBox || draftBox.w < 0.012 || draftBox.h < 0.012) {
       draftBox = preSnap ? preSnap.draftBox : null;
@@ -3185,25 +3576,50 @@ function clearStaleDraftOnNavigate() {
   const f = currentFrameIndex();
   let changed = false;
   if (draftBox && draftBoxFrame !== null && draftBoxFrame !== f) { draftBox = null; draftBoxFrame = null; changed = true; }
+  if (draftTargetBox && draftTargetBoxFrame !== null && draftTargetBoxFrame !== f) { draftTargetBox = null; draftTargetBoxFrame = null; changed = true; }
   if (draftArrow && draftArrowFrame !== null && draftArrowFrame !== f) { draftArrow = null; draftArrowFrame = null; changed = true; }
+  if (draftStrokes.length && draftStrokesFrame !== null && draftStrokesFrame !== f) { draftStrokes = []; draftStrokesFrame = null; changed = true; }
   if (changed) updateComposerControls();
+}
+
+function renderRefPreview() {
+  if (!refPreviewRow) return;
+  if (!draftRefImage) {
+    refPreviewRow.classList.remove('visible');
+    refPreviewThumb.src = '';
+    refPreviewName.textContent = '';
+    return;
+  }
+  const fname = String(draftRefImage).split(/[\\/]/).pop() || draftRefImage;
+  refPreviewName.textContent = fname;
+  refPreviewThumb.src = draftRefPreviewUrl || (sessionId ? `/api/ref-image?sid=${encodeURIComponent(sessionId)}&file=${encodeURIComponent(fname)}` : '');
+  refPreviewRow.classList.add('visible');
 }
 
 function updateComposerControls() {
   const locked = Boolean(sidecarCorruptMsg) || !sessionId;
   commentInput.disabled = locked;
   btnToolBox.disabled = locked;
+  btnToolMove.disabled = locked;
   btnToolArrow.disabled = locked;
+  btnToolPen.disabled = locked;
+  btnToolEye.disabled = locked;
+  btnRefAttach.disabled = locked;
   btnSpanToggle.disabled = locked;
+  btnQc.disabled = locked || qcInFlight;
   btnToolBox.classList.toggle('active', drawTool === 'box');
+  btnToolMove.classList.toggle('active', drawTool === 'move');
   btnToolArrow.classList.toggle('active', drawTool === 'arrow');
+  btnToolPen.classList.toggle('active', drawTool === 'pen');
+  btnToolEye.classList.toggle('active', drawTool === 'eyedropper');
 
   const hasText = commentInput.value.trim().length > 0;
-  btnSubmit.disabled = locked || (!hasText && !draftBox && !draftArrow);
+  btnSubmit.disabled = locked || (!hasText && !hasAnyDraftShape() && !draftRefImage);
 
-  const hasSel = Boolean(draftBox || draftArrow);
+  const hasSel = hasAnyDraftShape();
   btnClearSelection.style.display = hasSel ? 'inline-flex' : 'none';
-  if (draftBox && draftArrow) btnClearSelection.textContent = t('selBoxArrow');
+  if (draftTargetBox || draftStrokes.length) btnClearSelection.textContent = t('selRich');
+  else if (draftBox && draftArrow) btnClearSelection.textContent = t('selBoxArrow');
   else if (draftArrow) btnClearSelection.textContent = t('selArrow');
   else if (draftBox) btnClearSelection.textContent = t('selBox');
 
@@ -3259,6 +3675,32 @@ function renderPins() {
   pinsLayer.replaceChildren();
   const dur = player.duration || meta.duration || 1;
   const win = getTimelineWindow(dur);
+  if (qcReport && qcSid === sessionId && win.span > 0) {
+    for (const sc of qcReport.scenes || []) {
+      if (sc.time < win.start || sc.time > win.end) continue;
+      const tick = document.createElement('div');
+      tick.className = 'qc-scene-tick';
+      tick.style.left = `${((sc.time - win.start) / win.span) * 100}%`;
+      pinsLayer.appendChild(tick);
+    }
+    for (const iss of qcReport.issues || []) {
+      if (iss.kind === 'loudness') continue;
+      const s = Math.max(win.start, iss.time);
+      const e = Math.min(win.end, iss.end_time || iss.time + 0.15);
+      if (e < win.start || s > win.end) continue;
+      const mark = document.createElement('div');
+      mark.className = `qc-tl-mark ${iss.kind}`;
+      mark.style.left = `${((s - win.start) / win.span) * 100}%`;
+      mark.style.width = `${Math.max(0.8, ((Math.max(e, s + 0.08) - s) / win.span) * 100)}%`;
+      mark.title = `${fmtTime(iss.time)} · ${iss.label}`;
+      mark.onclick = (ev) => {
+        ev.stopPropagation();
+        player.pause();
+        seekToTime(iss.time, { ensureVisible: true, centerView: true });
+      };
+      pinsLayer.appendChild(mark);
+    }
+  }
   for (const a of annotations) {
     if (a.time < win.start - 0.01 || a.time > win.end + 0.01) continue;
     const pin = document.createElement('div');
@@ -3269,6 +3711,153 @@ function renderPins() {
     pin.title = `${fmtTime(a.time)} · ${(a.text || '').slice(0, 40)}`;
     pin.onclick = (e) => { e.stopPropagation(); jumpToAnnotation(a.id); };
     pinsLayer.appendChild(pin);
+  }
+}
+
+function renderQcUI() {
+  const activeReport = qcReport && qcSid === sessionId ? qcReport : null;
+  btnQc.classList.remove('qc-ok', 'qc-warn');
+  if (qcInFlight) {
+    qcBtnLabel.textContent = t('qcScanning');
+  } else if (activeReport) {
+    const n = activeReport.summary?.issue_count || 0;
+    qcBtnLabel.textContent = n > 0 ? `${t('qcBtn')} (${n})` : `${t('qcBtn')} ✓`;
+    btnQc.classList.add(n > 0 ? 'qc-warn' : 'qc-ok');
+  } else {
+    qcBtnLabel.textContent = t('qcBtn');
+  }
+  btnQc.title = t('qcTitle');
+
+  qcPanel.replaceChildren();
+  if (!qcPanelOpen || !activeReport) {
+    qcPanel.classList.remove('visible');
+    return;
+  }
+  qcPanel.classList.add('visible');
+  const sum = activeReport.summary || {};
+  const head = el('div', 'qc-head');
+  const metrics = el('div', 'qc-metrics');
+  if (sum.loudness_status === 'no_audio') {
+    metrics.appendChild(el('span', 'qc-pill', t('qcNoAudio')));
+  } else if (sum.loudness_lufs !== null && sum.loudness_lufs !== undefined) {
+    const lCls = sum.loudness_status === 'ok' ? 'ok' : 'warn';
+    metrics.appendChild(el('span', `qc-pill ${lCls}`, t('qcLoudness', sum.loudness_lufs, sum.true_peak_dbtp ?? null)));
+  }
+  metrics.appendChild(el('span', 'qc-pill', t('qcScenes', sum.scene_cuts || 0)));
+
+  const headBtns = el('div', 'qc-issue-btns');
+  headBtns.append(
+    el('button', 'btn-subtle', t('qcRescan'), { onclick: () => runVideoQc(true) }),
+    el('button', 'btn-subtle', '×', { onclick: () => { qcPanelOpen = false; renderQcUI(); } })
+  );
+  head.append(metrics, headBtns);
+  qcPanel.appendChild(head);
+
+  const issues = activeReport.issues || [];
+  if (!issues.length) {
+    qcPanel.appendChild(el('div', '', t('qcClean'), { style: 'font-size:11.5px;color:#86efac;padding:2px 2px;' }));
+    return;
+  }
+  const kindLabel = (k) =>
+    k === 'black' ? t('qcKindBlack') : k === 'freeze' ? t('qcKindFreeze') : k === 'silence' ? t('qcKindSilence') : t('qcKindLoudness');
+  const list = el('div', 'qc-issue-list');
+  for (const iss of issues) {
+    const row = el('div', 'qc-issue-row');
+    const main = el('div', 'qc-issue-main');
+    main.append(
+      el('span', `qc-kind ${iss.kind}`, kindLabel(iss.kind)),
+      el('span', 'qc-issue-text', `${iss.kind === 'loudness' ? '' : `${fmtTime(iss.time)} · `}${iss.label}`, { title: iss.suggested_note || iss.label })
+    );
+    const btns = el('div', 'qc-issue-btns');
+    if (iss.kind !== 'loudness') {
+      btns.appendChild(el('button', 'btn-subtle', t('qcJump'), {
+        onclick: () => { player.pause(); seekToTime(iss.time, { ensureVisible: true, centerView: true }); },
+      }));
+    }
+    btns.appendChild(el('button', 'btn-primary', t('qcToNote'), {
+      onclick: async () => {
+        pushUndo();
+        const fps = meta.fps || 30;
+        const now = new Date().toISOString();
+        const item = {
+          id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          time: Number((iss.time || 0).toFixed(6)),
+          frame: iss.frame ?? Math.floor((iss.time || 0) * fps + 1e-4),
+          end_time: iss.end_time && iss.end_time > iss.time ? Number(iss.end_time.toFixed(6)) : null,
+          end_frame: iss.end_frame && iss.end_time > iss.time ? iss.end_frame : null,
+          tag: `qc:${iss.kind}`,
+          text: iss.suggested_note || iss.label,
+          box: null, target_box: null, arrow: null, strokes: null, color_sample: null, ref_image: null,
+          status: 'open', resolution_note: '', created_at: now, updated_at: now,
+        };
+        annotations.push(item);
+        annotations.sort((a, b) => a.time - b.time);
+        activeId = item.id;
+        renderAll();
+        const ok = await persistAnnotations();
+        if (ok) attachCommentChip(item);
+        showToast(t('qcAddedNote'));
+      },
+    }));
+    row.append(main, btns);
+    list.appendChild(row);
+  }
+  qcPanel.appendChild(list);
+}
+
+async function runVideoQc(force = false) {
+  if (!sessionId || qcInFlight) return;
+  if (!force && qcReport && qcSid === sessionId) {
+    qcPanelOpen = !qcPanelOpen;
+    renderQcUI();
+    return;
+  }
+  const targetSid = sessionId;
+  qcInFlight = true;
+  renderQcUI();
+  updateComposerControls();
+  try {
+    const res = await apiFetch('/api/qc', {
+      method: 'POST',
+      timeoutMs: 65000,
+      body: JSON.stringify({ sid: targetSid, force }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+    if (targetSid !== sessionId) return;
+    qcReport = body;
+    qcSid = targetSid;
+    qcPanelOpen = true;
+    renderPins();
+    renderQcUI();
+  } catch (err) {
+    showToast(t('qcFail', err?.message || String(err)), 3500);
+  } finally {
+    qcInFlight = false;
+    renderQcUI();
+    updateComposerControls();
+  }
+}
+
+function jumpSceneRelative(dir) {
+  const scenes = qcReport && qcSid === sessionId ? qcReport.scenes || [] : [];
+  if (!scenes.length) {
+    showToast(t('qcNoScenes'));
+    return;
+  }
+  const curT = player.currentTime || 0;
+  let target = null;
+  if (dir > 0) {
+    target = scenes.find((s) => s.time > curT + 0.08) || scenes[0];
+  } else {
+    for (let i = scenes.length - 1; i >= 0; i--) {
+      if (scenes[i].time < curT - 0.08) { target = scenes[i]; break; }
+    }
+    if (!target) target = scenes[scenes.length - 1];
+  }
+  if (target) {
+    player.pause();
+    seekToTime(target.time, { ensureVisible: true, centerView: true });
   }
 }
 
@@ -3616,7 +4205,15 @@ function renderComments() {
     if (a.status === 'needs_review') badges.appendChild(el('span', 'mini-badge review', t('badgeReview')));
     badges.appendChild(el('span', 'mini-badge', t('frameShort', a.frame)));
     if (a.box) badges.appendChild(el('span', 'mini-badge box', t('badgeBox')));
+    if (a.target_box) badges.appendChild(el('span', 'mini-badge move', t('badgeMove')));
     if (a.arrow) badges.appendChild(el('span', 'mini-badge arrow', t('badgeArrow')));
+    if (Array.isArray(a.strokes) && a.strokes.length) badges.appendChild(el('span', 'mini-badge pen', t('badgePen')));
+    if (a.color_sample?.hex) {
+      const cb = el('span', 'color-dot-badge');
+      cb.append(el('span', 'color-dot-swatch', null, { style: `background:${a.color_sample.hex}` }), document.createTextNode(a.color_sample.hex));
+      badges.appendChild(cb);
+    }
+    if (a.ref_image) badges.appendChild(el('span', 'mini-badge ref', t('badgeRef')));
     head.append(el('span', 'card-tc', fmtSpan(a)), badges);
     card.appendChild(head);
     if (a.text) card.appendChild(el('div', 'card-body', a.text));
@@ -3664,8 +4261,12 @@ function fmtAnnRef(item) {
     ? `${fmtTime(item.time)} → ${fmtTime(item.end_time)} (F${item.frame}–F${item.end_frame})`
     : `${fmtTime(item.time)} (Frame ${item.frame})`;
   const bx = item.box ? ` · Box(${item.box.x.toFixed(2)},${item.box.y.toFixed(2)},${item.box.w.toFixed(2)}×${item.box.h.toFixed(2)})` : '';
+  const mv = item.target_box ? ` · MoveTo(${formatMoveBadge(item.box, item.target_box)})` : '';
   const ar = item.arrow ? ` · Arrow(${item.arrow.x1.toFixed(2)},${item.arrow.y1.toFixed(2)}→${item.arrow.x2.toFixed(2)},${item.arrow.y2.toFixed(2)})` : '';
-  return `${tc}${bx}${ar}`;
+  const sk = Array.isArray(item.strokes) && item.strokes.length ? ` · Sketch(${item.strokes.length})` : '';
+  const cs = item.color_sample?.hex ? ` · ${item.color_sample.hex}` : '';
+  const rf = item.ref_image ? ` · Ref(${String(item.ref_image).split(/[\\/]/).pop()})` : '';
+  return `${tc}${bx}${mv}${ar}${sk}${cs}${rf}`;
 }
 
 function attachCommentChip(item) {
@@ -3772,8 +4373,16 @@ function startEdit(a, reopen = false) {
   commentInput.value = reopen && a.text && !a.text.includes(tagFollowup) ? `${a.text}\n${tagFollowup} ` : a.text || '';
   draftBox = a.box ? { ...a.box } : null;
   draftBoxFrame = a.box ? a.frame : null;
+  draftTargetBox = a.target_box ? { ...a.target_box } : null;
+  draftTargetBoxFrame = a.target_box ? a.frame : null;
   draftArrow = a.arrow ? { ...a.arrow } : null;
   draftArrowFrame = a.arrow ? a.frame : null;
+  draftStrokes = Array.isArray(a.strokes) ? structuredClone(a.strokes) : [];
+  draftStrokesFrame = draftStrokes.length ? a.frame : null;
+  draftColorSample = a.color_sample ? { ...a.color_sample } : null;
+  draftRefImage = a.ref_image || null;
+  draftRefPreviewUrl = '';
+  renderRefPreview();
   spanStart = a.end_time ? a.time : null;
   spanEnd = a.end_time || null;
   composerTc.textContent = a.end_time ? `${fmtTime(a.time)} → ${fmtTime(a.end_time)}` : fmtTime(a.time);
@@ -3789,6 +4398,7 @@ function cancelEdit() {
   reopenOnSubmit = false;
   commentInput.value = '';
   clearShapes();
+  clearDraftRefImage();
   spanStart = null; spanEnd = null;
   lastText.composer = '';
   submitLabel.textContent = t('addComment');
@@ -3801,7 +4411,7 @@ function cancelEdit() {
 async function submitComment() {
   if (sidecarCorruptMsg || !sessionId) return;
   const text = commentInput.value.trim();
-  if (!text && !draftBox && !draftArrow) return;
+  if (!text && !hasAnyDraftShape() && !draftRefImage) return;
   pushUndo();
   const fps = meta.fps || 30;
   const now = new Date().toISOString();
@@ -3815,7 +4425,11 @@ async function submitComment() {
       annotations[idx] = {
         ...prev, text,
         box: draftBox ? { ...draftBox } : null,
+        target_box: draftTargetBox ? { ...draftTargetBox } : null,
         arrow: draftArrow ? { ...draftArrow } : null,
+        strokes: draftStrokes.length ? structuredClone(draftStrokes) : null,
+        color_sample: draftColorSample ? { ...draftColorSample } : null,
+        ref_image: draftRefImage || null,
         end_time: spanStart !== null && spanEnd !== null && spanEnd > prev.time ? Number(spanEnd.toFixed(3)) : null,
         end_frame: spanStart !== null && spanEnd !== null && spanEnd > prev.time ? Math.round(spanEnd * fps) : null,
         status: nextStatus, updated_at: now,
@@ -3832,9 +4446,13 @@ async function submitComment() {
       end_time: tEnd !== null ? Number(tEnd.toFixed(6)) : null,
       end_frame: tEnd !== null ? Math.floor(tEnd * fps + 1e-4) : null,
       tag: '',
-      text: text || (draftBox && draftArrow ? t('defaultBoxArrow') : draftArrow ? t('defaultArrow') : t('defaultBox')),
+      text: text || (draftTargetBox ? `Move ${formatMoveBadge(draftBox, draftTargetBox)}` : draftBox && draftArrow ? t('defaultBoxArrow') : draftArrow ? t('defaultArrow') : draftBox ? t('defaultBox') : t('defaultRegion')),
       box: draftBox ? { ...draftBox } : null,
+      target_box: draftTargetBox ? { ...draftTargetBox } : null,
       arrow: draftArrow ? { ...draftArrow } : null,
+      strokes: draftStrokes.length ? structuredClone(draftStrokes) : null,
+      color_sample: draftColorSample ? { ...draftColorSample } : null,
+      ref_image: draftRefImage || null,
       status: 'open', resolution_note: '', created_at: now, updated_at: now,
     };
     annotations.push(item);
@@ -4097,9 +4715,14 @@ async function activateSession({
   activeId = null;
   mediaAutoRetryKey = '';
   if (switchedSession) {
+    qcReport = null;
+    qcSid = null;
+    qcPanelOpen = false;
+    clearDraftRefImage();
     clearUndoHistory();
     resetTimelineView();
   }
+  renderQcUI();
   cancelEdit();
   document.title = `${meta.name} — Video Annotator`;
 
@@ -4513,8 +5136,67 @@ document.getElementById('filterTabs').addEventListener('click', (e) => {
   renderComments();
 });
 
+async function uploadReferenceFile(file) {
+  if (!file || !sessionId) return;
+  if (!/^image\/(png|jpeg|jpg|webp)$/i.test(file.type || '')) {
+    showToast(t('refUploadFail', 'PNG / JPEG / WebP only'));
+    return;
+  }
+  if (file.size > 4 * 1024 * 1024) {
+    showToast(t('refUploadFail', 'Max 4 MiB'));
+    return;
+  }
+  const dataUrl = await new Promise((resolveData, rejectData) => {
+    const reader = new FileReader();
+    reader.onload = () => resolveData(String(reader.result || ''));
+    reader.onerror = () => rejectData(new Error('read failed'));
+    reader.readAsDataURL(file);
+  });
+  try {
+    const res = await apiFetch('/api/upload-ref-image', {
+      method: 'POST',
+      timeoutMs: 15000,
+      body: JSON.stringify({ sid: sessionId, data_url: dataUrl, filename: file.name || 'ref.png' }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+    pushUndo();
+    draftRefImage = body.ref_image;
+    draftRefPreviewUrl = body.preview_url || dataUrl;
+    renderRefPreview();
+    updateComposerControls();
+    showToast(t('refUploaded', body.file_name || file.name || 'image'));
+  } catch (err) {
+    showToast(t('refUploadFail', err?.message || String(err)));
+  }
+}
+
+btnQc.onclick = () => runVideoQc(false);
 btnToolBox.onclick = () => { drawTool = 'box'; updateComposerControls(); };
+btnToolMove.onclick = () => { drawTool = 'move'; updateComposerControls(); };
 btnToolArrow.onclick = () => { drawTool = 'arrow'; updateComposerControls(); };
+btnToolPen.onclick = () => { drawTool = 'pen'; updateComposerControls(); };
+btnToolEye.onclick = () => { drawTool = 'eyedropper'; updateComposerControls(); };
+btnRefAttach.onclick = () => { if (!btnRefAttach.disabled) refFileInput.click(); };
+refFileInput.addEventListener('change', async () => {
+  const f = refFileInput.files && refFileInput.files[0];
+  refFileInput.value = '';
+  if (f) await uploadReferenceFile(f);
+});
+btnRemoveRef.onclick = () => {
+  if (draftRefImage) pushUndo();
+  clearDraftRefImage();
+  updateComposerControls();
+};
+commentInput.addEventListener('paste', async (e) => {
+  const items = Array.from(e.clipboardData?.items || []);
+  const imgItem = items.find((it) => it.kind === 'file' && /^image\/(png|jpeg|jpg|webp)$/i.test(it.type || ''));
+  if (!imgItem) return;
+  const f = imgItem.getAsFile();
+  if (!f) return;
+  e.preventDefault();
+  await uploadReferenceFile(f);
+});
 btnSpanToggle.onclick = () => {
   const tNow = player.currentTime || 0;
   if (spanStart === null) { spanStart = tNow; spanEnd = null; }
@@ -4526,7 +5208,7 @@ btnSpanToggle.onclick = () => {
   updateTimelineVisual();
 };
 btnClearSelection.onclick = () => {
-  if (draftBox || draftArrow) pushUndo();
+  if (hasAnyDraftShape()) pushUndo();
   clearShapes();
   updateComposerControls();
   drawOverlay(true);
@@ -4662,8 +5344,16 @@ function applyLanguage() {
   btnSpeedCycle.title = t('speedTitle');
   btnToolBox.textContent = t('toolBox');
   btnToolBox.title = t('toolBoxTitle');
+  btnToolMove.textContent = t('toolMove');
+  btnToolMove.title = t('toolMoveTitle');
   btnToolArrow.textContent = t('toolArrow');
   btnToolArrow.title = t('toolArrowTitle');
+  btnToolPen.textContent = t('toolPen');
+  btnToolPen.title = t('toolPenTitle');
+  btnToolEye.textContent = t('toolEye');
+  btnToolEye.title = t('toolEyeTitle');
+  btnRefAttach.title = t('refAttachTitle');
+  renderQcUI();
   btnSpanToggle.title = t('spanTitle');
   commentInput.placeholder = t('commentPlaceholder');
   composerHint.innerHTML = t('composerHintHtml');
@@ -4723,7 +5413,7 @@ function handleEscapeAction() {
     showToast(t('escCancelDrag'));
     return true;
   }
-  if (draftBox || draftArrow || spanStart !== null || spanEnd !== null) {
+  if (hasAnyDraftShape() || spanStart !== null || spanEnd !== null) {
     pushUndo();
     clearShapes();
     spanStart = null; spanEnd = null;
@@ -4783,8 +5473,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'End') { e.preventDefault(); seekToFrame(Math.floor((player.duration || meta.duration || 1) * (meta.fps || 30))); return; }
   if (e.key === ',' || e.key === '，') { e.preventDefault(); stepFrame(-1); return; }
   if (e.key === '.' || e.key === '。') { e.preventDefault(); stepFrame(1); return; }
-  if (e.key === '[' || e.key === '【') { e.preventDefault(); jumpAnnotationRelative(-1); return; }
-  if (e.key === ']' || e.key === '】') { e.preventDefault(); jumpAnnotationRelative(1); return; }
+  if (e.key === '[' || e.key === '【' || e.key === '{') { e.preventDefault(); if (e.shiftKey) jumpSceneRelative(-1); else jumpAnnotationRelative(-1); return; }
+  if (e.key === ']' || e.key === '】' || e.key === '}') { e.preventDefault(); if (e.shiftKey) jumpSceneRelative(1); else jumpAnnotationRelative(1); return; }
   if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomByFactorAroundPlayhead(1.5); return; }
   if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomByFactorAroundPlayhead(1 / 1.5); return; }
   if (e.key === '\\') { e.preventDefault(); setTimelineZoom(1, null, 0.5, true, false); return; }
@@ -4834,8 +5524,14 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault(); player.pause(); commentInput.focus();
   } else if (k === 'b') {
     e.preventDefault(); drawTool = 'box'; updateComposerControls(); showToast(t('toolBoxToast'));
+  } else if (k === 'g') {
+    e.preventDefault(); drawTool = 'move'; updateComposerControls(); showToast(t('toolMoveToast'));
   } else if (k === 'a') {
     e.preventDefault(); drawTool = 'arrow'; updateComposerControls(); showToast(t('toolArrowToast'));
+  } else if (k === 'p') {
+    e.preventDefault(); drawTool = 'pen'; updateComposerControls(); showToast(t('toolPenToast'));
+  } else if (k === 'e') {
+    e.preventDefault(); drawTool = 'eyedropper'; updateComposerControls(); showToast(t('toolEyeToast'));
   } else if (k === 'c') {
     e.preventDefault(); toggleComparePeek();
   }
