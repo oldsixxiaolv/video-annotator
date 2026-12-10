@@ -359,7 +359,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.9.2');
+    assert.equal(expectedVersion, '0.9.3');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf-8').includes(`## v${expectedVersion}`));
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes('/releases/latest'));
@@ -2570,6 +2570,106 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
     assert.ok(wbSrc.includes('com.anthropic.claudefordesktop'), 'macOS Claude delivery must target Claude Desktop bundleIdentifier');
     assert.ok(wbSrc.includes('com.todesktop.230313mzl4w4u92'), 'macOS Cursor delivery must target Cursor bundleIdentifier');
     assert.ok(wbSrc.includes('isFront()'), 'macOS app composer delivery must verify frontmost app before pasting/sending');
+    assert.ok(wbSrc.includes("spawnSync('open', ['-b'"), 'macOS app delivery must use LaunchServices `open -b` across Spaces');
+    assert.ok(wbSrc.includes('AXManualAccessibility'), 'macOS app delivery must enable Electron AXManualAccessibility');
+    assert.ok(wbSrc.includes('composer_not_focused'), 'macOS app delivery must fail honestly when no composer is focusable');
+    assert.ok(wbSrc.includes('editor content|code editor|monaco'), 'IDE AX focus must exclude Monaco code editors');
+    assert.ok(htmlSrc.includes('copiedFocusedFallback'), 'UI must show honest fallback toast when activated_host could not paste');
+
+    // 10. Stale standalone_server.json (older build_stamp) must NOT be reused by findLiveStandaloneWorkbench
+    const { findLiveStandaloneWorkbench, SERVER_BUILD_STAMP } = await import('../lib/workbench_server.mjs');
+    const stateFile = join(dataDir, 'standalone_server.json');
+    const validState = {
+      pid: process.pid,
+      owner_kind: 'cli',
+      build_stamp: SERVER_BUILD_STAMP,
+      host: '127.0.0.1',
+      port: wb.port,
+      url: wb.baseUrl,
+      started_at: new Date().toISOString(),
+    };
+    writeFileSync(stateFile, JSON.stringify(validState), 'utf-8');
+    const liveBefore = await findLiveStandaloneWorkbench({ allowMcpOwned: false });
+    assert.ok(liveBefore && liveBefore.port === wb.port, 'matching build_stamp cli workbench must be reused');
+    writeFileSync(stateFile, JSON.stringify({ ...validState, build_stamp: '0.8.0|stale' }), 'utf-8');
+    const staleRes = await findLiveStandaloneWorkbench({ allowMcpOwned: false });
+    assert.equal(staleRes, null, 'stale standalone_server.json with old build_stamp must never be reused');
+
+    // 11. Cross-host isolation: stale Codex host_context must NOT hijack live Cursor/Claude env,
+    //     and stale Claude host_context must NOT hijack a Codex MCP client!
+    const fakeCodexThread = '11111111-2222-3333-4444-555555555555';
+    await saveHostContext({ host: 'Codex', threadId: fakeCodexThread, isDesktop: true });
+    const cursorOverStaleCodex = resolveHostTargetSync({
+      env: { TERM_PROGRAM: 'cursor', VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN: '1' },
+      allowSessionScan: false,
+    });
+    assert.equal(cursorOverStaleCodex.host, 'Cursor');
+    assert.equal(cursorOverStaleCodex.mode, 'cursor_composer');
+    const claudeOverStaleCodex = resolveHostTargetSync({
+      env: { CLAUDECODE: '1', TERM_PROGRAM: 'iTerm.app', VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN: '1' },
+      allowSessionScan: false,
+    });
+    assert.equal(claudeOverStaleCodex.host, 'Claude');
+    assert.equal(claudeOverStaleCodex.mode, 'claude_composer');
+
+    // Switching from Claude back to Codex MCP must resolve Codex (not stay stuck on Claude)
+    await saveHostContext({ host: 'Claude', threadId: '', isDesktop: true });
+    const codexMcp = new VideoAnnotatorMCP();
+    const prevThread = process.env.CODEX_THREAD_ID;
+    process.env.CODEX_THREAD_ID = fakeCodexThread;
+    try {
+      await codexMcp.handleRequest({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-11-25', clientInfo: { name: 'codex-mcp-client', version: '1.0' } },
+      });
+      const codexOpenRes = await codexMcp.handleRequest({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'open_video_annotator',
+          arguments: { video_path: vp, open_browser: false, wait_for_submit: false },
+        },
+      });
+      assert.equal(codexOpenRes.result.isError, false);
+      const codexOpen = codexOpenRes.result.structuredContent;
+      const codexOrigin = new URL(codexOpen.workbench_url).origin;
+      const codexRev = await (await fetch(`${codexOrigin}/api/rev?sid=${encodeURIComponent(codexOpen.session_id)}`)).json();
+      assert.equal(codexRev.host_target?.host, 'Codex', 'Codex MCP must override stale Claude host_context');
+      assert.equal(codexRev.host_target?.thread_id, fakeCodexThread);
+      assert.equal(codexRev.host_target?.mode, 'codex_deeplink');
+    } finally {
+      await codexMcp.close();
+      if (prevThread === undefined) delete process.env.CODEX_THREAD_ID;
+      else process.env.CODEX_THREAD_ID = prevThread;
+    }
+
+    // 12. resolveHostMode classifies all 4 core hosts (+ VS Code Copilot) cleanly even with ANTIGRAVITY_APP_DATA_DIR set
+    const prevAgyDir = process.env.ANTIGRAVITY_APP_DATA_DIR;
+    const prevModeEnv = process.env.VIDEO_ANNOTATOR_MODE;
+    process.env.ANTIGRAVITY_APP_DATA_DIR = '/tmp/fake-agy';
+    delete process.env.VIDEO_ANNOTATOR_MODE;
+    try {
+      const checkMode = (name, convId = null) => {
+        const s = new VideoAnnotatorMCP();
+        s.clientInfo = { name };
+        return s.resolveHostMode(convId);
+      };
+      assert.equal(checkMode('antigravity-agent', 'conv-1'), 'antigravity');
+      assert.equal(checkMode('antigravity'), 'antigravity');
+      assert.equal(checkMode('claude-code'), 'standalone');
+      assert.equal(checkMode('claude-ai'), 'standalone');
+      assert.equal(checkMode('codex-mcp-client'), 'standalone');
+      assert.equal(checkMode('cursor-vscode'), 'standalone');
+      assert.equal(checkMode('Visual Studio Code'), 'standalone');
+    } finally {
+      if (prevAgyDir === undefined) delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+      else process.env.ANTIGRAVITY_APP_DATA_DIR = prevAgyDir;
+      if (prevModeEnv === undefined) delete process.env.VIDEO_ANNOTATOR_MODE;
+      else process.env.VIDEO_ANNOTATOR_MODE = prevModeEnv;
+    }
   } finally {
     await mcpClaudeDesktop.close();
     if (wb) await wb.close();

@@ -19,10 +19,11 @@ import {
 import { AnnotationStore } from '../lib/store.mjs';
 import {
   detectClaudeEnv,
+  detectCodexEnv,
   detectCursorEnv,
   detectHostLabel,
   detectIdeEnv,
-  resolveHostTargetSync,
+  findLatestCodexSessionThreadId,
   waitForSubmit,
 } from '../lib/submit_bridge.mjs';
 import { ensureStandaloneWorkbench } from '../lib/workbench_server.mjs';
@@ -198,23 +199,28 @@ export class VideoAnnotatorMCP {
     this._activeCalls = new Map();
   }
 
+  _resolveClientHost() {
+    const claudeEnv = detectClaudeEnv();
+    const cursorEnv = detectCursorEnv();
+    const ideEnv = detectIdeEnv();
+    const rawHostLabel = detectHostLabel(this.clientInfo);
+    const hostLabel =
+      rawHostLabel === 'AI'
+        ? claudeEnv.isClaude
+          ? 'Claude'
+          : cursorEnv.isCursor
+            ? 'Cursor'
+            : ideEnv.isIde
+              ? ideEnv.host
+              : 'AI'
+        : rawHostLabel;
+    return { hostLabel, claudeEnv };
+  }
+
   async _ensureStandalone(opts) {
     const run = async () => {
       const gen = this._closeGen;
-      const claudeEnv = detectClaudeEnv();
-      const cursorEnv = detectCursorEnv();
-      const ideEnv = detectIdeEnv();
-      const rawHostLabel = detectHostLabel(this.clientInfo);
-      const hostLabel =
-        rawHostLabel === 'AI'
-          ? claudeEnv.isClaude
-            ? 'Claude'
-            : cursorEnv.isCursor
-              ? 'Cursor'
-              : ideEnv.isIde
-                ? ideEnv.host
-                : 'AI'
-          : rawHostLabel;
+      const { hostLabel, claudeEnv } = this._resolveClientHost();
       const isCodexClient = hostLabel === 'Codex';
       const isClaudeClient = hostLabel === 'Claude';
       const clientName = String(this.clientInfo?.name || '').toLowerCase();
@@ -225,13 +231,17 @@ export class VideoAnnotatorMCP {
           ? true
           : null;
       const hostTerminalApp = isClaudeCode ? claudeEnv.terminalApp : '';
-      const hostTarget = isCodexClient ? resolveHostTargetSync() : null;
+      const codexEnv = isCodexClient ? detectCodexEnv() : null;
+      const codexThreadId = isCodexClient
+        ? codexEnv?.threadId ||
+          (process.env.VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN !== '1' ? findLatestCodexSessionThreadId() : '')
+        : '';
       const wb = await ensureStandaloneWorkbench({
         ...opts,
         ownerKind: 'mcp',
         persistState: false,
         ownedWorkbench: this._ownedWorkbench,
-        codexThreadId: hostTarget?.thread_id || '',
+        codexThreadId,
         preferCodexBrowser: isCodexClient ? true : hostLabel === 'AI' ? null : false,
         hostHint: hostLabel,
         hostIsDesktop,
@@ -259,7 +269,9 @@ export class VideoAnnotatorMCP {
     if (convId) return 'antigravity';
     const clientName = String(this.clientInfo?.name || '').toLowerCase();
     if (clientName.includes('antigravity')) return 'antigravity';
-    if (/claude|codex|cursor|windsurf|opencode|cline|zed|vscode|goose/.test(clientName)) return 'standalone';
+    if (/claude|codex|cursor|windsurf|opencode|cline|zed|vscode|visual studio code|copilot|goose/.test(clientName)) {
+      return 'standalone';
+    }
     if ((process.env.ANTIGRAVITY_APP_DATA_DIR || '').trim()) return 'antigravity';
     return 'standalone';
   }
@@ -384,17 +396,7 @@ export class VideoAnnotatorMCP {
   }
 
   async _awaitStandaloneSubmit(baseResult, { sid = '*', timeoutSec = 600, abortSignal = null, notifyProgress = null } = {}) {
-    const rawHost = detectHostLabel(this.clientInfo);
-    const host =
-      rawHost === 'AI'
-        ? detectClaudeEnv().isClaude
-          ? 'Claude'
-          : detectCursorEnv().isCursor
-            ? 'Cursor'
-            : detectIdeEnv().isIde
-              ? detectIdeEnv().host
-              : 'AI'
-        : rawHost;
+    const { hostLabel: host } = this._resolveClientHost();
     const waited = await waitForSubmit({
       sid,
       host,

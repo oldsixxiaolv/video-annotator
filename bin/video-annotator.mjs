@@ -416,25 +416,18 @@ function windsurfMcpConfigPath() {
   return join(homedir(), '.codeium', 'windsurf', 'mcp_config.json');
 }
 
+const DESKTOP_MCP_TARGETS = {
+  'claude-desktop': { label: 'Claude Desktop', configPath: claudeDesktopConfigPath, rootKey: 'mcpServers', includeType: false },
+  cursor: { label: 'Cursor', configPath: cursorMcpConfigPath, rootKey: 'mcpServers', includeType: false },
+  vscode: { label: 'VS Code', configPath: vscodeMcpConfigPath, rootKey: 'servers', includeType: true },
+  windsurf: { label: 'Windsurf', configPath: windsurfMcpConfigPath, rootKey: 'mcpServers', includeType: false },
+};
+
 function mcpCliPlan(host, { uninstall }) {
   const mcpSpec = resolveMcpCommandSpec();
-  if (host === 'claude-desktop' || host === 'cursor' || host === 'vscode' || host === 'windsurf') {
-    const file =
-      host === 'claude-desktop'
-        ? claudeDesktopConfigPath()
-        : host === 'cursor'
-          ? cursorMcpConfigPath()
-          : host === 'vscode'
-            ? vscodeMcpConfigPath()
-            : windsurfMcpConfigPath();
-    const label =
-      host === 'claude-desktop'
-        ? 'Claude Desktop'
-        : host === 'cursor'
-          ? 'Cursor'
-          : host === 'vscode'
-            ? 'VS Code'
-            : 'Windsurf';
+  const desktop = DESKTOP_MCP_TARGETS[host];
+  if (desktop) {
+    const file = desktop.configPath();
     return {
       target: host,
       kind: 'mcp',
@@ -443,7 +436,7 @@ function mcpCliPlan(host, { uninstall }) {
       mcpCommand: mcpSpec.command,
       mcpArgs: mcpSpec.args,
       ok: true,
-      reason: `${uninstall ? 'remove' : 'write'} the MCP entry in ${label} config (${file})`,
+      reason: `${uninstall ? 'remove' : 'write'} the MCP entry in ${desktop.label} config (${file})`,
     };
   }
   const binName = host === 'claude' ? 'claude' : 'codex';
@@ -698,14 +691,13 @@ function applyMcp(action) {
     const uninstall = action.action === 'patch-remove';
     const command = action.mcpCommand || resolveNodeBin();
     const args = action.mcpArgs || [SERVER_MJS];
+    const desktop = DESKTOP_MCP_TARGETS[action.target];
     const result =
       action.target === 'claude'
         ? patchMcpJson(action.file, { uninstall, includeType: true, rootKey: 'mcpServers', command, args })
-        : action.target === 'claude-desktop' || action.target === 'cursor' || action.target === 'windsurf'
-          ? patchMcpJson(action.file, { uninstall, includeType: false, rootKey: 'mcpServers', command, args })
-          : action.target === 'vscode'
-            ? patchMcpJson(action.file, { uninstall, includeType: true, rootKey: 'servers', command, args })
-            : patchCodexToml(action.file, { uninstall, command, args });
+        : desktop
+          ? patchMcpJson(action.file, { uninstall, includeType: desktop.includeType, rootKey: desktop.rootKey, command, args })
+          : patchCodexToml(action.file, { uninstall, command, args });
     return { ok: true, detail: result.changed ? `updated ${action.file}` : `no change in ${action.file}` };
   } catch (err) {
     return { ok: false, detail: err.message };

@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.9.3
+### English
+- **Reliable macOS Composer Delivery (Claude Desktop, Cursor, VS Code, Windsurf)**: switched to LaunchServices `open -b` for cross-Space activation, enabled Electron `AXManualAccessibility` to focus the bottom chat composer `AXTextArea` while explicitly excluding Monaco code editors, terminals, and search fields, and made delivery status synchronous and honest (falls back to a clear clipboard toast instead of falsely reporting "Sent").
+- **Cross-Host Isolation & Build-Stamp Guard**: live process host environment and MCP `clientInfo` now take precedence over stale `host_context.json` when switching across Antigravity, Codex, Claude, and Cursor; `standalone_server.json` now records `build_stamp` so older background workbench processes are never reused across upgrades.
+- **MCP Registry & Code Cleanup**: shortened `server.json` description within the 100-character MCP Registry limit, removed unused `assets/hero-demo.svg`, and deduplicated multi-host delivery/setup helpers.
+
+### 中文
+- **修复 macOS 跨桌面唤醒与 Electron 输入框投递（Claude Desktop / Cursor / VS Code / Windsurf）**：改用 `open -b` 跨 Space 切回目标应用，同步开启 `AXManualAccessibility` 自动定位并聚焦聊天输入框 `AXTextArea`（严格排除 Monaco 代码编辑器、终端与搜索框），并在无法聚焦输入框时诚实提示按 ⌘V 粘贴，不再异步假报 Sent。
+- **跨宿主隔离与旧进程防劫持**：修复 Antigravity / Codex / Claude / Cursor 切换时旧 `host_context.json` 互相劫持的问题；`standalone_server.json` 新增 `build_stamp` 校验，升级后不再误复用旧版常驻工作台进程。
+- **MCP Registry 合规与代码精简**：修正 `server.json` 描述长度至 100 字符以内并通过官方 Registry 校验，删除未引用废弃资源 `assets/hero-demo.svg`，合并多宿主重复分发与配置逻辑。
+
 ## v0.9.2
 ### English
 - **npm & MCP Registry Packaging**: prepared `package.json` (162 kB, zero dependencies), added official MCP Registry `server.json`, added `video-annotator hook` subcommand, and made `setup` safe when run from ephemeral `npx` caches.

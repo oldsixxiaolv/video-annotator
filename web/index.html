@@ -1047,6 +1047,7 @@ const I18N = {
     sentClaudePermNeeded: (h, n) => `已复制并切到 ${h}（${n} 条批注）。系统尚未对 ${h} / 终端授予「辅助功能」权限，已为你打开设置页，开启后重启一次即可自动填入/发送（本次直接按 ⌘V 粘贴）`,
     sentHostDone: (h) => `已通知 ${h} 审片完成`,
     savedForClaudeHook: (n) => `已保存并复制 ${n} 条批注（在 Claude Code 里直接发任意消息也会自动注入）`,
+    copiedFocusedFallback: (h) => `已复制并切到 ${h} — 未检测到聚焦的聊天输入框，请点一下输入框按 ⌘V 粘贴`,
     copiedToAI: (n) => `已提交并复制 ${n} 条批注（当前无直连会话，请粘贴给 AI）`,
     sendFailed: '发送失败，请点 ↻ 刷新重试',
     openCompareFail: '无法打开对比视频',
@@ -1290,6 +1291,7 @@ const I18N = {
     sentClaudePermNeeded: (h, n) => `Copied & focused ${h} (${n} note(s)). Enable Accessibility for ${h} / Terminal in System Settings and restart once for auto-paste & auto-send — press ⌘V for now.`,
     sentHostDone: (h) => `Notified ${h}: review complete`,
     savedForClaudeHook: (n) => `Saved & copied ${n} annotation(s) (Claude Code also auto-injects them on your next message)`,
+    copiedFocusedFallback: (h) => `Copied & switched to ${h} — click the chat input and press ⌘V to paste`,
     copiedToAI: (n) => `Submitted & copied ${n} annotation(s) (no live host waiting — paste into your AI chat)`,
     sendFailed: 'Send failed — click ↻ Refresh to retry',
     openCompareFail: 'Unable to open comparison video',
@@ -4612,7 +4614,7 @@ async function sendBatchToAI() {
       const host = body.delivery_host || 'AI';
       syncAiWaiter({ active: false, host: '' });
       showToast(openItems.length > 0 ? t('sentToHost', host, openItems.length) : t('sentHostDone', host));
-    } else if (!finishOnly) {
+    } else if (!finishOnly || body.activated_host) {
       let copied = false;
       if (navigator.clipboard?.writeText) {
         try {
@@ -4630,9 +4632,12 @@ async function sendBatchToAI() {
         ta.remove();
       }
       showToast(
-        hostTarget && hostTarget.host === 'Claude'
-          ? t('savedForClaudeHook', openItems.length)
-          : t('copiedToAI', openItems.length)
+        body.activated_host
+          ? t('copiedFocusedFallback', body.activated_host)
+          : hostTarget && hostTarget.host === 'Claude'
+            ? t('savedForClaudeHook', openItems.length)
+            : t('copiedToAI', openItems.length),
+        body.activated_host ? 5500 : 3500
       );
     }
   } catch {
