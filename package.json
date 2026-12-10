@@ -1,11 +1,55 @@
 {
   "name": "video-annotator",
-  "version": "0.9.1",
-  "private": true,
+  "version": "0.9.2",
+  "mcpName": "io.github.oldsixxiaolv/video-annotator",
+  "description": "Frame-accurate video annotation, A/B compare, and Auto-QC workbench for AI coding agents (Antigravity, Codex, Claude, Cursor, VS Code, Windsurf). Pure Node.js 20+, zero dependencies.",
   "type": "module",
+  "license": "MIT",
+  "author": {
+    "name": "oldsixxiaolv",
+    "url": "https://github.com/oldsixxiaolv"
+  },
+  "homepage": "https://github.com/oldsixxiaolv/video-annotator#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/oldsixxiaolv/video-annotator.git"
+  },
+  "bugs": {
+    "url": "https://github.com/oldsixxiaolv/video-annotator/issues"
+  },
+  "keywords": [
+    "video",
+    "annotation",
+    "review",
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "codex",
+    "cursor",
+    "antigravity",
+    "remotion",
+    "playwright",
+    "ffmpeg",
+    "frame-accurate"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "bin": {
     "video-annotator": "./bin/video-annotator.mjs"
   },
+  "files": [
+    "bin/",
+    "lib/",
+    "mcp_server/",
+    "scripts/",
+    "skills/",
+    "web/",
+    "LICENSE",
+    "README.md",
+    "README.zh-CN.md",
+    "server.json"
+  ],
   "scripts": {
     "test": "node --test tests/video_annotator.test.mjs",
     "test:browser": "node --test tests/browser_smoke.mjs"

@@ -1,6 +1,6 @@
 ---
 name: video-annotator
-description: Frame-accurate video review for Antigravity, Claude Code, Codex, and Cursor. Inspect boxes and arrows, apply the requested edits, and hand the revision back for acceptance.
+description: Frame-accurate video review for Antigravity, Claude Code, Codex, Cursor, VS Code, and Windsurf (Remotion, Manim, Playwright recordings, Blender, FFmpeg). Inspect boxes and arrows, apply the requested edits, and hand the revision back for acceptance.
 ---
 
 # Video Annotator
@@ -69,4 +69,6 @@ Call `export_annotations(video_path, format=...)` with:
 
 - `markdown` — timecode / frame / box / arrow table (`<stem>_annotations.md`)
 - `srt` — subtitle track (`<stem>_annotations.srt`)
+- `edl` — DaVinci Resolve CMX 3600 timeline markers (`<stem>_markers.edl`)
+- `fcpxml` — Final Cut Pro / Premiere Pro FCPXML 1.9 markers (`<stem>_markers.fcpxml`)
 - `burned_mp4` — review video with boxes and arrows burned in, plus a matching `.srt` (`<stem>_annotated.mp4`)

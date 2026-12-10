@@ -21,6 +21,7 @@ import {
   detectClaudeEnv,
   detectCursorEnv,
   detectHostLabel,
+  detectIdeEnv,
   resolveHostTargetSync,
   waitForSubmit,
 } from '../lib/submit_bridge.mjs';
@@ -143,11 +144,11 @@ export const TOOLS = [
   {
     name: 'export_annotations',
     description:
-      "Export a video's annotations to 'markdown', 'srt', or 'burned_mp4' (review MP4 with red boxes, directional arrows, and matching SRT).",
+      "Export a video's annotations to 'markdown', 'srt', 'edl' (DaVinci Resolve timeline markers), 'fcpxml' (Final Cut Pro / Premiere Pro markers), or 'burned_mp4' (review MP4 with boxes, arrows, and matching SRT).",
     inputSchema: objSchema(
       {
         video_path: strProp('Absolute path to the local video file.'),
-        format: strProp('Target export format.', { enum: ['markdown', 'srt', 'burned_mp4'] }),
+        format: strProp('Target export format.', { enum: ['markdown', 'srt', 'edl', 'fcpxml', 'burned_mp4'] }),
         output_path: strProp("Optional explicit output file path inside the video's parent directory."),
       },
       ['video_path', 'format']
@@ -202,6 +203,7 @@ export class VideoAnnotatorMCP {
       const gen = this._closeGen;
       const claudeEnv = detectClaudeEnv();
       const cursorEnv = detectCursorEnv();
+      const ideEnv = detectIdeEnv();
       const rawHostLabel = detectHostLabel(this.clientInfo);
       const hostLabel =
         rawHostLabel === 'AI'
@@ -209,7 +211,9 @@ export class VideoAnnotatorMCP {
             ? 'Claude'
             : cursorEnv.isCursor
               ? 'Cursor'
-              : 'AI'
+              : ideEnv.isIde
+                ? ideEnv.host
+                : 'AI'
           : rawHostLabel;
       const isCodexClient = hostLabel === 'Codex';
       const isClaudeClient = hostLabel === 'Claude';
@@ -217,7 +221,7 @@ export class VideoAnnotatorMCP {
       const isClaudeCode = isClaudeClient && (/claude-code/i.test(clientName) || claudeEnv.isClaudeCode);
       const hostIsDesktop = isClaudeClient
         ? !isClaudeCode || claudeEnv.isClaudeDesktop
-        : hostLabel === 'Cursor'
+        : hostLabel === 'Cursor' || hostLabel === 'VS Code' || hostLabel === 'Windsurf'
           ? true
           : null;
       const hostTerminalApp = isClaudeCode ? claudeEnv.terminalApp : '';
@@ -387,7 +391,9 @@ export class VideoAnnotatorMCP {
           ? 'Claude'
           : detectCursorEnv().isCursor
             ? 'Cursor'
-            : 'AI'
+            : detectIdeEnv().isIde
+              ? detectIdeEnv().host
+              : 'AI'
         : rawHost;
     const waited = await waitForSubmit({
       sid,

@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.9.2
+### English
+- **npm & MCP Registry Packaging**: prepared `package.json` (162 kB, zero dependencies), added official MCP Registry `server.json`, added `video-annotator hook` subcommand, and made `setup` safe when run from ephemeral `npx` caches.
+- **Render Folder Watcher (`video-annotator watch <dir>`)**: watches render directories (Remotion `./out`, Manim `./media/videos`, Playwright `./test-results`, Blender `./renders`) and auto-loads completed renders with automatic `v1 → v2` A/B linking; Recent Videos now prioritizes and scans those directories up to depth 4.
+- **DaVinci Resolve `.edl` & Final Cut / Premiere `.fcpxml` Marker Export**: added zero-dependency CMX 3600 EDL and FCPXML 1.9 marker export to the workbench UI, `/api/export`, and `export_annotations` MCP tool.
+- **VS Code & Windsurf Support**: added host detection, direct composer delivery, 2-option split Send button, and `setup vscode` / `setup windsurf`.
+- **Streamlined Docs & Lightweight Demo**: tightened EN/ZH READMEs (leading with `npx`, Claude Code, and Cursor, with clear macOS Accessibility documentation), shrank `assets/demo-live.webp` from 4.3 MB to 1.8 MB, and attached the 1080p MP4 demo to Releases.
+
+### 中文
+- **npm 打包与官方 MCP Registry 支持**：补齐可发布 `package.json`（162 kB 零依赖）、新增官方 MCP Registry `server.json` 与 `video-annotator hook` 子命令，并确保从 `npx` 临时缓存执行 `setup` 时自动写 `npx` 启动命令与托管副本、清理缓存不失效。
+- **渲染目录自动监听（`video-annotator watch <dir>`）**：自动监听 Remotion `./out`、Manim `./media/videos`、Playwright `./test-results`、Blender `./renders` 等目录，新片渲染完成后自动热更新并关联上一版进入 `v1 ↔ v2` A/B 对比；「最近视频」同步优先 4 层深度扫描这些目录。
+- **达芬奇 `.edl` 与 FCP / Premiere `.fcpxml` 标记导出**：工作台导出菜单、`/api/export` 与 `export_annotations` MCP 工具新增零依赖 CMX 3600 EDL 与 FCPXML 1.9 标记导出。
+- **新增 VS Code & Windsurf 适配**：补齐宿主识别、直达输入框、两档发送按钮及 `setup vscode` / `setup windsurf`。
+- **精简文档与轻量化演示**：重构中英文 README（首推 `npx`、Claude Code 与 Cursor，补全 macOS 辅助功能权限说明），将首屏动图从 4.3 MB 压至 1.8 MB，并将 1080p MP4 完整演示上传至 Release。
+
 ## v0.9.1
 ### English
 - **Claude (Desktop & Code) & Cursor Full Parity**:

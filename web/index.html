@@ -637,6 +637,8 @@
         <div class="export-menu" id="exportMenu" role="menu">
           <button type="button" role="menuitem" data-export="markdown">Markdown 报告 (.md)</button>
           <button type="button" role="menuitem" data-export="srt">字幕文件 (.srt)</button>
+          <button type="button" role="menuitem" data-export="edl">达芬奇标记 (.edl)</button>
+          <button type="button" role="menuitem" data-export="fcpxml">FCP / Premiere 标记 (.fcpxml)</button>
           <button type="button" role="menuitem" data-export="burned_mp4">烧录批注视频 (.mp4)</button>
         </div>
       </div>
@@ -865,10 +867,12 @@ const I18N = {
     refresh: '刷新',
     refreshTitle: '刷新恢复工作台 (Shift+R)',
     export: '导出',
-    exportTitle: '导出批注 (Markdown / SRT / 烧录 MP4)',
+    exportTitle: '导出批注 (Markdown / SRT / EDL / FCPXML / 烧录 MP4)',
     exporting: '导出中…',
     exportMd: 'Markdown 报告 (.md)',
     exportSrt: '字幕文件 (.srt)',
+    exportEdl: '达芬奇标记 (.edl)',
+    exportFcpxml: 'FCP / Premiere 标记 (.fcpxml)',
     exportMp4: '烧录批注视频 (.mp4)',
     exportDone: (name) => `已导出：${name}`,
     exportFail: (msg) => `导出失败：${msg}`,
@@ -1106,10 +1110,12 @@ const I18N = {
     refresh: 'Refresh',
     refreshTitle: 'Refresh & recover workbench (Shift+R)',
     export: 'Export',
-    exportTitle: 'Export annotations (Markdown / SRT / Burned MP4)',
+    exportTitle: 'Export annotations (Markdown / SRT / EDL / FCPXML / Burned MP4)',
     exporting: 'Exporting…',
     exportMd: 'Markdown Report (.md)',
     exportSrt: 'Subtitles (.srt)',
+    exportEdl: 'DaVinci Resolve Markers (.edl)',
+    exportFcpxml: 'Final Cut / Premiere (.fcpxml)',
     exportMp4: 'Burned-in Video (.mp4)',
     exportDone: (name) => `Exported: ${name}`,
     exportFail: (msg) => `Export failed: ${msg}`,
@@ -1430,27 +1436,30 @@ let lastKnownRev = '', pendingHotReloadStamp = '', annVersion = 0;
 let sidecarCorruptMsg = '', parentReview = null, prevSnapshot = null, activeParentAnnId = null;
 let aiWaiter = { active: false, host: '' }, hostTarget = { host: '', thread_id: '', is_desktop: false, terminal_app: '', mode: 'none' }, lastTargetSessionSeq = 0;
 let accessibilitySettingsPrompted = false;
-const hostSendModes = {
-  Codex: (() => {
-    try { return localStorage.getItem('va.codexSendMode') === 'auto_send' ? 'auto_send' : 'prefill'; } catch { return 'prefill'; }
-  })(),
-  Claude: (() => {
-    try { return localStorage.getItem('va.claudeSendMode') === 'auto_send' ? 'auto_send' : 'prefill'; } catch { return 'prefill'; }
-  })(),
-  Cursor: (() => {
-    try { return localStorage.getItem('va.cursorSendMode') === 'auto_send' ? 'auto_send' : 'prefill'; } catch { return 'prefill'; }
-  })(),
+const HOST_SEND_LS_KEYS = {
+  Codex: 'va.codexSendMode',
+  Claude: 'va.claudeSendMode',
+  Cursor: 'va.cursorSendMode',
+  'VS Code': 'va.vscodeSendMode',
+  Windsurf: 'va.windsurfSendMode',
 };
+const hostSendModes = Object.fromEntries(
+  Object.entries(HOST_SEND_LS_KEYS).map(([host, lsKey]) => [
+    host,
+    (() => {
+      try { return localStorage.getItem(lsKey) === 'auto_send' ? 'auto_send' : 'prefill'; } catch { return 'prefill'; }
+    })(),
+  ])
+);
 function getActiveHostSendMode(host = hostTarget?.host) {
   return hostSendModes[host] === 'auto_send' ? 'auto_send' : 'prefill';
 }
 function setActiveHostSendMode(host, mode) {
   const clean = mode === 'auto_send' ? 'auto_send' : 'prefill';
-  const key = host === 'Claude' ? 'Claude' : host === 'Cursor' ? 'Cursor' : 'Codex';
+  const key = HOST_SEND_LS_KEYS[host] ? host : 'Codex';
   hostSendModes[key] = clean;
   try {
-    const lsKey = key === 'Claude' ? 'va.claudeSendMode' : key === 'Cursor' ? 'va.cursorSendMode' : 'va.codexSendMode';
-    localStorage.setItem(lsKey, clean);
+    localStorage.setItem(HOST_SEND_LS_KEYS[key], clean);
   } catch {}
 }
 let lastFfmpegStatus = null, ffmpegInstallRunning = false, ffmpegDismissed = false, ffmpegLastError = '', pendingFfmpegActivate = null;
@@ -4095,6 +4104,8 @@ function hasDirectHostTarget() {
   if (hostTarget.host === 'Codex') return Boolean(hostTarget.thread_id);
   if (hostTarget.host === 'Claude') return hostTarget.mode === 'claude_composer';
   if (hostTarget.host === 'Cursor') return hostTarget.mode === 'cursor_composer';
+  if (hostTarget.host === 'VS Code') return hostTarget.mode === 'vscode_composer';
+  if (hostTarget.host === 'Windsurf') return hostTarget.mode === 'windsurf_composer';
   return false;
 }
 
@@ -4565,35 +4576,23 @@ async function sendBatchToAI() {
       showToast(openItems.length > 0 ? t('sentToAI', openItems.length) : t('approvedSent', 'AI'));
     } else if (
       body.delivered &&
-      (body.delivery_mode === 'codex_auto_send' ||
-        body.delivery_mode === 'claude_auto_send' ||
-        body.delivery_mode === 'cursor_auto_send')
+      ['codex_auto_send', 'claude_auto_send', 'cursor_auto_send', 'vscode_auto_send', 'windsurf_auto_send'].includes(
+        body.delivery_mode
+      )
     ) {
-      const host =
-        body.delivery_host ||
-        (body.delivery_mode === 'claude_auto_send'
-          ? 'Claude'
-          : body.delivery_mode === 'cursor_auto_send'
-            ? 'Cursor'
-            : 'Codex');
+      const host = body.delivery_host || hostTarget?.host || 'AI';
       if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(msg).catch(() => {});
       }
       showToast(openItems.length > 0 ? t('sentAutoCodex', host, openItems.length) : t('approvedSent', host));
     } else if (
       body.delivered &&
-      (body.delivery_mode === 'codex_deeplink' ||
-        body.delivery_mode === 'claude_composer' ||
-        body.delivery_mode === 'cursor_composer')
+      ['codex_deeplink', 'claude_composer', 'cursor_composer', 'vscode_composer', 'windsurf_composer'].includes(
+        body.delivery_mode
+      )
     ) {
-      const isAppComposer = body.delivery_mode === 'claude_composer' || body.delivery_mode === 'cursor_composer';
-      const host =
-        body.delivery_host ||
-        (body.delivery_mode === 'claude_composer'
-          ? 'Claude'
-          : body.delivery_mode === 'cursor_composer'
-            ? 'Cursor'
-            : 'Codex');
+      const isAppComposer = body.delivery_mode !== 'codex_deeplink';
+      const host = body.delivery_host || hostTarget?.host || 'AI';
       if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(msg).catch(() => {});
       }
@@ -5395,6 +5394,8 @@ function applyLanguage() {
   btnExport.title = t('exportTitle');
   exportMenu.querySelector('button[data-export="markdown"]').textContent = t('exportMd');
   exportMenu.querySelector('button[data-export="srt"]').textContent = t('exportSrt');
+  exportMenu.querySelector('button[data-export="edl"]').textContent = t('exportEdl');
+  exportMenu.querySelector('button[data-export="fcpxml"]').textContent = t('exportFcpxml');
   exportMenu.querySelector('button[data-export="burned_mp4"]').textContent = t('exportMp4');
   btnShortcuts.title = t('shortcutsBtnTitle');
   updateSendButtonUI();

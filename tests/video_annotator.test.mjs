@@ -359,7 +359,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     const mcp = new VideoAnnotatorMCP();
     const initResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).version;
-    assert.equal(expectedVersion, '0.9.1');
+    assert.equal(expectedVersion, '0.9.2');
     assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf-8')).version, expectedVersion);
     assert.ok(readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf-8').includes(`## v${expectedVersion}`));
     assert.ok(readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8').includes('/releases/latest'));
@@ -2562,10 +2562,10 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
     assert.ok(htmlSrc.includes("va.cursorSendMode"), 'UI must persist Cursor send mode separately');
     assert.ok(htmlSrc.includes("hostTarget.host === 'Claude'"), 'UI split button must activate for Claude');
     assert.ok(htmlSrc.includes("hostTarget.host === 'Cursor'"), 'UI split button must activate for Cursor');
-    assert.ok(htmlSrc.includes("delivery_mode === 'claude_auto_send'"), 'UI must handle claude_auto_send');
-    assert.ok(htmlSrc.includes("delivery_mode === 'cursor_auto_send'"), 'UI must handle cursor_auto_send');
-    assert.ok(htmlSrc.includes("delivery_mode === 'claude_composer'"), 'UI must handle claude_composer');
-    assert.ok(htmlSrc.includes("delivery_mode === 'cursor_composer'"), 'UI must handle cursor_composer');
+    assert.ok(htmlSrc.includes("'claude_auto_send'"), 'UI must handle claude_auto_send');
+    assert.ok(htmlSrc.includes("'cursor_auto_send'"), 'UI must handle cursor_auto_send');
+    assert.ok(htmlSrc.includes("'claude_composer'"), 'UI must handle claude_composer');
+    assert.ok(htmlSrc.includes("'cursor_composer'"), 'UI must handle cursor_composer');
     const wbSrc = readFileSync(join(REPO_ROOT, 'lib', 'workbench_server.mjs'), 'utf-8');
     assert.ok(wbSrc.includes('com.anthropic.claudefordesktop'), 'macOS Claude delivery must target Claude Desktop bundleIdentifier');
     assert.ok(wbSrc.includes('com.todesktop.230313mzl4w4u92'), 'macOS Cursor delivery must target Cursor bundleIdentifier');
@@ -2579,6 +2579,224 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
     else process.env.VIDEO_ANNOTATOR_NO_OPEN = prevNoOpen;
     if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = prevCodexHome;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('30. Workflow ecosystem glue: npm/server.json, npx-safe setup, watch auto-A/B, Manim/Playwright discovery, EDL/FCPXML export, and VS Code/Windsurf', async () => {
+  const { exportAnnotations, renderEdl, renderFcpxml } = await import('../lib/exporter.mjs');
+  const { discoverVideos } = await import('../lib/browse.mjs');
+  const { detectIdeEnv, resolveHostTargetSync } = await import('../lib/submit_bridge.mjs');
+  const { deliverPromptToIdeComposer, startStandaloneWorkbench } = await import('../lib/workbench_server.mjs');
+
+  // 1. npm & Official MCP Registry server.json parity
+  const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+  const serverJson = JSON.parse(readFileSync(join(REPO_ROOT, 'server.json'), 'utf8'));
+  assert.notEqual(pkg.private, true, 'package.json must be publishable to npm');
+  assert.equal(pkg.mcpName, serverJson.name);
+  assert.equal(pkg.version, serverJson.version);
+  assert.equal(serverJson.packages[0].registryType, 'npm');
+  assert.equal(serverJson.packages[0].identifier, 'video-annotator');
+  assert.equal(serverJson.packages[0].version, pkg.version);
+
+  // 2. VS Code & Windsurf detection precedence (Claude/Cursor take precedence over VS Code)
+  assert.equal(detectIdeEnv({ TERM_PROGRAM: 'vscode' }).host, 'VS Code');
+  assert.equal(detectIdeEnv({ TERM_PROGRAM: 'windsurf' }).host, 'Windsurf');
+  const claudeInVscode = resolveHostTargetSync({
+    env: { CLAUDECODE: '1', TERM_PROGRAM: 'vscode', VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN: '1' },
+    dataDir: join(tmpdir(), `va-empty-${Date.now()}`),
+  });
+  assert.equal(claudeInVscode.host, 'Claude');
+  assert.equal(claudeInVscode.terminal_app, 'vscode');
+  const cursorWithVscodeVar = resolveHostTargetSync({
+    env: { TERM_PROGRAM: 'cursor', VSCODE_IPC_HOOK_CLI: '/tmp/ipc', VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN: '1' },
+    dataDir: join(tmpdir(), `va-empty2-${Date.now()}`),
+  });
+  assert.equal(cursorWithVscodeVar.host, 'Cursor');
+  const plainVscode = resolveHostTargetSync({
+    env: { TERM_PROGRAM: 'vscode', VIDEO_ANNOTATOR_DISABLE_CODEX_SCAN: '1' },
+    dataDir: join(tmpdir(), `va-empty3-${Date.now()}`),
+  });
+  assert.equal(plainVscode.host, 'VS Code');
+  assert.equal(plainVscode.mode, 'vscode_composer');
+
+  const dir = mkdtempSync(join(tmpdir(), 'va-ecosystem-'));
+  const dataDir = join(dir, 'data');
+  const workDir = join(dir, 'project');
+  const manimDir = join(workDir, 'media', 'videos', 'scene', '1080p60');
+  const pwDir = join(workDir, 'test-results', 'login-chromium');
+  const watchDir = join(dir, 'watch-out');
+  mkdirSync(manimDir, { recursive: true });
+  mkdirSync(pwDir, { recursive: true });
+  mkdirSync(watchDir, { recursive: true });
+
+  const prevDataDir = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  const prevNoOpen = process.env.VIDEO_ANNOTATOR_NO_OPEN;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = dataDir;
+  process.env.VIDEO_ANNOTATOR_NO_OPEN = '1';
+
+  const manimClip = join(manimDir, 'Scene.mp4');
+  const pwClip = join(pwDir, 'video.webm');
+  await makeTestVideo(manimClip, { duration: 1.5, size: '320x180', fps: 30, color: 'blue' });
+  writeFileSync(pwClip, Buffer.alloc(8192, 0x1a));
+
+  let wb = null;
+  let watchChild = null;
+  try {
+    assert.equal(
+      deliverPromptToIdeComposer('Fix animation', { host: 'VS Code', sendMode: 'auto_send' }).targetHint,
+      'com.microsoft.VSCode'
+    );
+    assert.equal(
+      deliverPromptToIdeComposer('Fix animation', { host: 'Windsurf', sendMode: 'auto_send' }).targetHint,
+      'com.exafunction.windsurf'
+    );
+
+    // 3. Smart depth-4 discovery finds Manim (media/videos/scene/1080p60/Scene.mp4) & Playwright (test-results/.../video.webm)
+    const discovered = await discoverVideos([pathToFileURL(workDir).href], null, 20);
+    const paths = discovered.videos.map((v) => v.path);
+    assert.ok(paths.some((p) => p.endsWith('Scene.mp4')), `Expected Manim depth-4 clip in ${JSON.stringify(paths)}`);
+    assert.ok(paths.some((p) => p.endsWith('video.webm')), `Expected Playwright clip in ${JSON.stringify(paths)}`);
+
+    // 4. DaVinci Resolve EDL & FCPXML 1.9 marker exports (direct + HTTP /api/export)
+    const meta = await probeVideo(manimClip);
+    const sampleAnns = [
+      { id: 'e1', time: 0.5, frame: 15, end_time: 1.0, end_frame: 30, text: 'Move title & fix | glitch', status: 'open', tag: 'layout' },
+      { id: 'e2', time: 1.2, frame: 36, text: 'Color looks good', status: 'resolved' },
+    ];
+    const edlStr = renderEdl(meta, sampleAnns);
+    assert.ok(edlStr.includes('FCM: NON-DROP FRAME'));
+    assert.ok(edlStr.includes('01:00:00:15') && edlStr.includes('ResolveColorRed') && edlStr.includes('ResolveColorGreen'));
+    assert.ok(edlStr.includes('[layout] Move title & fix / glitch'));
+
+    const fcpxmlStr = renderFcpxml(meta, sampleAnns);
+    assert.ok(fcpxmlStr.includes('<fcpxml version="1.9">'));
+    assert.ok(fcpxmlStr.includes('Move title &amp; fix | glitch'));
+    assert.ok(fcpxmlStr.includes('completed="1"'));
+
+    const edlRes = await exportAnnotations(meta, sampleAnns, 'edl');
+    assert.equal(edlRes.format, 'edl');
+    assert.ok(existsSync(edlRes.output_path) && edlRes.output_path.endsWith('_markers.edl'));
+    const fcpRes = await exportAnnotations(meta, sampleAnns, 'fcpxml');
+    assert.equal(fcpRes.format, 'fcpxml');
+    assert.ok(existsSync(fcpRes.output_path) && fcpRes.output_path.endsWith('_markers.fcpxml'));
+
+    wb = await startStandaloneWorkbench({
+      port: 0,
+      workspaceRoots: [workDir],
+      videoPath: manimClip,
+      persistState: false,
+      ownerKind: 'cli',
+      hostHint: 'VS Code',
+    });
+    await new AnnotationStore(manimClip, 30).replaceAll(sampleAnns);
+    const httpEdl = await fetch(`${wb.baseUrl}/api/export`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId, format: 'edl' }),
+    });
+    assert.equal(httpEdl.status, 200);
+    assert.equal((await httpEdl.json()).format, 'edl');
+
+    const httpFcp = await fetch(`${wb.baseUrl}/api/export`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId, format: 'fcpxml' }),
+    });
+    assert.equal(httpFcp.status, 200);
+    assert.equal((await httpFcp.json()).format, 'fcpxml');
+
+    // 5. npx-safe setup + setup vscode / windsurf install & uninstall
+    const fakeHome = join(dir, 'fake-home');
+    const vscodeUserDir =
+      process.platform === 'darwin'
+        ? join(fakeHome, 'Library', 'Application Support', 'Code', 'User')
+        : process.platform === 'win32'
+          ? join(fakeHome, 'AppData', 'Roaming', 'Code', 'User')
+          : join(fakeHome, '.config', 'Code', 'User');
+    mkdirSync(vscodeUserDir, { recursive: true });
+    mkdirSync(join(fakeHome, '.codeium', 'windsurf'), { recursive: true });
+    const runSetup = (args, extraEnv = {}) =>
+      new Promise((resolveRun, rejectRun) => {
+        const child = spawn(process.execPath, [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), ...args], {
+          env: {
+            ...process.env,
+            HOME: fakeHome,
+            USERPROFILE: fakeHome,
+            APPDATA: join(fakeHome, 'AppData', 'Roaming'),
+            XDG_CONFIG_HOME: join(fakeHome, '.config'),
+            ...extraEnv,
+          },
+        });
+        let out = '';
+        let err = '';
+        child.stdout.on('data', (d) => { out += d.toString('utf8'); });
+        child.stderr.on('data', (d) => { err += d.toString('utf8'); });
+        child.on('error', rejectRun);
+        child.on('close', (code) => resolveRun({ code, out, err }));
+      });
+
+    // npx mode must copy skill (not symlink) and write `npx -y video-annotator mcp`
+    const npxCursor = await runSetup(['setup', 'cursor'], { VIDEO_ANNOTATOR_FORCE_NPX: '1' });
+    assert.equal(npxCursor.code, 0, `npx setup cursor failed: ${npxCursor.stderr}`);
+    const cursorNpxJson = JSON.parse(readFileSync(join(fakeHome, '.cursor', 'mcp.json'), 'utf8'));
+    assert.deepEqual(cursorNpxJson.mcpServers['video-annotator'].args, ['-y', 'video-annotator', 'mcp']);
+    assert.ok(existsSync(join(fakeHome, '.cursor', 'skills', 'video-annotator', '.video-annotator-managed.json')));
+
+    // setup vscode uses `servers` root key + type:'stdio'; setup windsurf uses `mcpServers`
+    const vsInst = await runSetup(['setup', 'vscode']);
+    assert.equal(vsInst.code, 0, `setup vscode failed: ${vsInst.stderr}`);
+    const vsJson = JSON.parse(readFileSync(join(vscodeUserDir, 'mcp.json'), 'utf8'));
+    assert.equal(vsJson.servers['video-annotator'].type, 'stdio');
+    assert.equal((await runSetup(['setup', 'vscode', '--uninstall'])).code, 0);
+    assert.equal(JSON.parse(readFileSync(join(vscodeUserDir, 'mcp.json'), 'utf8')).servers['video-annotator'], undefined);
+
+    const wsInst = await runSetup(['setup', 'windsurf']);
+    assert.equal(wsInst.code, 0, `setup windsurf failed: ${wsInst.stderr}`);
+    const wsJson = JSON.parse(readFileSync(join(fakeHome, '.codeium', 'windsurf', 'mcp_config.json'), 'utf8'));
+    assert.equal(wsJson.mcpServers['video-annotator'].env.VIDEO_ANNOTATOR_MODE, 'standalone');
+    assert.equal((await runSetup(['setup', 'windsurf', '--uninstall'])).code, 0);
+
+    // 6. `video-annotator watch <dir> --no-open` detects v1 -> v2 renders and auto-links parent_video!
+    watchChild = spawn(
+      process.execPath,
+      [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'watch', watchDir, '--no-open', '--host', 'Claude'],
+      { env: { ...process.env, VIDEO_ANNOTATOR_DATA_DIR: dataDir, VIDEO_ANNOTATOR_NO_OPEN: '1' } }
+    );
+    let watchOut = '';
+    watchChild.stdout.on('data', (d) => { watchOut += d.toString('utf8'); });
+    for (let i = 0; i < 40 && !watchOut.includes('URL:'); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(watchOut.includes('URL:'), `watch did not start: ${watchOut}`);
+
+    const wV1 = join(watchDir, 'cut_v1.mp4');
+    const wV2 = join(watchDir, 'cut_v2.mp4');
+    await makeTestVideo(wV1, { duration: 1.0, size: '320x180', fps: 24, color: 'red' });
+    for (let i = 0; i < 40 && !watchOut.includes('loaded cut_v1.mp4'); i++) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    assert.ok(watchOut.includes('loaded cut_v1.mp4'), `watch did not load v1: ${watchOut}`);
+
+    await makeTestVideo(wV2, { duration: 1.0, size: '320x180', fps: 24, color: 'green' });
+    for (let i = 0; i < 40 && !watchOut.includes('loaded cut_v2.mp4'); i++) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    assert.ok(watchOut.includes('loaded cut_v2.mp4') && watchOut.includes('A/B parent: cut_v1.mp4'), `watch did not auto-link v1->v2: ${watchOut}`);
+    const { realpathSync } = await import('node:fs');
+    const v2Doc = new AnnotationStore(wV2, 24).loadDocumentSync();
+    assert.equal(v2Doc.parent_video, realpathSync(wV1));
+  } finally {
+    if (watchChild) {
+      const exited = new Promise((r) => watchChild.once('close', r));
+      try { watchChild.kill('SIGKILL'); } catch {}
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 1000))]);
+    }
+    if (wb) await wb.close();
+    if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
+    if (prevNoOpen === undefined) delete process.env.VIDEO_ANNOTATOR_NO_OPEN;
+    else process.env.VIDEO_ANNOTATOR_NO_OPEN = prevNoOpen;
     rmSync(dir, { recursive: true, force: true });
   }
 });

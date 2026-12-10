@@ -9,7 +9,7 @@
     {
       "name": "video-annotator",
       "description": "Minimal frame-accurate video annotation workbench: draw boxes and arrows, compare A/B cuts, and send the marked frames to the agent.",
-      "version": "0.9.1",
+      "version": "0.9.2",
       "source": "./",
       "author": {
         "name": "oldsixxiaolv",

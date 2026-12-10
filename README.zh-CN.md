@@ -5,94 +5,86 @@
 [![CI](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml/badge.svg)](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/oldsixxiaolv/video-annotator)](https://github.com/oldsixxiaolv/video-annotator/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Mentioned in Awesome Antigravity Plugins](https://awesome.re/mentioned-badge.svg)](https://github.com/biTQ-m/awesome-antigravity-plugins)
 
-别再截屏打字教 AI 改视频了。
+之前用 Remotion 配 Claude Code 做视频，每次要暂停、截屏，再打一长段字解释“第 12 秒这里的 logo 往左偏了 20px，顺便把黑帧修掉”，实在太折腾了。
 
-停在问题帧，直接画框或箭头写修改意见，点一下 **发送**。支持 **Google Antigravity**、**OpenAI Codex**、**Claude**（桌面端 & Code）和 **Cursor**，全部支持一键直达对话输入框（填入待发 / 自动回车发送）。纯 Node.js 20+，零依赖。
+于是写了这个纯本地工作台：停在具体某一帧，直接画框或箭头写下意见，把带标注的帧发给你的 AI 编程工具（**Claude Code**、**Cursor**、**Codex**、**VS Code**、**Windsurf** 或 **Antigravity**）。纯 Node.js 20+，零依赖。
 
 ![Video Annotator 演示](./assets/demo-live.webp)
 
-## 快速上手
+*[查看完整 1080p MP4 演示视频](https://github.com/oldsixxiaolv/video-annotator/releases/latest/download/VideoAnnotator_Codex_Demo_EN.mp4)*
 
-### Antigravity（桌面端 / IDE）
+## 一条命令上手
 
-```bash
-agy plugin install https://github.com/oldsixxiaolv/video-annotator
-```
-
-或者把仓库链接直接发到 Antigravity 对话里让它安装。装完从右侧栏 **`+` → `Plugins > Video Annotator`** 打开。
-*（右侧 Sidecar 仅桌面端 / IDE 有；纯命令行会话请用下方独立模式。）*
-
-### Codex（桌面端 & CLI）
-
-直接作为 Codex 原生插件安装：
+直接打开任意本地视频（Remotion 渲染片、Manim 动画、Playwright 录屏或普通屏幕录制）：
 
 ```bash
-codex plugin marketplace add oldsixxiaolv/video-annotator
-codex plugin add video-annotator@video-annotator
+npx video-annotator open ./demo.mp4
 ```
 
-或从本地仓库配置（两种方式二选一，别混装）：
+### 接入 Claude Code 或 Cursor
 
 ```bash
-git clone https://github.com/oldsixxiaolv/video-annotator.git
-cd video-annotator
-node bin/video-annotator.mjs setup codex
+npx video-annotator setup claude          # Claude Code（MCP + skill + UserPromptSubmit Hook）
+npx video-annotator setup claude-desktop  # Claude 桌面端
+npx video-annotator setup cursor          # Cursor（~/.cursor/mcp.json + skill）
 ```
 
-重启一次 Codex。在 **Codex 桌面端**里视频会直接在内置浏览器打开（也支持把本地视频直接拖进画面），点 **发送给 Codex ▾** 批注会直达当前对话输入框（支持「填入输入框」与「点击直接发送」两档），审完支持一键通知验收通过。
+[![Install in Cursor](https://img.shields.io/badge/Cursor-一键安装_MCP-000000?style=flat-square&logo=cursor&logoColor=white)](cursor://anysphere.cursor-deeplink/mcp/install?name=video-annotator&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-一键安装_MCP-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%3A%2522video-annotator%2522%2C%2522command%2522%3A%2522npx%2522%2C%2522args%2522%3A%255B%2522-y%2522%2C%2522video-annotator%2522%2C%2522mcp%2522%255D%2C%2522env%2522%3A%257B%2522VIDEO_ANNOTATOR_MODE%2522%3A%2522standalone%2522%257D%257D)
 
-### Claude（桌面端 & Code）& Cursor
-
-```bash
-git clone https://github.com/oldsixxiaolv/video-annotator.git
-cd video-annotator
-node bin/video-annotator.mjs setup claude          # Claude Code（MCP + skill + 自动注入 Hook）
-node bin/video-annotator.mjs setup claude-desktop  # Claude 桌面端
-node bin/video-annotator.mjs setup cursor          # Cursor（~/.cursor/mcp.json + skill）
-# 或一次性配置本机已检测到的全部客户端：
-node bin/video-annotator.mjs setup all
-```
-
-重启一次客户端（随时可加 `--uninstall` 无痕卸载）。点 **发送给 Claude ▾** 或 **发送给 Cursor ▾** 同样提供两档下拉菜单（填入输入框 / 点击直接发送）与一键 **✓ 通知已通过**。*（macOS 首次用自动粘贴/发送时会弹出辅助功能授权页，勾上对应应用并重启一次即可。）*
-
-### 独立运行（任意编辑器或纯本地审片）
-
-```bash
-node bin/video-annotator.mjs open ./demo.mp4
-```
-
-## 功能
-
-- **精准视觉标注** — 画框（`B`）、拖绿色 **目标移位框**（`G`，自动算精确像素位移与缩放）、箭头（`A`）、自由画笔（`P`）、吸管取 `#HEX` 色号（`E`）、`⌘/Ctrl+V` 直接贴参考图，支持区间循环与 30 步撤销重做。
-- **自动视频体检** — 一键用 FFmpeg 扫出闪黑/漏帧、冻帧卡死、异常静音、LUFS 响度与切镜点（`Shift+[`/`]` 逐镜跳切），发现问题一键转批注；AI 交片前也能自己调 `inspect_video_qc` 自检。
-- **给 AI 真实视觉上下文** — 通过 MCP 传带标注原图、精确像素位移 `move_delta`、1:1 局部放大图、4 帧动态胶片条与参考图；AI 重渲染后会先跑 `BEFORE | AFTER | DIFF` 三联图与自动体检自查。
-- **A/B 分屏验收** — 拖动 `⇄` 分割线对比 `v1`/`v2`（原地覆盖同名成片也会自动留快照热更新），支持 `Δ` 像素差异高亮、`±1f` 对齐、点 **通过** 闭环。
-- **全格式播放，不用折腾环境** — H.264/WebM 零开销直播；HEVC、ProRes `.mov`、10-bit、MKV、AVI 按需流畅播。没装 `ffmpeg` 时面板弹窗经你确认后一键配好便携版（Windows / macOS / Linux）。
-- **音频与导出** — 高清波形 + 削波标红（`>= -1 dBFS`）、PR 式时间轴缩放细条、中英切换，一键导出 Markdown / SRT / 烧录 MP4。
+装完重启一次即可（随时加 `--uninstall` 干净卸载）。只想装 Agent Skill 可以用 `npx skills add oldsixxiaolv/video-annotator`。
 
 <details>
-<summary>快捷键（工作台内按 <code>?</code> 查看）</summary>
+<summary>其他客户端（Codex / VS Code / Windsurf / Antigravity / 本地克隆）</summary>
+
+- **Codex：** `codex plugin marketplace add oldsixxiaolv/video-annotator && codex plugin add video-annotator@video-annotator`（或 `npx video-annotator setup codex`，二选一）。
+- **VS Code / Windsurf：** `npx video-annotator setup vscode` 或 `npx video-annotator setup windsurf`（也可用 `setup all` 一次配置本机已检测到的全部客户端）。
+- **Antigravity（桌面端 / IDE 右侧面板）：** `agy plugin install https://github.com/oldsixxiaolv/video-annotator`，再从 `+ → Plugins > Video Annotator` 打开。
+- **本地克隆运行：** `git clone https://github.com/oldsixxiaolv/video-annotator.git && node video-annotator/bin/video-annotator.mjs open ./demo.mp4`。
+
+</details>
+
+## 核心功能
+
+1. **直接在画面上批注** — 逐帧定位，画框、箭头或目标位置框，写下简短修改意见（支持标起止时间段）。
+2. **给 AI 真实视觉上下文** — AI 通过 MCP 拿到带标注原图、框选区域 1:1 放大图、精确像素位移以及时间段 4 帧胶片条，不用靠猜。
+3. **v1 / v2 分屏对比验收** — 重新渲染后拖动拉帘对比或开启像素差异高亮，确认没问题点「通过」结束。
+
+<details>
+<summary>更多功能与快捷键（工作台内按 <code>?</code> 查看）</summary>
+
+- **自动监听渲染目录：** `npx video-annotator watch ./out`（适配 Remotion `./out`、Manim `./media/videos`、Playwright `./test-results`、Blender `./renders`），每次出新片自动加载并关联上一版做 A/B 对比。
+- **扩展标注工具：** 自由画笔（`P`）、吸管取 `#HEX` 色号（`E`）、`⌘/Ctrl+V` 直接贴参考图、撤销重做（`⌘/Ctrl+Z`）。
+- **FFmpeg 自动检查（`体检` / `inspect_video_qc`）：** 检出黑帧、冻帧、异常静音、LUFS 响度与切镜点（`Shift+[`/`]` 逐镜跳转）。
+- **播放与导出：** H.264/WebM 直播，HEVC/ProRes/MKV/AVI 按需播放（缺 FFmpeg 时经确认后下载便携版）；支持高清波形、中英切换，导出 Markdown、SRT、达芬奇 `.edl`、Final Cut / Premiere `.fcpxml` 或烧录 MP4。
 
 | 按键 | 功能 |
 | :--- | :--- |
 | `Space` / `K` | 播放 / 暂停 |
 | `←` `→` 或 `,` `.` | 前进 / 后退 1 帧（按住 `Shift` 为 ±5 帧） |
-| `J` / `L` | 后退 1 秒 / 倍速播放 `1× → 4×` |
-| `B` / `G` / `A` / `P` / `E` | 框选 / 移位目标框 / 箭头 / 画笔 / 吸管 |
+| `J` / `L` | 后退 1 秒 / 倍速 `1× → 4×` |
+| `B` / `G` / `A` / `P` / `E` | 框选 / 目标位框 / 箭头 / 画笔 / 吸管 |
 | `I` / `O` / `X` | 设入点 / 出点 / 清除区间 |
-| `[` `]` / `Shift+[` `]` / `C` | 上/下一条批注 / 上/下一镜 / 闪切 A/B |
+| `[` `]` / `Shift+[` `]` / `C` | 上/下一条批注 / 上/下一镜 / 切换 A/B |
 | `滚轮` / `捏合` / `=` `-` `\` | 缩放时间轴 / 复位 `1×` |
 | `⌘/Ctrl + Z` / `⇧Z` | 撤销 / 重做 |
-| `Esc` / `⌘/Ctrl + ↵` | 取消 / 提交批注 |
+| `Esc` / `⌘/Ctrl + ↵` | 取消 / 加入批注 |
 
 </details>
 
+## 发送机制与 macOS「辅助功能」权限说明
+
+- **MCP 正在等待提交时**（`open_video_annotator` 开启 `wait_for_submit`）：点「发送」会直接通过 stdio MCP 返回批注，**不碰剪贴板、不做系统按键模拟、不需要任何系统权限**。
+- **没有等待中的 MCP 调用时：** 点「发送」会把整理好的批注写入剪贴板，并切换焦点到目标客户端（Codex 走 `codex://` 线程深链）。
+  - 如果希望 macOS 上同时自动粘贴（`⌘V`）或自动按回车，程序会先校验 `NSWorkspace.frontmostApplication.bundleIdentifier`，确认前台确实是目标应用（Claude、Cursor、Codex、VS Code、Windsurf 或终端）后才发送按键，不会误发到其他窗口。
+  - **如何关闭：** 你完全可以不授予「辅助功能」权限（或在 *系统设置 → 隐私与安全性 → 辅助功能* 随时关闭）。关闭后工作台依然会自动复制提示词到剪贴板，手动按 `⌘V` 即可；Claude Code 下的 `UserPromptSubmit` Hook 也会在零系统权限下自动注入待改批注。
+
 ## 说明
 
-- **数据目录：** 本机已有 Antigravity `<plugin_data>` 时自动复用，否则放在系统标准应用数据目录（`~/Library/Application Support/video-annotator`、`~/.local/share/video-annotator` 或 `%LOCALAPPDATA%\video-annotator`），可用 `VIDEO_ANNOTATOR_DATA_DIR` 覆盖。
-- **无静默下载和自更新：** 更新走 Antigravity Marketplace、`git pull` 或 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest)。
+- **纯本地运行：** 仅监听 `127.0.0.1`，不会上传任何视频或批注到外部服务器。
+- **数据目录：** 默认放在系统标准应用数据目录（`~/Library/Application Support/video-annotator`、`~/.local/share/video-annotator` 或 `%LOCALAPPDATA%\video-annotator`），若本机已有 Antigravity `<plugin_data>` 则自动复用；可用 `VIDEO_ANNOTATOR_DATA_DIR` 覆盖。
+- **无静默下载和自更新：** 仅在缺少 FFmpeg 且你明确点击确认时才下载便携版；更新走 `npm`、`git pull` 或 [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest)。
 
 ## License
 

@@ -17,9 +17,10 @@ import {
   statSync,
   symlinkSync,
   unlinkSync,
+  watch as fsWatch,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atomicWriteText, safeRegularFileStat } from '../lib/fs_atomic.mjs';
 
@@ -31,32 +32,37 @@ const SKILL_NAME = 'video-annotator';
 const MCP_NAME = 'video-annotator';
 const MANAGED_MARKER = '.video-annotator-managed.json';
 const PKG = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+const IS_NPX_CACHE = /[\\/]_npx[\\/]/.test(REPO_ROOT) || process.env.VIDEO_ANNOTATOR_FORCE_NPX === '1';
 
 const HELP = `video-annotator ${PKG.version}
 
-Standalone frame-accurate video annotation workbench, plus Claude / Codex / Cursor setup.
+Standalone frame-accurate video annotation workbench, plus Claude / Codex / Cursor / VS Code / Windsurf setup.
 
 Usage:
   video-annotator [open] [video_path] [--port <n>] [--no-open] [--cwd <dir>] [--parent <v1>] [--ensure] [--wait] [--host <name>] [--timeout <sec>]
+  video-annotator watch [dir] [--port <n>] [--no-open] [--host <name>]
   video-annotator wait [--host <name>] [--timeout <sec>]
   video-annotator list <video_path> [--status <open|needs_review|resolved>]
   video-annotator extract <video_path> [--status <open|needs_review|resolved|all>] [--compare]
   video-annotator qc <video_path> [--force]
   video-annotator status <video_path> <annotation_id> <open|needs_review|resolved> [note]
   video-annotator mcp
-  video-annotator setup <claude|claude-desktop|codex|cursor|all> [--dry-run] [--uninstall] [--force] [--json]
+  video-annotator hook
+  video-annotator setup <claude|claude-desktop|codex|cursor|vscode|windsurf|all> [--dry-run] [--uninstall] [--force] [--json]
   video-annotator --help
   video-annotator --version
 
 Commands:
   open     Start or reuse the local workbench (default). With --ensure, returns JSON { url } without opening an external browser (ideal for Codex/Claude built-in browsers). With --wait, lights up 1-click Send and outputs submitted annotations as JSON.
+  watch    Watch a render folder (e.g. Remotion ./out, Manim ./media/videos, Playwright ./test-results) and auto-open/hot-switch each completed render with automatic v1->v2 A/B linking.
   wait     Attach a live 1-click Send waiter to the running workbench and output submitted annotations as JSON.
   list     Print saved annotations for a video as JSON.
   extract  Extract annotated keyframe PNGs (+ 1:1 ROI crops, filmstrips, optional --compare BEFORE|AFTER|DIFF).
   qc       Run automated FFmpeg quality control (black frames, freezes, silence, LUFS loudness, scene cuts).
   status   Update an annotation's status (needs_review / resolved / open).
   mcp      Speak MCP over stdio. Sets VIDEO_ANNOTATOR_MODE=standalone when unset.
-  setup    Install or remove the skill symlink and user-scoped MCP server (CLI & Desktop apps).
+  hook     Run the PreInvocation / UserPromptSubmit annotation hook over stdio.
+  setup    Install or remove the skill and user-scoped MCP server (CLI & Desktop/IDE apps).
 
 open options:
   video_path       Optional local video. Relative paths resolve against --cwd.
@@ -70,7 +76,7 @@ open options:
   --timeout <sec>  Max wait seconds with --wait (default: 600, max: 3500).
 
 setup options:
-  claude|claude-desktop|codex|cursor|all   Which host to configure (all includes claude-desktop/cursor when installed).
+  claude|claude-desktop|codex|cursor|vscode|windsurf|all   Which host to configure (all includes detected desktop/IDE apps).
   --dry-run          Print the exact plan. Does not write files or run claude/codex.
   --uninstall        Remove the skill link and the video-annotator MCP server.
   --force            Register even if a native Claude/Codex plugin is already installed.
@@ -121,7 +127,7 @@ function parseArgs(argv) {
     process.exit(0);
   }
 
-  const known = new Set(['open', 'wait', 'list', 'extract', 'qc', 'status', 'mcp', 'setup']);
+  const known = new Set(['open', 'watch', 'wait', 'list', 'extract', 'qc', 'status', 'mcp', 'hook', 'setup']);
   let cmd = 'open';
   let rest = argv;
   if (argv[0] && known.has(argv[0])) {
@@ -143,7 +149,9 @@ function parseArgs(argv) {
             host: 'string',
             timeout: 'string',
           }
-        : cmd === 'wait'
+        : cmd === 'watch'
+          ? { port: 'string', 'no-open': 'boolean', host: 'string' }
+          : cmd === 'wait'
           ? { host: 'string', timeout: 'string' }
           : cmd === 'list'
             ? { status: 'string' }
@@ -274,6 +282,17 @@ function planSkill(host, { uninstall }) {
   }
 
   if (!st) {
+    if (IS_NPX_CACHE) {
+      return {
+        target: host,
+        kind: 'skill',
+        action: 'copy',
+        from: SKILL_SRC,
+        path: dest,
+        ok: true,
+        note: 'copied instead of symlinking into ephemeral npx cache',
+      };
+    }
     return {
       target: host,
       kind: 'skill',
@@ -360,6 +379,15 @@ function resolveNodeBin() {
   return findExecutable('node') || process.execPath;
 }
 
+function resolveMcpCommandSpec() {
+  if (IS_NPX_CACHE) {
+    const npxBin = findExecutable(process.platform === 'win32' ? 'npx.cmd' : 'npx') || 'npx';
+    return { command: npxBin, args: ['-y', 'video-annotator', 'mcp'], hookCmd: `"${npxBin}" -y video-annotator hook` };
+  }
+  const nodeBin = resolveNodeBin();
+  return { command: nodeBin, args: [SERVER_MJS], hookCmd: `"${nodeBin}" "${HOOK_MJS}"` };
+}
+
 function claudeDesktopConfigPath() {
   if (process.platform === 'darwin') {
     return join(homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json');
@@ -374,30 +402,48 @@ function cursorMcpConfigPath() {
   return join(homedir(), '.cursor', 'mcp.json');
 }
 
-function mcpCliPlan(host, { uninstall }) {
-  const nodeBin = resolveNodeBin();
-  if (host === 'claude-desktop') {
-    const file = claudeDesktopConfigPath();
-    return {
-      target: host,
-      kind: 'mcp',
-      action: uninstall ? 'patch-remove' : 'patch-add',
-      file,
-      nodeBin,
-      ok: true,
-      reason: `${uninstall ? 'remove' : 'write'} the MCP entry in Claude Desktop config (${file})`,
-    };
+function vscodeMcpConfigPath() {
+  if (process.platform === 'darwin') {
+    return join(homedir(), 'Library', 'Application Support', 'Code', 'User', 'mcp.json');
   }
-  if (host === 'cursor') {
-    const file = cursorMcpConfigPath();
+  if (process.platform === 'win32') {
+    return join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'Code', 'User', 'mcp.json');
+  }
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Code', 'User', 'mcp.json');
+}
+
+function windsurfMcpConfigPath() {
+  return join(homedir(), '.codeium', 'windsurf', 'mcp_config.json');
+}
+
+function mcpCliPlan(host, { uninstall }) {
+  const mcpSpec = resolveMcpCommandSpec();
+  if (host === 'claude-desktop' || host === 'cursor' || host === 'vscode' || host === 'windsurf') {
+    const file =
+      host === 'claude-desktop'
+        ? claudeDesktopConfigPath()
+        : host === 'cursor'
+          ? cursorMcpConfigPath()
+          : host === 'vscode'
+            ? vscodeMcpConfigPath()
+            : windsurfMcpConfigPath();
+    const label =
+      host === 'claude-desktop'
+        ? 'Claude Desktop'
+        : host === 'cursor'
+          ? 'Cursor'
+          : host === 'vscode'
+            ? 'VS Code'
+            : 'Windsurf';
     return {
       target: host,
       kind: 'mcp',
       action: uninstall ? 'patch-remove' : 'patch-add',
       file,
-      nodeBin,
+      mcpCommand: mcpSpec.command,
+      mcpArgs: mcpSpec.args,
       ok: true,
-      reason: `${uninstall ? 'remove' : 'write'} the MCP entry in Cursor config (${file})`,
+      reason: `${uninstall ? 'remove' : 'write'} the MCP entry in ${label} config (${file})`,
     };
   }
   const binName = host === 'claude' ? 'claude' : 'codex';
@@ -408,15 +454,16 @@ function mcpCliPlan(host, { uninstall }) {
         ? ['mcp', 'remove', '--scope', 'user', MCP_NAME]
         : ['mcp', 'remove', MCP_NAME]
       : host === 'claude'
-        ? ['mcp', 'add', '--scope', 'user', MCP_NAME, '-e', 'VIDEO_ANNOTATOR_MODE=standalone', '--', nodeBin, SERVER_MJS]
-        : ['mcp', 'add', MCP_NAME, '--env', 'VIDEO_ANNOTATOR_MODE=standalone', '--', nodeBin, SERVER_MJS];
+        ? ['mcp', 'add', '--scope', 'user', MCP_NAME, '-e', 'VIDEO_ANNOTATOR_MODE=standalone', '--', mcpSpec.command, ...mcpSpec.args]
+        : ['mcp', 'add', MCP_NAME, '--env', 'VIDEO_ANNOTATOR_MODE=standalone', '--', mcpSpec.command, ...mcpSpec.args];
     return {
       target: host,
       kind: 'mcp',
       action: uninstall ? 'cli-remove' : 'cli-add',
       bin,
       args,
-      nodeBin,
+      mcpCommand: mcpSpec.command,
+      mcpArgs: mcpSpec.args,
       command: quoteCmd([bin, ...args]),
       ok: true,
     };
@@ -427,7 +474,8 @@ function mcpCliPlan(host, { uninstall }) {
     kind: 'mcp',
     action: uninstall ? 'patch-remove' : 'patch-add',
     file,
-    nodeBin,
+    mcpCommand: mcpSpec.command,
+    mcpArgs: mcpSpec.args,
     ok: true,
     reason: `${binName} binary not found on PATH; ${uninstall ? 'remove' : 'write'} the MCP entry in ${file}`,
   };
@@ -454,7 +502,10 @@ function writeTextPreservingMode(file, text) {
   }
 }
 
-function patchClaudeJson(file, { uninstall, includeType = true, nodeBin = resolveNodeBin() }) {
+function patchMcpJson(
+  file,
+  { uninstall, includeType = true, rootKey = 'mcpServers', command = resolveNodeBin(), args = [SERVER_MJS] }
+) {
   let doc = {};
   if (statExists(file)) {
     let raw;
@@ -468,9 +519,9 @@ function patchClaudeJson(file, { uninstall, includeType = true, nodeBin = resolv
       throw new Error(`Refusing to patch ${file}: root is not an object`);
     }
   }
-  const servers = doc.mcpServers;
+  const servers = doc[rootKey];
   if (servers != null && (typeof servers !== 'object' || Array.isArray(servers))) {
-    throw new Error(`Refusing to patch ${file}: mcpServers is not an object`);
+    throw new Error(`Refusing to patch ${file}: ${rootKey} is not an object`);
   }
   if (uninstall) {
     if (!servers || !Object.prototype.hasOwnProperty.call(servers, MCP_NAME)) {
@@ -478,14 +529,14 @@ function patchClaudeJson(file, { uninstall, includeType = true, nodeBin = resolv
     }
     delete servers[MCP_NAME];
   } else {
-    doc.mcpServers = servers || {};
+    doc[rootKey] = servers || {};
     const entry = {
-      command: nodeBin,
-      args: [SERVER_MJS],
+      command,
+      args,
       env: { VIDEO_ANNOTATOR_MODE: 'standalone' },
     };
     if (includeType) entry.type = 'stdio';
-    doc.mcpServers[MCP_NAME] = entry;
+    doc[rootKey][MCP_NAME] = entry;
   }
   writeTextPreservingMode(file, `${JSON.stringify(doc, null, 2)}\n`);
   return { changed: true };
@@ -538,7 +589,7 @@ function stripCodexServer(text) {
   return { eol, body: out.join(eol) };
 }
 
-function patchCodexToml(file, { uninstall, nodeBin = resolveNodeBin() }) {
+function patchCodexToml(file, { uninstall, command = resolveNodeBin(), args = [SERVER_MJS] }) {
   const existed = statExists(file);
   const existing = existed ? readFileSync(file, 'utf8') : '';
   const { eol, body } = stripCodexServer(existing);
@@ -548,10 +599,11 @@ function patchCodexToml(file, { uninstall, nodeBin = resolveNodeBin() }) {
     writeTextPreservingMode(file, body ? `${body}${eol}` : '');
     return { changed: true };
   }
+  const argsToml = args.map((a) => `"${tomlEscape(a)}"`).join(', ');
   const block = [
     '[mcp_servers.video-annotator]',
-    `command = "${tomlEscape(nodeBin)}"`,
-    `args = ["${tomlEscape(SERVER_MJS)}"]`,
+    `command = "${tomlEscape(command)}"`,
+    `args = [${argsToml}]`,
     'tool_timeout_sec = 3600',
     '',
     '[mcp_servers.video-annotator.env]',
@@ -644,12 +696,16 @@ function applyMcp(action) {
   }
   try {
     const uninstall = action.action === 'patch-remove';
+    const command = action.mcpCommand || resolveNodeBin();
+    const args = action.mcpArgs || [SERVER_MJS];
     const result =
       action.target === 'claude'
-        ? patchClaudeJson(action.file, { uninstall, includeType: true, nodeBin: action.nodeBin })
-        : action.target === 'claude-desktop' || action.target === 'cursor'
-          ? patchClaudeJson(action.file, { uninstall, includeType: false, nodeBin: action.nodeBin })
-          : patchCodexToml(action.file, { uninstall, nodeBin: action.nodeBin });
+        ? patchMcpJson(action.file, { uninstall, includeType: true, rootKey: 'mcpServers', command, args })
+        : action.target === 'claude-desktop' || action.target === 'cursor' || action.target === 'windsurf'
+          ? patchMcpJson(action.file, { uninstall, includeType: false, rootKey: 'mcpServers', command, args })
+          : action.target === 'vscode'
+            ? patchMcpJson(action.file, { uninstall, includeType: true, rootKey: 'servers', command, args })
+            : patchCodexToml(action.file, { uninstall, command, args });
     return { ok: true, detail: result.changed ? `updated ${action.file}` : `no change in ${action.file}` };
   } catch (err) {
     return { ok: false, detail: err.message };
@@ -663,19 +719,23 @@ function claudeSettingsPath() {
 function isOurClaudeHookGroup(group) {
   if (!group || typeof group !== 'object' || !Array.isArray(group.hooks)) return false;
   return group.hooks.some(
-    (h) => h && typeof h === 'object' && typeof h.command === 'string' && h.command.includes('pre_invocation_hook.mjs')
+    (h) =>
+      h &&
+      typeof h === 'object' &&
+      typeof h.command === 'string' &&
+      (h.command.includes('pre_invocation_hook.mjs') || h.command.includes('video-annotator hook'))
   );
 }
 
 function planClaudeSettings({ uninstall }) {
   const file = claudeSettingsPath();
-  const nodeBin = resolveNodeBin();
+  const mcpSpec = resolveMcpCommandSpec();
   return {
     target: 'claude',
     kind: 'settings',
     action: uninstall ? 'settings-remove' : 'settings-add',
     file,
-    nodeBin,
+    hookCmd: mcpSpec.hookCmd,
     ok: true,
     reason: uninstall
       ? `remove Video Annotator UserPromptSubmit hook from ${file}`
@@ -683,7 +743,7 @@ function planClaudeSettings({ uninstall }) {
   };
 }
 
-function patchClaudeSettings(file, { uninstall, nodeBin = resolveNodeBin() }) {
+function patchClaudeSettings(file, { uninstall, hookCmd = resolveMcpCommandSpec().hookCmd }) {
   let doc = {};
   if (statExists(file)) {
     try {
@@ -726,7 +786,6 @@ function patchClaudeSettings(file, { uninstall, nodeBin = resolveNodeBin() }) {
   if (!Array.isArray(doc.hooks.UserPromptSubmit)) {
     doc.hooks.UserPromptSubmit = [];
   }
-  const hookCmd = `"${nodeBin}" "${HOOK_MJS}"`;
   const desiredEntry = {
     hooks: [
       {
@@ -822,8 +881,8 @@ function describe(action) {
 
 async function cmdSetup(flags, positionals) {
   const target = positionals[0];
-  if (!target || !['claude', 'claude-desktop', 'codex', 'cursor', 'all'].includes(target)) {
-    fail('setup requires <claude|claude-desktop|codex|cursor|all>. Run video-annotator --help.');
+  if (!target || !['claude', 'claude-desktop', 'codex', 'cursor', 'vscode', 'windsurf', 'all'].includes(target)) {
+    fail('setup requires <claude|claude-desktop|codex|cursor|vscode|windsurf|all>. Run video-annotator --help.');
   }
   if (positionals.length > 1) fail(`Unexpected argument: ${positionals[1]}`);
   const hosts =
@@ -833,6 +892,8 @@ async function cmdSetup(flags, positionals) {
           ...(statExists(dirname(claudeDesktopConfigPath())) ? ['claude-desktop'] : []),
           'codex',
           ...(statExists(dirname(cursorMcpConfigPath())) ? ['cursor'] : []),
+          ...(statExists(dirname(vscodeMcpConfigPath())) ? ['vscode'] : []),
+          ...(statExists(dirname(windsurfMcpConfigPath())) ? ['windsurf'] : []),
         ]
       : [target];
   const dryRun = Boolean(flags['dry-run']);
@@ -858,7 +919,7 @@ async function cmdSetup(flags, positionals) {
         continue;
       }
     }
-    if (host !== 'claude-desktop') {
+    if (host === 'claude' || host === 'codex' || host === 'cursor') {
       actions.push(planSkill(host, { uninstall }));
     }
     actions.push(mcpCliPlan(host, { uninstall }));
@@ -892,7 +953,7 @@ async function cmdSetup(flags, positionals) {
       } else if (action.kind === 'settings') {
         const result = patchClaudeSettings(action.file, {
           uninstall: action.action === 'settings-remove',
-          nodeBin: action.nodeBin,
+          hookCmd: action.hookCmd,
         });
         process.stdout.write(
           `done: ${describe(action)} (${result.changed ? `updated ${action.file}` : `no change in ${action.file}`})\n`
@@ -920,6 +981,10 @@ async function cmdMcp() {
   }
   const { startStdioServer } = await import(pathToFileURL(join(REPO_ROOT, 'mcp_server', 'server.mjs')).href);
   startStdioServer();
+}
+
+async function cmdHook() {
+  await import(pathToFileURL(HOOK_MJS).href);
 }
 
 async function spawnDetachedWorkbench({ port, cwd }) {
@@ -990,6 +1055,7 @@ async function syncHostContextFromCli(hostFlag = '') {
   const rawHost = String(hostFlag || '').trim();
   const claudeEnv = bridge.detectClaudeEnv();
   const cursorEnv = bridge.detectCursorEnv();
+  const ideEnv = bridge.detectIdeEnv();
   const codexEnv =
     rawHost && rawHost !== 'Codex' && rawHost !== 'AI'
       ? { isCodex: false, isCodexDesktop: false, threadId: '', originator: '', host: '' }
@@ -1000,9 +1066,11 @@ async function syncHostContextFromCli(hostFlag = '') {
       ? 'Claude'
       : !codexEnv.threadId && cursorEnv.isCursor
         ? 'Cursor'
-        : codexEnv.isCodex
-          ? 'Codex'
-          : '');
+        : !codexEnv.threadId && ideEnv.isIde
+          ? ideEnv.host
+          : codexEnv.isCodex
+            ? 'Codex'
+            : '');
   const isNonCodex = Boolean(cleanHost && cleanHost !== 'Codex' && cleanHost !== 'AI');
   if (cleanHost === 'Claude') {
     await bridge
@@ -1013,10 +1081,10 @@ async function syncHostContextFromCli(hostFlag = '') {
         terminalApp: claudeEnv.terminalApp,
       })
       .catch(() => {});
-  } else if (cleanHost === 'Cursor') {
+  } else if (cleanHost === 'Cursor' || cleanHost === 'VS Code' || cleanHost === 'Windsurf') {
     await bridge
       .saveHostContext({
-        host: 'Cursor',
+        host: cleanHost,
         threadId: '',
         isDesktop: true,
         terminalApp: '',
@@ -1243,6 +1311,179 @@ async function cmdStatus(positionals) {
   process.stdout.write(`${JSON.stringify({ ok: true, annotations_path: store.path, annotation: updated }, null, 2)}\n`);
 }
 
+async function cmdWatch(flags, positionals) {
+  if (positionals.length > 1) fail(`Unexpected argument: ${positionals[1]}`);
+  let port = 0;
+  if (flags.port != null) {
+    if (!/^\d+$/.test(flags.port)) fail(`--port must be an integer, got ${flags.port}`);
+    port = Number(flags.port);
+    if (port > 65535) fail('--port must be between 0 and 65535.');
+  }
+  let watchDir = resolve(positionals[0] || process.cwd());
+  let dirStat;
+  try {
+    dirStat = statSync(watchDir);
+    watchDir = realpathSync(watchDir);
+  } catch {
+    fail(`Watch directory not found: ${watchDir}`);
+  }
+  if (!dirStat.isDirectory()) fail(`Watch target is not a directory: ${watchDir}`);
+
+  const { VIDEO_EXTS, isSkippedDirName } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'browse.mjs')).href);
+  const { startStandaloneWorkbench, ensureStandaloneWorkbench, openSystemBrowser } = await import(
+    pathToFileURL(join(REPO_ROOT, 'lib', 'workbench_server.mjs')).href
+  );
+  const { codexEnv, claudeEnv, cleanHost, isNonCodex } = await syncHostContextFromCli(flags.host);
+  const preferCodexBrowser = isNonCodex ? false : codexEnv.isCodexDesktop || Boolean(codexEnv.threadId) ? true : null;
+  const hostIsDesktop = cleanHost === 'Claude' ? claudeEnv.isClaudeDesktop || !claudeEnv.isClaudeCode : null;
+  const hostTerminalApp = cleanHost === 'Claude' ? claudeEnv.terminalApp : '';
+
+  const started = await startStandaloneWorkbench({
+    port,
+    host: '127.0.0.1',
+    workspaceRoots: [watchDir],
+    persistState: true,
+    ownerKind: 'cli',
+    hostHint: cleanHost,
+    hostIsDesktop,
+    hostTerminalApp,
+  });
+
+  process.stdout.write(`Video Annotator watch\n`);
+  process.stdout.write(`  Watching: ${watchDir}\n`);
+  process.stdout.write(`  URL:      ${started.url}\n`);
+  process.stdout.write(`  New or re-rendered videos will hot-load automatically (Ctrl+C to stop).\n`);
+
+  let browserLaunched = false;
+  if (!flags['no-open']) {
+    browserLaunched = openSystemBrowser(started.url, {
+      codexThreadId: codexEnv.threadId,
+      preferCodexBrowser,
+    });
+  }
+
+  let lastVideoPath = null;
+  const seenStamps = new Map();
+  const pendingTimers = new Map();
+
+  const isWatchCandidate = (filePath) => {
+    const base = basename(filePath);
+    if (!base || base.startsWith('.') || base.endsWith('_annotated.mp4')) return false;
+    const ext = extname(base).toLowerCase();
+    if (!VIDEO_EXTS.has(ext)) return false;
+    const rel = filePath.slice(watchDir.length).replace(/^[\\/]+/, '');
+    const segs = rel.split(/[\\/]/).filter(Boolean);
+    if (segs.slice(0, -1).some((s) => isSkippedDirName(s))) return false;
+    return true;
+  };
+
+  const handleStableVideo = async (filePath) => {
+    const st = safeRegularFileStat(filePath);
+    if (!st || st.size < 512) return;
+    const stamp = `${st.size}:${Math.trunc(st.mtimeMs)}`;
+    if (seenStamps.get(filePath) === stamp) return;
+    seenStamps.set(filePath, stamp);
+    const parentVideoPath = lastVideoPath && lastVideoPath !== filePath ? lastVideoPath : null;
+    try {
+      const wb = await ensureStandaloneWorkbench({
+        videoPath: filePath,
+        parentVideoPath,
+        workspaceRoots: [watchDir],
+        openBrowser: !flags['no-open'] && !browserLaunched,
+        ownerKind: 'cli',
+        persistState: true,
+        ownedWorkbench: started,
+        codexThreadId: codexEnv.threadId,
+        preferCodexBrowser,
+        hostHint: cleanHost,
+        hostIsDesktop,
+        hostTerminalApp,
+      });
+      if (wb.browserOpened) browserLaunched = true;
+      lastVideoPath = filePath;
+      process.stdout.write(
+        `  [watch] loaded ${basename(filePath)}${parentVideoPath ? ` (A/B parent: ${basename(parentVideoPath)})` : ''} -> ${wb.url}\n`
+      );
+    } catch (err) {
+      process.stderr.write(`  [watch] skipped ${basename(filePath)}: ${err?.message || err}\n`);
+    }
+  };
+
+  const scheduleCheck = (filePath, prevSize = -1) => {
+    if (!isWatchCandidate(filePath)) return;
+    const prev = pendingTimers.get(filePath);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(() => {
+      pendingTimers.delete(filePath);
+      const st = safeRegularFileStat(filePath);
+      if (!st || st.size < 512) return;
+      if (prevSize !== st.size) {
+        scheduleCheck(filePath, st.size);
+        return;
+      }
+      handleStableVideo(filePath);
+    }, 300);
+    pendingTimers.set(filePath, timer);
+  };
+
+  // Seed existing files so only new/updated renders trigger auto-loads
+  const walkWatchDir = (dir, onVideo, depth = 0) => {
+    if (depth > 4) return;
+    let dirents;
+    try { dirents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const d of dirents) {
+      if (!d.name || d.name.startsWith('.') || d.isSymbolicLink()) continue;
+      const full = join(dir, d.name);
+      if (d.isDirectory()) {
+        if (!isSkippedDirName(d.name)) walkWatchDir(full, onVideo, depth + 1);
+      } else if (d.isFile() && isWatchCandidate(full)) {
+        const st = safeRegularFileStat(full);
+        if (st && st.size >= 512) onVideo(full, st);
+      }
+    }
+  };
+  walkWatchDir(watchDir, (full, st) => {
+    seenStamps.set(full, `${st.size}:${Math.trunc(st.mtimeMs)}`);
+  });
+
+  let watcher = null;
+  try {
+    watcher = fsWatch(watchDir, { recursive: true }, (_ev, relName) => {
+      if (!relName) return;
+      scheduleCheck(resolve(watchDir, String(relName)));
+    });
+    watcher.on('error', () => {});
+  } catch {}
+  // Lightweight safety poll catches atomic renames & platforms where recursive fs.watch misses events
+  const pollTimer = setInterval(() => {
+    walkWatchDir(watchDir, (full, st) => {
+      if (seenStamps.get(full) !== `${st.size}:${Math.trunc(st.mtimeMs)}` && !pendingTimers.has(full)) {
+        scheduleCheck(full, st.size);
+      }
+    });
+  }, 750);
+  pollTimer.unref?.();
+
+  let closing = false;
+  const shutdown = () => {
+    if (closing) {
+      process.exit(1);
+      return;
+    }
+    closing = true;
+    for (const t of pendingTimers.values()) clearTimeout(t);
+    pendingTimers.clear();
+    if (watcher) { try { watcher.close(); } catch {} }
+    if (pollTimer) clearInterval(pollTimer);
+    Promise.resolve(started.close()).then(
+      () => process.exit(0),
+      () => process.exit(1)
+    );
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
 const parsed = parseArgs(process.argv.slice(2));
 if (parsed.cmd === 'setup') {
   await cmdSetup(parsed.flags, parsed.positionals);
@@ -1251,6 +1492,10 @@ if (parsed.cmd === 'setup') {
     fail('mcp takes no arguments. Run video-annotator --help.');
   }
   await cmdMcp();
+} else if (parsed.cmd === 'hook') {
+  await cmdHook();
+} else if (parsed.cmd === 'watch') {
+  await cmdWatch(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'wait') {
   await cmdWait(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'list') {
