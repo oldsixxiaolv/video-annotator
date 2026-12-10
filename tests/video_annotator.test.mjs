@@ -2783,9 +2783,9 @@ test('30. Workflow ecosystem glue: npm/server.json, npx-safe setup, watch auto-A
       await new Promise((r) => setTimeout(r, 150));
     }
     assert.ok(watchOut.includes('loaded cut_v2.mp4') && watchOut.includes('A/B parent: cut_v1.mp4'), `watch did not auto-link v1->v2: ${watchOut}`);
-    const { realpathSync } = await import('node:fs');
+    const { canonicalRealpathSync } = await import('../lib/fs_atomic.mjs');
     const v2Doc = new AnnotationStore(wV2, 24).loadDocumentSync();
-    assert.equal(v2Doc.parent_video, realpathSync(wV1));
+    assert.equal(v2Doc.parent_video, canonicalRealpathSync(wV1));
   } finally {
     if (watchChild) {
       const exited = new Promise((r) => watchChild.once('close', r));

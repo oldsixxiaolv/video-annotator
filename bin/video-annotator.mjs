@@ -22,7 +22,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { atomicWriteText, safeRegularFileStat } from '../lib/fs_atomic.mjs';
+import { atomicWriteText, canonicalRealpathSync, safeRegularFileStat } from '../lib/fs_atomic.mjs';
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const SERVER_MJS = join(REPO_ROOT, 'mcp_server', 'server.mjs');
@@ -1323,7 +1323,7 @@ async function cmdWatch(flags, positionals) {
   let dirStat;
   try {
     dirStat = statSync(watchDir);
-    watchDir = realpathSync(watchDir);
+    watchDir = canonicalRealpathSync(watchDir);
   } catch {
     fail(`Watch directory not found: ${watchDir}`);
   }
