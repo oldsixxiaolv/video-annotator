@@ -11,9 +11,7 @@ I was making videos with Remotion and Claude Code, and got tired of pausing, tak
 
 So I built a local workbench for it: pause on the exact frame, draw a box or arrow, write a short note, and send the marked frames straight to your coding agent (**Claude Code**, **Cursor**, **Codex**, **VS Code**, **Windsurf**, or **Antigravity**). Pure Node.js 20+, zero dependencies.
 
-![Video Annotator demo](./assets/demo-live.webp)
-
-*[Watch full 1080p MP4 demo](https://github.com/oldsixxiaolv/video-annotator/releases/latest/download/VideoAnnotator_Codex_Demo_EN.mp4)*
+https://github.com/user-attachments/assets/149b8aca-daa7-4820-a04a-797a602a0047
 
 ## Try it in one command
 
@@ -66,6 +64,7 @@ Restart once (pass `--uninstall` anytime to remove cleanly).
 | `←` `→` or `,` `.` | Step ±1 frame (`Shift` = ±5) |
 | `J` / `L` | Back 1s / Speed `1× → 4×` |
 | `B` / `G` / `A` / `P` / `E` | Box / Target box / Arrow / Pen / Eyedropper |
+| `Shift + G` | Toggle 12×12 fine alignment grid (`Shift` drag to snap) |
 | `I` / `O` / `X` | Set In / Out / Clear range |
 | `[` `]` / `Shift+[` `]` / `C` | Prev/Next note / Prev/Next cut / Toggle A/B |
 | `Wheel` / `Pinch` / `=` `-` `\` | Zoom timeline / Reset `1×` |

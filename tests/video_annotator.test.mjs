@@ -1541,7 +1541,7 @@ test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and 
     assert.equal(existsSync(join(REPO_ROOT, 'hooks', 'hooks.json')), false, 'hooks/hooks.json would trigger Antigravity strict warning');
 
     const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8'));
-    assert.equal(pkg.bin['video-annotator'], './bin/video-annotator.mjs');
+    assert.equal(pkg.bin['video-annotator'], 'bin/video-annotator.mjs');
 
     const claudePlugin = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'plugin.json'), 'utf-8'));
     const claudeMarket = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'marketplace.json'), 'utf-8'));

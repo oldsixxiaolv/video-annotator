@@ -77,7 +77,11 @@ class CdpClient {
       const sock = netConnect(Number(u.port), u.hostname);
       const key = randomBytes(16).toString('base64');
       let handshake = Buffer.alloc(0);
-      const onError = (err) => rejectClient(err);
+      const timer = setTimeout(() => {
+        sock.destroy();
+        rejectClient(new Error('CDP WebSocket handshake timeout'));
+      }, 15000);
+      const onError = (err) => { clearTimeout(timer); rejectClient(err); };
       sock.once('error', onError);
       sock.on('connect', () => {
         sock.write(
@@ -93,6 +97,7 @@ class CdpClient {
         handshake = Buffer.concat([handshake, chunk]);
         const idx = handshake.indexOf('\r\n\r\n');
         if (idx === -1) return;
+        clearTimeout(timer);
         sock.off('data', onHandshake);
         sock.off('error', onError);
         const hdr = handshake.subarray(0, idx).toString('utf8');

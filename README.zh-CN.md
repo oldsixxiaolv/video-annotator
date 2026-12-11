@@ -11,9 +11,7 @@
 
 于是写了这个纯本地工作台：停在具体某一帧，直接画框或箭头写下意见，把带标注的帧发给你的 AI 编程工具（**Claude Code**、**Cursor**、**Codex**、**VS Code**、**Windsurf** 或 **Antigravity**）。纯 Node.js 20+，零依赖。
 
-![Video Annotator 演示](./assets/demo-live.webp)
-
-*[查看完整 1080p MP4 演示视频](https://github.com/oldsixxiaolv/video-annotator/releases/latest/download/VideoAnnotator_Codex_Demo_EN.mp4)*
+https://github.com/user-attachments/assets/149b8aca-daa7-4820-a04a-797a602a0047
 
 ## 一条命令上手
 
@@ -66,6 +64,7 @@ npx video-annotator setup cursor          # Cursor（~/.cursor/mcp.json）
 | `←` `→` 或 `,` `.` | 前进 / 后退 1 帧（按住 `Shift` 为 ±5 帧） |
 | `J` / `L` | 后退 1 秒 / 倍速 `1× → 4×` |
 | `B` / `G` / `A` / `P` / `E` | 框选 / 目标位框 / 箭头 / 画笔 / 吸管 |
+| `Shift + G` | 切换 12×12 精细对齐网格（按住 `Shift` 拖动吸附） |
 | `I` / `O` / `X` | 设入点 / 出点 / 清除区间 |
 | `[` `]` / `Shift+[` `]` / `C` | 上/下一条批注 / 上/下一镜 / 切换 A/B |
 | `滚轮` / `捏合` / `=` `-` `\` | 缩放时间轴 / 复位 `1×` |
