@@ -26,15 +26,15 @@ npx video-annotator open ./demo.mp4
 ### Connect to Claude Code or Cursor
 
 ```bash
-npx video-annotator setup claude          # Claude Code (MCP + skill + UserPromptSubmit hook)
+npx video-annotator setup claude          # Claude Code (MCP + UserPromptSubmit hook)
 npx video-annotator setup claude-desktop  # Claude Desktop
-npx video-annotator setup cursor          # Cursor (~/.cursor/mcp.json + skill)
+npx video-annotator setup cursor          # Cursor (~/.cursor/mcp.json)
 ```
 
 [![Install in Cursor](https://img.shields.io/badge/Cursor-Install_MCP-000000?style=flat-square&logo=cursor&logoColor=white)](cursor://anysphere.cursor-deeplink/mcp/install?name=video-annotator&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19)
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%3A%2522video-annotator%2522%2C%2522command%2522%3A%2522npx%2522%2C%2522args%2522%3A%255B%2522-y%2522%2C%2522video-annotator%2522%2C%2522mcp%2522%255D%2C%2522env%2522%3A%257B%2522VIDEO_ANNOTATOR_MODE%2522%3A%2522standalone%2522%257D%257D)
 
-Restart once (pass `--uninstall` anytime to remove cleanly). Or install only the agent skill via `npx skills add oldsixxiaolv/video-annotator`.
+Restart once (pass `--uninstall` anytime to remove cleanly).
 
 <details>
 <summary>Other editors (Codex, VS Code, Windsurf, Antigravity, local clone)</summary>
@@ -79,7 +79,7 @@ Restart once (pass `--uninstall` anytime to remove cleanly). Or install only the
 - **When an MCP call is waiting** (`open_video_annotator` with `wait_for_submit`): clicking **Send** returns your notes directly over stdio MCP. No clipboard, no OS automation, no system permissions.
 - **When no MCP call is waiting:** clicking **Send** copies the formatted notes to your clipboard and switches focus to your host app (or opens a `codex://` thread link in Codex).
   - If you want the workbench to also paste (`⌘V`) or press `Return` automatically on macOS, it checks `NSWorkspace.frontmostApplication.bundleIdentifier` first so keystrokes only fire when the target app (Claude, Cursor, Codex, VS Code, Windsurf, or your terminal) is actually in front.
-  - **How to turn it off:** you don't have to grant Accessibility at all. Decline or revoke it in *System Settings → Privacy & Security → Accessibility*, or keep the dropdown on **Prefill** and paste manually. In Claude Code, the `UserPromptSubmit` hook also injects open notes automatically with zero OS permissions.
+  - **How to turn it off:** you don't have to grant Accessibility at all — or set `VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION=1` to disable all OS keystroke automation. Decline or revoke it in *System Settings → Privacy & Security → Accessibility*, or keep the dropdown on **Prefill** and paste manually. In Claude Code, the `UserPromptSubmit` hook also injects open notes automatically with zero OS permissions.
 
 ## Notes
 

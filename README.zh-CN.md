@@ -26,15 +26,15 @@ npx video-annotator open ./demo.mp4
 ### 接入 Claude Code 或 Cursor
 
 ```bash
-npx video-annotator setup claude          # Claude Code（MCP + skill + UserPromptSubmit Hook）
+npx video-annotator setup claude          # Claude Code（MCP + UserPromptSubmit Hook）
 npx video-annotator setup claude-desktop  # Claude 桌面端
-npx video-annotator setup cursor          # Cursor（~/.cursor/mcp.json + skill）
+npx video-annotator setup cursor          # Cursor（~/.cursor/mcp.json）
 ```
 
 [![Install in Cursor](https://img.shields.io/badge/Cursor-一键安装_MCP-000000?style=flat-square&logo=cursor&logoColor=white)](cursor://anysphere.cursor-deeplink/mcp/install?name=video-annotator&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19)
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-一键安装_MCP-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%3A%2522video-annotator%2522%2C%2522command%2522%3A%2522npx%2522%2C%2522args%2522%3A%255B%2522-y%2522%2C%2522video-annotator%2522%2C%2522mcp%2522%255D%2C%2522env%2522%3A%257B%2522VIDEO_ANNOTATOR_MODE%2522%3A%2522standalone%2522%257D%257D)
 
-装完重启一次即可（随时加 `--uninstall` 干净卸载）。只想装 Agent Skill 可以用 `npx skills add oldsixxiaolv/video-annotator`。
+装完重启一次即可（随时加 `--uninstall` 干净卸载）。
 
 <details>
 <summary>其他客户端（Codex / VS Code / Windsurf / Antigravity / 本地克隆）</summary>
@@ -79,7 +79,7 @@ npx video-annotator setup cursor          # Cursor（~/.cursor/mcp.json + skill�
 - **MCP 正在等待提交时**（`open_video_annotator` 开启 `wait_for_submit`）：点「发送」会直接通过 stdio MCP 返回批注，**不碰剪贴板、不做系统按键模拟、不需要任何系统权限**。
 - **没有等待中的 MCP 调用时：** 点「发送」会把整理好的批注写入剪贴板，并切换焦点到目标客户端（Codex 走 `codex://` 线程深链）。
   - 如果希望 macOS 上同时自动粘贴（`⌘V`）或自动按回车，程序会先校验 `NSWorkspace.frontmostApplication.bundleIdentifier`，确认前台确实是目标应用（Claude、Cursor、Codex、VS Code、Windsurf 或终端）后才发送按键，不会误发到其他窗口。
-  - **如何关闭：** 你完全可以不授予「辅助功能」权限（或在 *系统设置 → 隐私与安全性 → 辅助功能* 随时关闭）。关闭后工作台依然会自动复制提示词到剪贴板，手动按 `⌘V` 即可；Claude Code 下的 `UserPromptSubmit` Hook 也会在零系统权限下自动注入待改批注。
+  - **如何关闭：** 你完全可以不授予「辅助功能」权限（或在 *系统设置 → 隐私与安全性 → 辅助功能* 随时关闭），也可通过设置 `VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION=1` 全局关闭所有系统按键模拟。关闭后工作台依然会自动复制提示词到剪贴板，手动按 `⌘V` 即可；Claude Code 下的 `UserPromptSubmit` Hook 也会在零系统权限下自动注入待改批注。
 
 ## 说明
 

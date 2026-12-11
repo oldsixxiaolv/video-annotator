@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.9.4
+### English
+- **Standalone Access Token & OS Automation Kill-Switch**: standalone loopback workbench now generates a per-launch 48-hex-char access token (`#token=...` stripped from URL bar, `X-Sidecar-Token` + `HttpOnly; SameSite=Strict` `va_token` cookie; unauthenticated `/api/*` requests return HTTP `401`). Added `VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION=1` to disable all OS keystroke automation.
+- **Non-Black Labeled Filmstrips, Outside-Box Diff Metrics & v2 Parent Inheritance**: fixed PTS-desync black tiles in 4-frame filmstrips and 3-panel `diff_path` strips (`trim=end_frame=1,setpts=PTS-STARTPTS`), added zero-dependency 5×7 pixel-font frame badges (`F<n> <sec>`), added inside-vs-outside box `diff_metrics` (`unintended_outside_change`), and made `extract_annotation_frames(video_path=v2, compare_with_previous=true)` natively inherit linked `parent_video` annotations when `v2` has none.
+- **VFR Frame-Step, 12×12 Alignment Grid & Auto-QC Calibration**: fixed forward single-frame stepping stalling on VFR clips (frame midpoint + `rVFC` + `seeked` nudge), added toggleable 12×12 fine grid (`Shift+G`, `Shift`-snap), tightened black/freeze thresholds (`pic_th=0.99:pix_th=0.05`, `3.0s`), and surfaced brief head/tail black (`<1.2s`) as `info` so broken frame-0 black is never hidden.
+- **Executable Contracts & Schema Parity**: added `npm run lint` (`scripts/lint_contracts.mjs`) in CI to enforce manifest versions, MCP schema defaults (`QC_DEFAULTS`, `EXPORT_FORMATS`, `ANNOTATION_STATUSES`), forward-compatible unknown-field preservation in `AnnotationStore`, and pruned redundant agent prose (`-97.7%`).
+
+### 中文
+- **本地工作台访问口令与系统按键总开关**：Standalone 模式每次启动随机生成 48 位 hex 访问口令（URL `#token=` 注入后立即抹除，改用 `X-Sidecar-Token` 与 `HttpOnly; SameSite=Strict` Cookie，未授权请求 `/api/*` 返回 `401`）；新增 `VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION=1` 全局关闭模拟按键。
+- **四格胶片条非黑修复、帧号标注、框外误改检测与 v2 父批注继承**：修复多路 `-ss` 拼接因 PTS 偏移导致的黑图，内置零依赖 5×7 像素字体印制帧号/秒数；`compare_with_previous=true` 新增框内/框外像素变化率 `diff_metrics`（识别误改画面其他区域），且对尚无批注的 `v2` 自动继承已关联 `parent_video` 的批注完成比对。
+- **VFR 右向单帧步进修复、12×12 精细网格与 Auto-QC 校准**：修复 VFR 视频按右方向键卡死在当前帧的问题；新增 12×12 精细对齐网格（`Shift+G`、`Shift` 吸附）；收紧黑帧/静帧阈值（`pic_th=0.99:pix_th=0.05`、`3.0s`），并将片头片尾 `<1.2s` 短黑帧标记为 `info`（不误报红警也不藏掉第一帧黑屏）。
+- **可执行合同校验与精简提示词**：新增 `npm run lint`（`scripts/lint_contracts.mjs`）接入 CI，统一代码常量与 MCP Schema 默认值、保护 `AnnotationStore` 未知字段前向兼容，并依据盲测消融裁剪 97.7% 冗余 Agent 提示文本。
+
 ## v0.9.3
 ### English
 - **Reliable macOS Composer Delivery (Claude Desktop, Cursor, VS Code, Windsurf)**: switched to LaunchServices `open -b` for cross-Space activation, enabled Electron `AXManualAccessibility` to focus the bottom chat composer `AXTextArea` while explicitly excluding Monaco code editors, terminals, and search fields, and made delivery status synchronous and honest (falls back to a clear clipboard toast instead of falsely reporting "Sent").

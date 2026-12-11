@@ -1,6 +1,6 @@
 {
   "name": "video-annotator",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "Frame-accurate video annotation workbench: draw boxes and arrows, compare A/B cuts, and send the marked frames to the agent.",
   "author": {
     "name": "oldsixxiaolv",
