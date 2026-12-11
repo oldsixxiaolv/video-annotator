@@ -799,6 +799,7 @@
             <button id="btnToolPen" title="自由画笔圈点/涂鸦 (P)">✎ 画笔</button>
             <button id="btnToolEye" title="吸管取画面颜色色号 (E)">💧</button>
           </div>
+          <button class="chip-toggle" id="btnGridMode" title="精调网格：自动 / 12×12 细网格 / 3×3 三分线 / 关（拖动按住 Shift 吸附）">⊞ 网格</button>
           <button class="chip-toggle" id="btnRefAttach" title="附带参考图（也可在输入框直接 Cmd/Ctrl+V 粘贴）">🖼</button>
           <input id="refFileInput" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" />
           <button class="chip-toggle" id="btnSpanToggle" title="标起止时间段 (I/O)">+ 时间段</button>
@@ -953,6 +954,12 @@ const I18N = {
     toolArrowTitle: '拖拽画箭头 (A)',
     toolPenTitle: '自由画笔圈点/涂鸦 (P)',
     toolEyeTitle: '吸管取画面颜色色号 (E)',
+    gridAuto: '⊞ 细网格',
+    gridFine: '⊞ 12×12',
+    gridThirds: '⊞ 3×3',
+    gridOff: '⊞ 关',
+    gridTitle: '切换画面精调网格（自动画框显示 / 12×12 细网格 / 3×3 三分线 / 关，拖动按 Shift 吸附，快捷键 Shift+G）',
+    gridSwitched: (m) => `精调网格：${m}`,
     refAttachTitle: '附带参考图（也可在输入框直接 Cmd/Ctrl+V 粘贴）',
     refUploaded: (name) => `已附带参考图：${name}`,
     refUploadFail: (msg) => `参考图上传失败：${msg}`,
@@ -961,8 +968,10 @@ const I18N = {
     moveNeedSource: '已画红框！再拖一次画出绿色目标位置',
     qcBtn: '体检',
     qcScanning: '体检中…',
-    qcTitle: '自动视频体检（黑帧 / 冻帧 / 静音 / 响度 / 切镜）',
-    qcClean: '✓ 体检全部通过（无黑帧、冻帧或异常静音）',
+    qcTitle: '自动视频体检（中段闪黑 / 长时静止 / 静音 / 响度 / 切镜）',
+    qcClean: '✓ 体检全部通过（无中段闪黑、异常静音或响度告警）',
+    qcAdvisory: '提示：仅作辅助排查，刻意暗场转场或静态定格点右侧 × 忽略即可',
+    qcDismissTitle: '忽略此条体检提示',
     qcNoAudio: '无音轨',
     qcScenes: (n) => `${n} 切镜`,
     qcLoudness: (lufs, pk) => `${lufs} LUFS${pk !== null ? ` · 峰值 ${pk} dBTP` : ''}`,
@@ -971,8 +980,8 @@ const I18N = {
     qcToNote: '+ 批注',
     qcAddedNote: '已将该体检问题转为待改批注',
     qcFail: (msg) => `自动体检失败：${msg}`,
-    qcKindBlack: '黑帧',
-    qcKindFreeze: '冻帧',
+    qcKindBlack: '闪黑',
+    qcKindFreeze: '静止',
     qcKindSilence: '静音',
     qcKindLoudness: '响度',
     qcNoScenes: '未检测到切镜点（请先点顶栏「体检」）',
@@ -1197,6 +1206,12 @@ const I18N = {
     toolArrowTitle: 'Drag to draw arrow (A)',
     toolPenTitle: 'Freehand pen sketch (P)',
     toolEyeTitle: 'Eyedropper — sample pixel color from video (E)',
+    gridAuto: '⊞ Fine Grid',
+    gridFine: '⊞ 12×12',
+    gridThirds: '⊞ 3×3',
+    gridOff: '⊞ Off',
+    gridTitle: 'Precision alignment grid (Auto on box draw / 12×12 fine / 3×3 thirds / Off; hold Shift to snap; Shift+G)',
+    gridSwitched: (m) => `Alignment grid: ${m}`,
     refAttachTitle: 'Attach reference image (or paste with Cmd/Ctrl+V in note box)',
     refUploaded: (name) => `Attached reference: ${name}`,
     refUploadFail: (msg) => `Reference upload failed: ${msg}`,
@@ -1205,8 +1220,10 @@ const I18N = {
     moveNeedSource: 'Source box set! Drag again to place the green destination box',
     qcBtn: 'QC',
     qcScanning: 'QC…',
-    qcTitle: 'Auto Video QC (black frames / freezes / silence / loudness / scene cuts)',
-    qcClean: '✓ QC passed (no black frames, freezes, or silence gaps)',
+    qcTitle: 'Auto Video QC (mid-video black flashes / static holds / silence / loudness / scene cuts)',
+    qcClean: '✓ QC passed (no mid-video black flashes, silence gaps, or loudness alerts)',
+    qcAdvisory: 'Advisory hints only — click × to dismiss intentional fades or static title holds',
+    qcDismissTitle: 'Dismiss this QC hint',
     qcNoAudio: 'No audio',
     qcScenes: (n) => `${n} cuts`,
     qcLoudness: (lufs, pk) => `${lufs} LUFS${pk !== null ? ` · Peak ${pk} dBTP` : ''}`,
@@ -1216,7 +1233,7 @@ const I18N = {
     qcAddedNote: 'Converted QC finding into an open annotation',
     qcFail: (msg) => `Auto-QC failed: ${msg}`,
     qcKindBlack: 'Black',
-    qcKindFreeze: 'Freeze',
+    qcKindFreeze: 'Static',
     qcKindSilence: 'Silence',
     qcKindLoudness: 'Loudness',
     qcNoScenes: 'No scene cuts loaded (click QC first)',
@@ -1400,7 +1417,7 @@ const liveDot = $('liveDot'), sessionSelect = $('sessionSelect'), btnOpenPicker 
   corruptBanner = $('corruptBanner'), parentReviewBanner = $('parentReviewBanner'), toastEl = $('toast');
 // Composer & Comments Rail
 const composerTc = $('composerTc'), btnToolBox = $('btnToolBox'), btnToolMove = $('btnToolMove'), btnToolArrow = $('btnToolArrow'),
-  btnToolPen = $('btnToolPen'), btnToolEye = $('btnToolEye'), btnRefAttach = $('btnRefAttach'), refFileInput = $('refFileInput'),
+  btnToolPen = $('btnToolPen'), btnToolEye = $('btnToolEye'), btnGridMode = $('btnGridMode'), btnRefAttach = $('btnRefAttach'), refFileInput = $('refFileInput'),
   refPreviewRow = $('refPreviewRow'), refPreviewThumb = $('refPreviewThumb'), refPreviewName = $('refPreviewName'), btnRemoveRef = $('btnRemoveRef'),
   btnQc = $('btnQc'), qcBtnLabel = $('qcBtnLabel'), qcPanel = $('qcPanel'),
   btnSpanToggle = $('btnSpanToggle'), btnClearSelection = $('btnClearSelection'), commentInput = $('commentInput'),
@@ -1485,6 +1502,14 @@ let draftBox = null, draftBoxFrame = null, draftTargetBox = null, draftTargetBox
 let draftArrow = null, draftArrowFrame = null, draftStrokes = [], draftStrokesFrame = null, activePenStroke = null;
 let draftColorSample = null, draftRefImage = null, draftRefPreviewUrl = '';
 let qcReport = null, qcSid = null, qcInFlight = false, qcPanelOpen = false;
+const qcDismissedIds = new Set();
+let gridMode = (() => {
+  try {
+    const v = localStorage.getItem('va.gridMode');
+    return ['auto', 'fine', 'thirds', 'off'].includes(v) ? v : 'auto';
+  } catch { return 'auto'; }
+})();
+let hoverOverlayPt = null;
 let spanStart = null, spanEnd = null;
 let boxDragging = false, dragOrigin = null, dragPointerId = null, dragEditMode = null;
 
@@ -1506,8 +1531,21 @@ let singleKeyShortcutsEnabled = (() => {
 })();
 
 // ── Helpers & API Client ────────────────────────────────────────────
+const INITIAL_SIDECAR_TOKEN = (() => {
+  const fromQuery = new URLSearchParams(window.location.search).get('token') || '';
+  if (fromQuery) return fromQuery;
+  const hash = String(window.location.hash || '').replace(/^#/, '');
+  const fromHash = new URLSearchParams(hash).get('token') || '';
+  if (fromHash && window.history?.replaceState) {
+    try {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    } catch {}
+  }
+  return fromHash;
+})();
+
 function getSidecarToken() {
-  return new URLSearchParams(window.location.search).get('token') || '';
+  return INITIAL_SIDECAR_TOKEN || new URLSearchParams(window.location.search).get('token') || '';
 }
 
 const BLOB_VIDEO_MAX_BYTES = 16 * 1024 * 1024; // <=16 MiB browser-native loads via 2 MiB chunks into RAM Blob (0 sockets!)
@@ -1867,7 +1905,7 @@ function apiFetch(url, options = {}) {
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const tok = getSidecarToken();
   if (tok && !headers.has('X-Sidecar-Token')) headers.set('X-Sidecar-Token', tok);
-  const invoke = (opts) => (sidecarMode ? window.sidecar.fetch(url, opts) : fetch(url, opts));
+  const invoke = (opts) => (sidecarMode ? window.sidecar.fetch(url, opts) : fetch(url, { credentials: 'same-origin', ...opts }));
   const { signal, cleanup } = createRequestSignal(rest.signal, timeoutMs);
   return invoke({ ...rest, headers, ...(signal ? { signal } : {}) }).finally(cleanup);
 }
@@ -1878,7 +1916,7 @@ async function apiFetchBuffer(url, options = {}) {
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const tok = getSidecarToken();
   if (tok && !headers.has('X-Sidecar-Token')) headers.set('X-Sidecar-Token', tok);
-  const invoke = (opts) => (sidecarMode ? window.sidecar.fetch(url, opts) : fetch(url, opts));
+  const invoke = (opts) => (sidecarMode ? window.sidecar.fetch(url, opts) : fetch(url, { credentials: 'same-origin', ...opts }));
   const { signal, cleanup } = createRequestSignal(rest.signal, timeoutMs);
   try {
     const res = await invoke({ ...rest, headers, ...(signal ? { signal } : {}) });
@@ -1915,17 +1953,53 @@ function fmtTime(sec) {
 }
 
 let decodedMediaTime = null;
+let pendingFrameStep = null;
+let frameStepSeq = 0;
+
+function maybeResolvePendingFrameStep(actualMediaTime) {
+  const st = pendingFrameStep;
+  if (!st || !player.paused) return;
+  const dur = player.duration || meta.duration || 0;
+  const fps = meta.fps || 30;
+  const eps = 1e-4;
+  const moved =
+    st.dir > 0 ? actualMediaTime > st.fromTime + eps : actualMediaTime < st.fromTime - eps;
+  if (moved || st.attempt >= 12) {
+    pendingFrameStep = null;
+    updateTimelineVisual();
+    return;
+  }
+  const nextTarget = st.targetTime + (st.dir / fps);
+  if ((st.dir > 0 && dur > 0 && nextTarget >= dur - 1e-3) || (st.dir < 0 && nextTarget <= 0)) {
+    pendingFrameStep = null;
+    updateTimelineVisual();
+    return;
+  }
+  st.attempt += 1;
+  st.targetTime = nextTarget;
+  decodedMediaTime = null;
+  lastPlayheadSec = nextTarget;
+  try { player.currentTime = nextTarget; } catch { pendingFrameStep = null; }
+  syncCompareTime(true);
+  updateTimelineVisual();
+}
+
 if (typeof player.requestVideoFrameCallback === 'function') {
   const onDecodedFrame = (_now, frameMeta) => {
     if (frameMeta && Number.isFinite(frameMeta.mediaTime)) {
       decodedMediaTime = frameMeta.mediaTime;
+      if (pendingFrameStep) {
+        maybeResolvePendingFrameStep(frameMeta.mediaTime);
+      } else if (player.paused) {
+        updateTimelineVisual();
+      }
     }
     player.requestVideoFrameCallback(onDecodedFrame);
   };
   player.requestVideoFrameCallback(onDecodedFrame);
 }
 player.addEventListener('seeking', () => { decodedMediaTime = null; });
-player.addEventListener('emptied', () => { decodedMediaTime = null; });
+player.addEventListener('emptied', () => { decodedMediaTime = null; pendingFrameStep = null; });
 
 function currentMediaTime() {
   if (player.paused && decodedMediaTime !== null && Math.abs(decodedMediaTime - (player.currentTime || 0)) < 0.25) {
@@ -1990,9 +2064,11 @@ function setPlaybackSpeed(rate, updateBase = true) {
   btnSpeedCycle.textContent = `${rate}×`;
 }
 
-function seekToTime(sec, { ensureVisible = false, centerView = false } = {}) {
+function seekToTime(sec, { ensureVisible = false, centerView = false, keepPendingStep = false } = {}) {
   const dur = player.duration || meta.duration || 0;
   const clamped = dur > 0 ? Math.min(dur, Math.max(0, sec)) : Math.max(0, sec);
+  if (!keepPendingStep) pendingFrameStep = null;
+  decodedMediaTime = null;
   if (ensureVisible) {
     userViewLock = false;
     ensureTimeInView(clamped, dur, centerView);
@@ -2003,14 +2079,39 @@ function seekToTime(sec, { ensureVisible = false, centerView = false } = {}) {
   updateTimelineVisual();
 }
 
-function seekToFrame(frameIdx) {
+function seekToFrame(frameIdx, opts = {}) {
   player.pause();
   const fps = meta.fps || 30;
-  seekToTime((Math.max(0, frameIdx) + 0.05) / fps, { ensureVisible: true });
+  // Land at frame midpoint (+0.5 / fps) for +/-50% PTS tolerance on both CFR and VFR videos.
+  seekToTime((Math.max(0, frameIdx) + 0.5) / fps, { ensureVisible: true, ...opts });
 }
 
 function stepFrame(delta) {
-  seekToFrame(Math.max(0, currentFrameIndex() + delta));
+  player.pause();
+  const fps = meta.fps || 30;
+  const dur = player.duration || meta.duration || 0;
+  const prevDecoded = decodedMediaTime;
+  const curMedia = currentMediaTime();
+  const curPt = player.currentTime || 0;
+  // Always advance monotonically even on rapid clicks or VFR gaps where decodedMediaTime lagged behind.
+  const baseSec =
+    delta > 0 ? Math.max(curMedia, curPt) : delta < 0 ? Math.min(curMedia, curPt) : curMedia;
+  const curFrame = Math.floor(baseSec * fps + 1e-4);
+  const maxFrame = dur > 0 ? Math.max(0, Math.ceil(dur * fps) - 1) : curFrame + Math.max(0, delta);
+  const targetFrame = Math.min(maxFrame, Math.max(0, curFrame + delta));
+  const targetTime = dur > 0 ? Math.min(Math.max(0, dur - 1e-3), (targetFrame + 0.5) / fps) : (targetFrame + 0.5) / fps;
+  if (Math.abs(delta) === 1 && prevDecoded !== null) {
+    pendingFrameStep = {
+      seq: ++frameStepSeq,
+      dir: delta > 0 ? 1 : -1,
+      fromTime: prevDecoded,
+      targetTime,
+      attempt: 0,
+    };
+  } else {
+    pendingFrameStep = null;
+  }
+  seekToTime(targetTime, { ensureVisible: true, keepPendingStep: Boolean(pendingFrameStep) });
 }
 
 function stepSeconds(deltaSec) {
@@ -2089,6 +2190,7 @@ function hasAnyDraftShape() {
 }
 
 player.addEventListener('play', () => {
+  pendingFrameStep = null;
   syncTransportUI();
   if (!(loopRangeEnabled && getActiveLoopSpan())) activeId = null;
   if (!editingId && spanStart === null && hasAnyDraftShape()) {
@@ -2123,6 +2225,15 @@ player.addEventListener('seeked', () => {
   syncCompareTime(true);
   clearStaleDraftOnNavigate();
   updateTimelineVisual();
+  if (pendingFrameStep && player.paused) {
+    const seqSnap = pendingFrameStep.seq;
+    const attemptSnap = pendingFrameStep.attempt;
+    setTimeout(() => {
+      if (pendingFrameStep && pendingFrameStep.seq === seqSnap && pendingFrameStep.attempt === attemptSnap && player.paused) {
+        maybeResolvePendingFrameStep(decodedMediaTime !== null ? decodedMediaTime : pendingFrameStep.fromTime);
+      }
+    }, 45);
+  }
 });
 player.addEventListener('timeupdate', () => {
   if (player.paused) updateTimelineVisual();
@@ -2934,14 +3045,112 @@ function drawStrokes(strokes, fallbackColor = '#f97316') {
   ctx.restore();
 }
 
+function drawAlignmentGrid(mode, activeGuideBox = null, cursorPt = null) {
+  const showGrid =
+    mode === 'fine' ||
+    mode === 'thirds' ||
+    (mode === 'auto' &&
+      (boxDragging ||
+        Boolean(draftBox || draftTargetBox) ||
+        (hoverOverlayPt && (drawTool === 'box' || drawTool === 'move'))));
+  if (!showGrid) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = overlay.width, h = overlay.height;
+  if (w < 40 || h < 40) return;
+  const divs = mode === 'thirds' ? 3 : 12;
+  const vw = meta.width || Math.round(w / dpr) || 1920;
+  const vh = meta.height || Math.round(h / dpr) || 1080;
+
+  ctx.save();
+  // 1. Fine 12x12 subdivisions (with dark under-stroke for contrast on both light & dark footage)
+  if (divs === 12) {
+    ctx.lineWidth = 1 * dpr;
+    for (let i = 1; i < 12; i++) {
+      if (i % 4 === 0 || i === 6) continue;
+      const x = Math.round((w * i) / 12) + 0.5;
+      const y = Math.round((h * i) / 12) + 0.5;
+      ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+  }
+  // 2. Major 3x3 rule-of-thirds lines
+  ctx.lineWidth = 1.2 * dpr;
+  for (const frac of [1 / 3, 2 / 3]) {
+    const x = Math.round(w * frac) + 0.5;
+    const y = Math.round(h * frac) + 0.5;
+    ctx.strokeStyle = 'rgba(0,0,0,0.32)';
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+  // 3. Center 50% crosshair
+  ctx.save();
+  ctx.setLineDash([5 * dpr, 4 * dpr]);
+  ctx.strokeStyle = 'rgba(56,189,248,0.52)';
+  ctx.lineWidth = 1.2 * dpr;
+  const cx = Math.round(w * 0.5) + 0.5, cy = Math.round(h * 0.5) + 0.5;
+  ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.moveTo(0, cy); ctx.lineTo(w, cy); ctx.stroke();
+  ctx.restore();
+
+  // 4. Pixel ruler ticks on top & left edges when fine grid is active
+  if (divs === 12 && w >= 240 * dpr) {
+    ctx.font = `500 ${9.5 * dpr}px ui-monospace, Menlo, monospace`;
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    for (const f of [0.25, 0.5, 0.75]) {
+      const tx = Math.round(w * f);
+      const ty = Math.round(h * f);
+      ctx.fillText(`${Math.round(vw * f)}`, tx + 3 * dpr, 11 * dpr);
+      ctx.fillText(`${Math.round(vh * f)}`, 4 * dpr, ty - 3 * dpr);
+    }
+  }
+
+  // 5. Full-frame guide lines + exact pixel HUD pill while dragging or hovering Box/Move
+  const pt = cursorPt || (activeGuideBox ? { x: activeGuideBox.x, y: activeGuideBox.y } : null);
+  if (pt && (boxDragging || (hoverOverlayPt && (drawTool === 'box' || drawTool === 'move')))) {
+    const px = Math.round(pt.x * w) + 0.5;
+    const py = Math.round(pt.y * h) + 0.5;
+    ctx.save();
+    ctx.setLineDash([3 * dpr, 3 * dpr]);
+    ctx.strokeStyle = 'rgba(147,197,253,0.55)';
+    ctx.lineWidth = 1 * dpr;
+    ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.moveTo(0, py); ctx.lineTo(w, py); ctx.stroke();
+    ctx.restore();
+    const hud = activeGuideBox && activeGuideBox.w > 0.002 && activeGuideBox.h > 0.002
+      ? `x:${Math.round(activeGuideBox.x * vw)} y:${Math.round(activeGuideBox.y * vh)} · ${Math.round(activeGuideBox.w * vw)}×${Math.round(activeGuideBox.h * vh)}px`
+      : `x:${Math.round(pt.x * vw)} y:${Math.round(pt.y * vh)}px`;
+    ctx.font = `600 ${10.5 * dpr}px ui-monospace, Menlo, monospace`;
+    const pad = 6 * dpr;
+    const tw = ctx.measureText(hud).width + pad * 2;
+    const th = 18 * dpr;
+    const hx = Math.min(w - tw - 6 * dpr, Math.max(6 * dpr, px + 10 * dpr));
+    const hy = Math.min(h - th - 6 * dpr, Math.max(6 * dpr, py + 12 * dpr));
+    ctx.fillStyle = 'rgba(9,11,16,0.84)';
+    traceRoundedRect(hx, hy, tw, th, 4 * dpr);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(147,197,253,0.45)';
+    ctx.lineWidth = 1 * dpr;
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(hud, hx + pad, hy + 12.5 * dpr);
+  }
+  ctx.restore();
+}
+
 function drawOverlay(force = false) {
   if ((window.devicePixelRatio || 1) !== lastDpr) { resizeCanvas(); return; }
   const fIdx = currentFrameIndex();
   const pLen = parentReview?.items?.length || 0;
-  const key = `${fIdx}|${overlay.width}x${overlay.height}|${activeId || ''}|${activeParentAnnId || ''}:${pLen}|${editingId || ''}|${spanStart ?? ''}|${draftBox ? 1 : 0}|${draftTargetBox ? 1 : 0}|${draftArrow ? 1 : 0}|${draftStrokes.length}|${annotations.length}`;
+  const hoverKey = hoverOverlayPt && (drawTool === 'box' || drawTool === 'move')
+    ? `${Math.round(hoverOverlayPt.x * 200)},${Math.round(hoverOverlayPt.y * 200)}`
+    : '';
+  const key = `${fIdx}|${overlay.width}x${overlay.height}|${activeId || ''}|${activeParentAnnId || ''}:${pLen}|${editingId || ''}|${spanStart ?? ''}|${draftBox ? 1 : 0}|${draftTargetBox ? 1 : 0}|${draftArrow ? 1 : 0}|${draftStrokes.length}|${annotations.length}|${gridMode}|${drawTool}|${hoverKey}`;
   if (!force && !boxDragging && key === lastOverlayKey) return;
   lastOverlayKey = key;
   ctx.clearRect(0, 0, overlay.width, overlay.height);
+  const activeGuideBox = draftTargetBox || draftBox || null;
+  drawAlignmentGrid(gridMode, activeGuideBox, hoverOverlayPt);
   for (const a of annotations) {
     const hasVisual = Boolean(a.box || a.target_box || a.arrow || (Array.isArray(a.strokes) && a.strokes.length));
     if (a.id === editingId || !hasVisual || !isFrameInAnn(a, fIdx)) continue;
@@ -2967,7 +3176,11 @@ function drawOverlay(force = false) {
     }
   }
   if (draftBox && (editingId !== null || draftBoxFrame === null || fIdx === draftBoxFrame || spanStart !== null)) {
-    drawBox(draftBox, '#3b82f6', 'rgba(59,130,246,0.14)', t('draftTag'));
+    const vw = meta.width || 1920, vh = meta.height || 1080;
+    const dimTag = draftBox.w > 0.005 && draftBox.h > 0.005
+      ? `${t('draftTag')} · ${Math.round(draftBox.w * vw)}×${Math.round(draftBox.h * vh)}px`
+      : t('draftTag');
+    drawBox(draftBox, '#3b82f6', 'rgba(59,130,246,0.14)', dimTag);
     const dpr = window.devicePixelRatio || 1, hs = 6 * dpr;
     ctx.save();
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 1.6 * dpr;
@@ -3122,12 +3335,18 @@ function updateTimelineVisual() {
 }
 
 // ── Canvas Box / Arrow Pointer Drawing ──────────────────────────────
-function relCoords(e) {
+function relCoords(e, snapGrid = false) {
   const r = overlay.getBoundingClientRect();
-  return {
-    x: Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1))),
-    y: Math.min(1, Math.max(0, (e.clientY - r.top) / (r.height || 1))),
-  };
+  let x = Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
+  let y = Math.min(1, Math.max(0, (e.clientY - r.top) / (r.height || 1)));
+  if (snapGrid && gridMode !== 'off') {
+    const step = gridMode === 'thirds' ? 1 / 3 : 1 / 12;
+    const sx = Math.round(x / step) * step;
+    const sy = Math.round(y / step) * step;
+    if (Math.abs(x - sx) < step * 0.35) x = Math.min(1, Math.max(0, sx));
+    if (Math.abs(y - sy) < step * 0.35) y = Math.min(1, Math.max(0, sy));
+  }
+  return { x, y };
 }
 
 function sampleVideoPixelHex(pt) {
@@ -3253,12 +3472,14 @@ overlay.addEventListener('pointerdown', (e) => {
   drawOverlay(true);
 });
 overlay.addEventListener('pointermove', (e) => {
+  const cur = relCoords(e, Boolean(e.shiftKey));
+  hoverOverlayPt = cur;
   if (!boxDragging) {
-    const hit = hitTestDraftShape(relCoords(e), currentFrameIndex());
+    const hit = hitTestDraftShape(cur, currentFrameIndex());
     overlay.style.cursor = drawTool === 'eyedropper' ? 'copy' : !hit ? 'crosshair' : hit.kind.endsWith('-move') ? 'move' : 'grab';
+    if (gridMode === 'auto' && (drawTool === 'box' || drawTool === 'move')) drawOverlay(false);
     return;
   }
-  const cur = relCoords(e);
   if (dragEditMode) {
     if (dragEditMode.kind === 'arrow-p1') {
       draftArrow = { ...dragEditMode.orig, x1: cur.x, y1: cur.y };
@@ -3316,6 +3537,12 @@ overlay.addEventListener('pointermove', (e) => {
     };
   }
   drawOverlay(true);
+});
+overlay.addEventListener('pointerleave', () => {
+  if (!boxDragging && hoverOverlayPt) {
+    hoverOverlayPt = null;
+    drawOverlay(true);
+  }
 });
 overlay.addEventListener('pointerup', (e) => {
   if (!boxDragging) return;
@@ -3744,15 +3971,37 @@ function renderPins() {
   }
 }
 
+function updateGridButtonUI() {
+  if (!btnGridMode) return;
+  const labelKey =
+    gridMode === 'fine' ? 'gridFine' : gridMode === 'thirds' ? 'gridThirds' : gridMode === 'off' ? 'gridOff' : 'gridAuto';
+  btnGridMode.textContent = t(labelKey);
+  btnGridMode.title = t('gridTitle');
+  btnGridMode.classList.toggle('active', gridMode === 'fine' || gridMode === 'thirds');
+}
+
+function cycleGridMode() {
+  const order = ['auto', 'fine', 'thirds', 'off'];
+  gridMode = order[(order.indexOf(gridMode) + 1) % order.length];
+  try { localStorage.setItem('va.gridMode', gridMode); } catch {}
+  updateGridButtonUI();
+  drawOverlay(true);
+  showToast(t('gridSwitched', btnGridMode.textContent));
+}
+
 function renderQcUI() {
   const activeReport = qcReport && qcSid === sessionId ? qcReport : null;
+  const visibleIssues = activeReport
+    ? (activeReport.issues || []).filter((iss) => !qcDismissedIds.has(iss.id))
+    : [];
+  const alertCount = visibleIssues.filter((iss) => iss.severity !== 'info').length;
   btnQc.classList.remove('qc-ok', 'qc-warn');
   if (qcInFlight) {
     qcBtnLabel.textContent = t('qcScanning');
   } else if (activeReport) {
-    const n = activeReport.summary?.issue_count || 0;
-    qcBtnLabel.textContent = n > 0 ? `${t('qcBtn')} (${n})` : `${t('qcBtn')} ✓`;
-    btnQc.classList.add(n > 0 ? 'qc-warn' : 'qc-ok');
+    qcBtnLabel.textContent =
+      alertCount > 0 ? `${t('qcBtn')} (${alertCount})` : visibleIssues.length > 0 ? `${t('qcBtn')} · ${visibleIssues.length}` : `${t('qcBtn')} ✓`;
+    btnQc.classList.add(alertCount > 0 ? 'qc-warn' : 'qc-ok');
   } else {
     qcBtnLabel.textContent = t('qcBtn');
   }
@@ -3783,15 +4032,15 @@ function renderQcUI() {
   head.append(metrics, headBtns);
   qcPanel.appendChild(head);
 
-  const issues = activeReport.issues || [];
-  if (!issues.length) {
+  if (!visibleIssues.length) {
     qcPanel.appendChild(el('div', '', t('qcClean'), { style: 'font-size:11.5px;color:#86efac;padding:2px 2px;' }));
     return;
   }
+  qcPanel.appendChild(el('div', '', t('qcAdvisory'), { style: 'font-size:11px;color:var(--text-3);padding:0 2px 4px;' }));
   const kindLabel = (k) =>
     k === 'black' ? t('qcKindBlack') : k === 'freeze' ? t('qcKindFreeze') : k === 'silence' ? t('qcKindSilence') : t('qcKindLoudness');
   const list = el('div', 'qc-issue-list');
-  for (const iss of issues) {
+  for (const iss of visibleIssues) {
     const row = el('div', 'qc-issue-row');
     const main = el('div', 'qc-issue-main');
     main.append(
@@ -3829,6 +4078,13 @@ function renderQcUI() {
         showToast(t('qcAddedNote'));
       },
     }));
+    btns.appendChild(el('button', 'btn-subtle', '×', {
+      title: t('qcDismissTitle'),
+      onclick: () => {
+        qcDismissedIds.add(iss.id);
+        renderQcUI();
+      },
+    }));
     row.append(main, btns);
     list.appendChild(row);
   }
@@ -3843,6 +4099,7 @@ async function runVideoQc(force = false) {
     return;
   }
   const targetSid = sessionId;
+  if (force || qcSid !== targetSid) qcDismissedIds.clear();
   qcInFlight = true;
   renderQcUI();
   updateComposerControls();
@@ -5246,11 +5503,12 @@ async function uploadReferenceFile(file) {
 }
 
 btnQc.onclick = () => runVideoQc(false);
-btnToolBox.onclick = () => { drawTool = 'box'; updateComposerControls(); };
-btnToolMove.onclick = () => { drawTool = 'move'; updateComposerControls(); };
-btnToolArrow.onclick = () => { drawTool = 'arrow'; updateComposerControls(); };
-btnToolPen.onclick = () => { drawTool = 'pen'; updateComposerControls(); };
-btnToolEye.onclick = () => { drawTool = 'eyedropper'; updateComposerControls(); };
+btnGridMode.onclick = cycleGridMode;
+btnToolBox.onclick = () => { drawTool = 'box'; updateComposerControls(); drawOverlay(true); };
+btnToolMove.onclick = () => { drawTool = 'move'; updateComposerControls(); drawOverlay(true); };
+btnToolArrow.onclick = () => { drawTool = 'arrow'; updateComposerControls(); drawOverlay(true); };
+btnToolPen.onclick = () => { drawTool = 'pen'; updateComposerControls(); drawOverlay(true); };
+btnToolEye.onclick = () => { drawTool = 'eyedropper'; updateComposerControls(); drawOverlay(true); };
 btnRefAttach.onclick = () => { if (!btnRefAttach.disabled) refFileInput.click(); };
 refFileInput.addEventListener('change', async () => {
   const f = refFileInput.files && refFileInput.files[0];
@@ -5429,6 +5687,7 @@ function applyLanguage() {
   btnToolPen.title = t('toolPenTitle');
   btnToolEye.textContent = t('toolEye');
   btnToolEye.title = t('toolEyeTitle');
+  updateGridButtonUI();
   btnRefAttach.title = t('refAttachTitle');
   renderQcUI();
   btnSpanToggle.title = t('spanTitle');
@@ -5546,6 +5805,7 @@ window.addEventListener('keydown', (e) => {
   ) return;
 
   if (e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); recoverWorkbench(); return; }
+  if (e.shiftKey && e.key.toLowerCase() === 'g') { e.preventDefault(); cycleGridMode(); return; }
   if (e.code === 'Space') {
     if (tag === 'BUTTON') return;
     e.preventDefault(); togglePlayPause(); return;

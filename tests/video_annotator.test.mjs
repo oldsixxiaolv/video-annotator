@@ -87,6 +87,23 @@ async function makeTestVideo(outPath, { duration = 2.0, size = '320x240', fps = 
   await execFileAsync(FFMPEG, args, { env: AUGMENTED_ENV, timeout: 30000 });
 }
 
+function extractUrlToken(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    const hash = (u.hash || '').replace(/^#/, '');
+    const hp = new URLSearchParams(hash);
+    return hp.get('token') || u.searchParams.get('token') || '';
+  } catch {
+    return '';
+  }
+}
+
+function authedFetch(url, token, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (token) headers['X-Sidecar-Token'] = token;
+  return fetch(url, { ...opts, headers });
+}
+
 test('1. FPS rational parsing, Matroska 1000/1 fallback, and timecode/SRT rollover', () => {
   assert.equal(parseFps('30/1'), 30);
   assert.equal(parseFps('30000/1001'), 29.97003);
@@ -140,7 +157,6 @@ test('2. probeVideo handles standard MP4, portrait rotation swap, headerless Web
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('3. AnnotationStore CRUD, box/arrow normalization, corrupt JSON protection, and concurrent locking', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-store-'));
   try {
@@ -192,7 +208,6 @@ test('3. AnnotationStore CRUD, box/arrow normalization, corrupt JSON protection,
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('4. SharedSessionRegistry per-window isolation, compare isolation, and symlink confinement', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-reg-'));
   // On Windows, os.tmpdir() lives inside AppData\Local\Temp which is intentionally blocked by SKIP_DIRS.
@@ -295,7 +310,6 @@ test('5. Waveform extraction, RAM/disk caching, and instant SIGKILL cancellation
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('6. Exporter: path confinement, EOF frame extraction with box+arrow, and odd-dim burned MP4', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-exp-'));
   try {
@@ -347,7 +361,6 @@ test('6. Exporter: path confinement, EOF frame extraction with box+arrow, and od
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 6 tools', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-mcp-'));
   const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
@@ -462,7 +475,6 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('8. PreInvocation hook single-process fast injection, deduplication, and reopen re-injection', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-hook-'));
   const dataDir = join(dir, 'data');
@@ -511,7 +523,6 @@ test('8. PreInvocation hook single-process fast injection, deduplication, and re
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('9. Safety & behavioral invariants: zero Python remnants, zero-long-socket media routes, no iframe reload/replace', () => {
   assert.ok(!existsSync(join(REPO_ROOT, 'scripts', 'sidecar_bridge.py')));
   assert.ok(!existsSync(join(REPO_ROOT, 'scripts', 'run_python.mjs')));
@@ -571,7 +582,6 @@ test('10. probeVideo mse_mime derivation and extractMseSegment keyframe-aligned 
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('11. Cross-platform Auto-FFmpeg resolver (Win/Mac/Linux) and pure-Node .tgz binary extractor', () => {
   const st = getFfmpegStatusSync();
   assert.equal(st.ready, true);
@@ -648,7 +658,6 @@ test('12. Non-browser codec probing (browser_native=false) and ultrafast fMP4 MS
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('13. needs_review status workflow, parent_video_path lineage, and hook skipping needs_review', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-lineage-'));
   const dataDir = join(dir, 'data');
@@ -736,7 +745,6 @@ test('13. needs_review status workflow, parent_video_path lineage, and hook skip
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('14. Premiere-style continuous zoom & zoombar pure math (10s short clip, 2h film, handle pinning, wheel normalization)', () => {
   const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
   assert.ok(html.includes('id="zoombar"') && html.includes('id="zoombarThumb"') && html.includes('id="zoombarMarks"'));
@@ -846,7 +854,6 @@ test('15. HD waveform detail (.detail.bin) extraction, ceiling parity, legacy ca
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('16. Hardening: live-PID lock safety and PLUGIN_DATA bin dir', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-harden-'));
   try {
@@ -894,7 +901,6 @@ test('16. Hardening: live-PID lock safety and PLUGIN_DATA bin dir', async () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('20. Workbench fast-start MSE threshold (16 MiB), UI export menu, /api/export route, and EN/ZH I18N parity', () => {
   const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
@@ -1037,7 +1043,6 @@ test('21. Joint-audit fixes: ID-level concurrent save merge, parent rev tracking
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('22. 10-round deep-elevation suite: exact frame lock, pinned FFmpeg SHA-512 table, in-place render snapshot, ROI/filmstrip/diff evidence pack, batch MCP status, and NLE UI controls', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-deep22-'));
   const dataDir = join(dir, 'data');
@@ -1174,7 +1179,6 @@ test('22. 10-round deep-elevation suite: exact frame lock, pinned FFmpeg SHA-512
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('23. 20-round audit regression guards: FFmpeg 4.1 flag, Level 4.1 MIME, Windows path/case guards, truncated MP4, waveform disk prune, dirty-git guard, and Workbench invariants', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-audit23-'));
   try {
@@ -1230,7 +1234,6 @@ test('23. 20-round audit regression guards: FFmpeg 4.1 flag, Level 4.1 MIME, Win
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('24. Explicit user-permission gate for portable FFmpeg download (no silent binary installs)', async () => {
   const missingStatus = () => ({
     ready: false,
@@ -1321,7 +1324,19 @@ test('25. Standalone Workbench HTTP server & host-aware MCP (Claude Code / Codex
     assert.ok(htmlText.includes('window.__VA_STANDALONE__=true'), 'standalone HTML must inject standalone flag');
     assert.ok(!htmlText.includes('/preload.js'), 'standalone HTML must not inject Antigravity /preload.js');
 
-    const actRes = await fetch(`${wb.baseUrl}/api/activate`, {
+    assert.ok(wb.token && wb.token.length >= 32, 'standalone workbench must generate a random access token');
+
+    // Unauthenticated local API requests (except /api/health) must be rejected with HTTP 401
+    const unauthSessions = await fetch(`${wb.baseUrl}/api/sessions`);
+    assert.equal(unauthSessions.status, 401, 'unauthenticated GET /api/sessions must return 401');
+    const unauthSubmit = await fetch(`${wb.baseUrl}/api/session-submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: wb.sessionId, message: 'spoofed' }),
+    });
+    assert.equal(unauthSubmit.status, 401, 'unauthenticated POST /api/session-submit must return 401');
+
+    const actRes = await authedFetch(`${wb.baseUrl}/api/activate`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: wb.sessionId }),
@@ -1331,12 +1346,12 @@ test('25. Standalone Workbench HTTP server & host-aware MCP (Claude Code / Codex
     assert.equal(actJson.ok, true);
     assert.equal(actJson.session_id, wb.sessionId);
 
-    const chunkRes = await fetch(`${wb.baseUrl}/api/video-chunk?sid=${encodeURIComponent(wb.sessionId)}&start=0&len=4096`);
+    const chunkRes = await authedFetch(`${wb.baseUrl}/api/video-chunk?sid=${encodeURIComponent(wb.sessionId)}&start=0&len=4096`, wb.token);
     assert.equal(chunkRes.status, 200);
     const chunkBuf = Buffer.from(await chunkRes.arrayBuffer());
     assert.ok(chunkBuf.length > 0, 'video-chunk must return video bytes');
 
-    // Cross-site request guard
+    // Cross-site request guard (unauthenticated cross-site browser request must get 403)
     const csrfRes = await fetch(`${wb.baseUrl}/api/sessions`, {
       headers: { 'Sec-Fetch-Site': 'cross-site' },
     });
@@ -1401,6 +1416,8 @@ test('25. Standalone Workbench HTTP server & host-aware MCP (Claude Code / Codex
       params: { name: 'open_video_annotator', arguments: { video_path: vp, open_browser: false } },
     });
     const codexOrigin = new URL(codexOpen.result.structuredContent.workbench_url).origin;
+    const codexToken = extractUrlToken(codexOpen.result.structuredContent.workbench_url);
+    assert.ok(codexToken.length >= 32, 'MCP standalone workbench_url must carry #token=');
     const claudeOrigin = new URL(cA.result.structuredContent.workbench_url).origin;
     assert.notEqual(codexOrigin, claudeOrigin, 'separate MCP hosts must not share ephemeral servers');
 
@@ -1424,7 +1441,7 @@ test('25. Standalone Workbench HTTP server & host-aware MCP (Claude Code / Codex
     // Wait briefly for the waiter to register, then verify /api/rev reports active Codex waiter
     let waiterReady = null;
     for (let i = 0; i < 20; i++) {
-      const revRes = await fetch(`${codexOrigin}/api/rev?sid=${encodeURIComponent(codexOpen.result.structuredContent.session_id)}`);
+      const revRes = await authedFetch(`${codexOrigin}/api/rev?sid=${encodeURIComponent(codexOpen.result.structuredContent.session_id)}`, codexToken);
       const revJson = await revRes.json();
       if (revJson.ai_waiter?.active) {
         waiterReady = revJson.ai_waiter;
@@ -1435,7 +1452,7 @@ test('25. Standalone Workbench HTTP server & host-aware MCP (Claude Code / Codex
     assert.equal(waiterReady?.active, true, 'standalone /api/rev must report active AI waiter');
     assert.equal(waiterReady?.host, 'Codex', 'standalone /api/rev must identify Codex host');
 
-    const submitRes = await fetch(`${codexOrigin}/api/session-submit`, {
+    const submitRes = await authedFetch(`${codexOrigin}/api/session-submit`, codexToken, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: codexOpen.result.structuredContent.session_id }),
@@ -1466,7 +1483,7 @@ test('25. Standalone Workbench HTTP server & host-aware MCP (Claude Code / Codex
     });
     let switchedRev = null;
     for (let i = 0; i < 20; i++) {
-      const r = await fetch(`${codexOrigin}/api/rev?sid=${encodeURIComponent(codexOpen.result.structuredContent.session_id)}`);
+      const r = await authedFetch(`${codexOrigin}/api/rev?sid=${encodeURIComponent(codexOpen.result.structuredContent.session_id)}`, codexToken);
       const j = await r.json();
       if (j.target_session_id && j.target_session_id !== codexOpen.result.structuredContent.session_id && j.ai_waiter?.active) {
         switchedRev = j;
@@ -1478,7 +1495,7 @@ test('25. Standalone Workbench HTTP server & host-aware MCP (Claude Code / Codex
     assert.ok(switchedRev.target_session_seq >= 1);
 
     // User clicks "Finish Review / Approve" with 0 open notes on v2 -> wakes up Codex with approved: true
-    const approveRes = await fetch(`${codexOrigin}/api/session-submit`, {
+    const approveRes = await authedFetch(`${codexOrigin}/api/session-submit`, codexToken, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: switchedRev.target_session_id }),
@@ -1506,7 +1523,6 @@ test('25. Standalone Workbench HTTP server & host-aware MCP (Claude Code / Codex
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and bin/video-annotator.mjs CLI', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-multihost-'));
   const dataDir = join(dir, 'data');
@@ -1748,7 +1764,7 @@ test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and 
 
       let cliWaiter = null;
       for (let i = 0; i < 30; i++) {
-        const r = await fetch(`${cliWb.baseUrl}/api/rev?sid=${encodeURIComponent(cliWb.sessionId)}`);
+        const r = await authedFetch(`${cliWb.baseUrl}/api/rev?sid=${encodeURIComponent(cliWb.sessionId)}`, cliWb.token);
         const j = await r.json();
         if (j.ai_waiter?.active) {
           cliWaiter = j.ai_waiter;
@@ -1759,7 +1775,7 @@ test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and 
       assert.equal(cliWaiter?.active, true, 'CLI wait process must activate ai_waiter on running workbench');
       assert.equal(cliWaiter?.host, 'Codex');
 
-      const subRes = await fetch(`${cliWb.baseUrl}/api/session-submit`, {
+      const subRes = await authedFetch(`${cliWb.baseUrl}/api/session-submit`, cliWb.token, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sid: cliWb.sessionId }),
@@ -1889,7 +1905,6 @@ test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and 
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('27. Codex Desktop deep-link integration: in-app browser URL, thread binding, and direct composer delivery', async () => {
   const {
     buildCodexBrowserUrl,
@@ -1978,19 +1993,19 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
       { id: 'c-codex', time: 0.25, frame: 6, text: 'Tighten intro', box: { x: 0.1, y: 0.1, w: 0.4, h: 0.3 } },
     ]);
 
-    const pushRes = await fetch(`${wb.baseUrl}/api/push-target`, {
+    const pushRes = await authedFetch(`${wb.baseUrl}/api/push-target`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: wb.sessionId, host_context: { host: 'Codex', thread_id: tid, is_desktop: true } }),
     });
     assert.equal(pushRes.status, 200);
 
-    const revRes = await fetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`);
+    const revRes = await authedFetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`, wb.token);
     const revJson = await revRes.json();
     assert.equal(revJson.host_target?.host, 'Codex');
     assert.equal(revJson.host_target?.thread_id, tid);
 
-    const subRes = await fetch(`${wb.baseUrl}/api/session-submit`, {
+    const subRes = await authedFetch(`${wb.baseUrl}/api/session-submit`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: wb.sessionId, message: '请修复帧 6: Tighten intro' }),
@@ -2001,8 +2016,8 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
     assert.equal(subJson.codex_send_mode, 'prefill');
     assert.ok(subJson.deeplink_url.startsWith(`codex://threads/${tid}?prompt=`), 'must generate codex thread prompt deep link');
 
-    // 5b. codex_send_mode: 'auto_send' propagates cleanly and respects VIDEO_ANNOTATOR_NO_OPEN=1
-    const autoRes = await fetch(`${wb.baseUrl}/api/session-submit`, {
+    // 5b. codex_send_mode: 'auto_send' propagates cleanly and respects VIDEO_ANNOTATOR_NO_OPEN=1 & DISABLE_OS_AUTOMATION=1
+    const autoRes = await authedFetch(`${wb.baseUrl}/api/session-submit`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: wb.sessionId, message: '请直接发送帧 6', codex_send_mode: 'auto_send' }),
@@ -2014,7 +2029,19 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
 
     const { triggerCodexComposerReturn, requestMacAccessibilityPermission } = await import('../lib/workbench_server.mjs');
     assert.equal(triggerCodexComposerReturn().skipped, true, 'must skip OS keypress when VIDEO_ANNOTATOR_NO_OPEN=1');
-    const axReq = await fetch(`${wb.baseUrl}/api/open-accessibility-settings`, {
+    const prevDisableOs = process.env.VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION;
+    delete process.env.VIDEO_ANNOTATOR_NO_OPEN;
+    process.env.VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION = '1';
+    try {
+      const disabledRet = triggerCodexComposerReturn();
+      assert.equal(disabledRet.skipped, true, 'must skip OS keypress when VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION=1');
+      assert.equal(disabledRet.reason, 'os_automation_disabled');
+    } finally {
+      if (prevDisableOs === undefined) delete process.env.VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION;
+      else process.env.VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION = prevDisableOs;
+      process.env.VIDEO_ANNOTATOR_NO_OPEN = '1';
+    }
+    const axReq = await authedFetch(`${wb.baseUrl}/api/open-accessibility-settings`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
@@ -2029,7 +2056,7 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
 
     // 0-open approval notification must still build a Codex deep-link payload when explicit message is supplied
     await new AnnotationStore(vp, 24).updateStatus('c-codex', 'resolved', 'Looks great');
-    const approveRes = await fetch(`${wb.baseUrl}/api/session-submit`, {
+    const approveRes = await authedFetch(`${wb.baseUrl}/api/session-submit`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2094,7 +2121,6 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedropper, ref image) and Auto-QC radar', async () => {
   const { computeMoveDelta } = await import('../lib/store.mjs');
   const { renderAnnotationOverlayRgba, renderMarkdown } = await import('../lib/exporter.mjs');
@@ -2137,6 +2163,20 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
   assert.equal(parsedQc.summary.true_peak_dbtp, -0.2);
   assert.equal(parsedQc.summary.loudness_status, 'too_loud');
   assert.equal(parsedQc.summary.issue_count, 4);
+  assert.equal(parsedQc.summary.alert_count, 3);
+  assert.equal(parsedQc.summary.info_count, 1);
+
+  // Brief black at video edges (<1.2s) is reported as advisory 'info' (never hidden, never inflating alert_count)
+  const edgeFadeStderr = [
+    '[blackdetect @ 0x1] black_start:0.000 black_end:0.250 black_duration:0.250',
+    '[blackdetect @ 0x1] black_start:7.800 black_end:8.000 black_duration:0.200',
+  ].join('\n');
+  const parsedEdge = parseQcStderr(edgeFadeStderr, { fps: 30, duration: 8, hasAudio: false });
+  assert.equal(parsedEdge.summary.black_frames, 2, 'brief opening/ending black must still be surfaced so broken frame 0 is never hidden');
+  assert.equal(parsedEdge.summary.alert_count, 0, 'brief edge black must not trigger red alert_count');
+  assert.equal(parsedEdge.summary.info_count, 2);
+  assert.equal(parsedEdge.issues[0].severity, 'info');
+  assert.equal(parsedEdge.summary.status, 'ok');
 
   const dir = mkdtempSync(join(tmpdir(), 'va-feat12-'));
   const dataDir = join(dir, 'data');
@@ -2180,14 +2220,14 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
     // 3. Upload valid PNG reference image & reject invalid binary/path traversal
     const tinyPngB64 =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
-    const badUp = await fetch(`${wb.baseUrl}/api/upload-ref-image`, {
+    const badUp = await authedFetch(`${wb.baseUrl}/api/upload-ref-image`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: wb.sessionId, data_url: 'data:image/png;base64,bm90YXBuZw==' }),
     });
     assert.equal(badUp.status, 400, 'non-PNG binary must be rejected');
 
-    const okUp = await fetch(`${wb.baseUrl}/api/upload-ref-image`, {
+    const okUp = await authedFetch(`${wb.baseUrl}/api/upload-ref-image`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: wb.sessionId, data_url: `data:image/png;base64,${tinyPngB64}`, filename: 'logo.png' }),
@@ -2197,14 +2237,15 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
     assert.equal(upJson.ok, true);
     assert.ok(existsSync(upJson.ref_image));
 
-    const previewRes = await fetch(`${wb.baseUrl}${upJson.preview_url}`);
+    const previewRes = await authedFetch(`${wb.baseUrl}${upJson.preview_url}`, wb.token);
     assert.equal(previewRes.status, 200);
     assert.equal(previewRes.headers.get('content-type'), 'image/png');
 
-    const badTraversal = await fetch(`${wb.baseUrl}/api/ref-image?sid=${encodeURIComponent(wb.sessionId)}&file=..%2Fflash_clip.mp4`);
+    const badTraversal = await authedFetch(`${wb.baseUrl}/api/ref-image?sid=${encodeURIComponent(wb.sessionId)}&file=..%2Fflash_clip.mp4`, wb.token);
     assert.equal(badTraversal.status, 400);
 
-    // 4. Save rich annotation (box + target_box + strokes + color_sample + ref_image) & verify extraction + RGBA overlay + Markdown
+    // 4. Save rich annotation (box + target_box + strokes + color_sample + ref_image + unknown future field)
+    //    & verify schema forward-compat + extraction + RGBA overlay + Markdown
     const store = new AnnotationStore(qcVideo, 24);
     await store.replaceAll([
       {
@@ -2217,6 +2258,7 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
         strokes: [{ color: '#f97316', width: 3, points: [{ x: 0.15, y: 0.4 }, { x: 0.3, y: 0.5 }, { x: 0.45, y: 0.42 }] }],
         color_sample: { hex: '#38BDF8', x: 0.2, y: 0.2 },
         ref_image: upJson.ref_image,
+        custom_future_field: { kept: true, version: 99 },
       },
     ]);
     const savedDoc = store.loadDocumentSync({ bypassCache: true });
@@ -2224,6 +2266,7 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
     assert.equal(savedDoc.annotations[0].strokes.length, 1);
     assert.equal(savedDoc.annotations[0].color_sample.hex, '#38BDF8');
     assert.equal(savedDoc.annotations[0].ref_image, upJson.ref_image);
+    assert.deepEqual(savedDoc.annotations[0].custom_future_field, { kept: true, version: 99 }, 'store must preserve unknown/future fields across version skew');
 
     const rgba = renderAnnotationOverlayRgba(savedDoc.annotations[0], 320, 180);
     assert.equal(rgba.length, 320 * 180 * 4);
@@ -2241,8 +2284,78 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
     const md = renderMarkdown(meta, savedDoc.annotations);
     assert.ok(md.includes('MoveTo(') && md.includes('Sketch(1 stroke)') && md.includes('Color(#38BDF8)') && md.includes('Ref('));
 
+    // 4b. Labeled 4-tile filmstrip must NEVER emit black PTS-desync tiles (verify real decoded RGB per tile!)
+    const brightVideo = join(dir, 'bright_span.mp4');
+    await makeTestVideo(brightVideo, { duration: 2.0, size: '320x180', fps: 24 });
+    const brightMeta = await probeVideo(brightVideo);
+    const spanOut = await extractAnnotationFrames(brightMeta, [
+      { id: 'span-1', time: 0.2, frame: 5, end_time: 1.6, end_frame: 38, text: 'Check smooth motion across span' },
+    ]);
+    assert.equal(spanOut.length, 1);
+    assert.ok(spanOut[0].filmstrip_path && existsSync(spanOut[0].filmstrip_path), 'span annotation must emit filmstrip_path');
+    assert.equal(spanOut[0].filmstrip_frames?.length, 4, 'filmstrip must report 4 frame numbers');
+    const stripProbe = await execFileAsync(
+      ffmpegBin,
+      ['-i', spanOut[0].filmstrip_path, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+      { env: AUGMENTED_ENV, maxBuffer: 20 * 1024 * 1024, encoding: 'buffer' }
+    );
+    const stripRgb = stripProbe.stdout;
+    const tileW = 320;
+    const stripH = Math.round(stripRgb.length / (tileW * 4 * 3));
+    assert.ok(stripH >= 100, `unexpected filmstrip height: ${stripH}`);
+    for (let tIdx = 0; tIdx < 4; tIdx++) {
+      let sum = 0;
+      let cnt = 0;
+      for (let y = 24; y < stripH; y++) {
+        for (let x = tIdx * tileW; x < (tIdx + 1) * tileW; x++) {
+          const off = (y * tileW * 4 + x) * 3;
+          sum += stripRgb[off] + stripRgb[off + 1] + stripRgb[off + 2];
+          cnt += 3;
+        }
+      }
+      const meanRgb = sum / cnt;
+      assert.ok(meanRgb > 25, `filmstrip tile ${tIdx} appears black/blank (meanRGB=${meanRgb.toFixed(1)})`);
+    }
+
+    // 4c. Auto outside-box diff_metrics: localized edit stays clean, full-frame edit flags unintended_outside_change
+    const beforeClip = join(dir, 'diff_before.mp4');
+    const afterLocalClip = join(dir, 'diff_after_local.mp4');
+    const afterBrokenClip = join(dir, 'diff_after_broken.mp4');
+    await execFileAsync(
+      ffmpegBin,
+      ['-y', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24:d=1.0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', beforeClip],
+      { env: AUGMENTED_ENV }
+    );
+    await execFileAsync(
+      ffmpegBin,
+      [
+        '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24:d=1.0',
+        '-vf', 'drawbox=x=32:y=18:w=96:h=54:color=yellow@1.0:t=fill',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', afterLocalClip,
+      ],
+      { env: AUGMENTED_ENV }
+    );
+    await execFileAsync(
+      ffmpegBin,
+      ['-y', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=24:d=1.0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', afterBrokenClip],
+      { env: AUGMENTED_ENV }
+    );
+    const localMeta = await probeVideo(afterLocalClip);
+    const boxAnn = [{ id: 'diff-box', time: 0.4, frame: 10, text: 'Recolor badge', box: { x: 0.1, y: 0.1, w: 0.3, h: 0.3 } }];
+    const localDiff = await extractAnnotationFrames(localMeta, boxAnn, { referenceVideoPath: beforeClip });
+    assert.ok(localDiff[0].diff_path && existsSync(localDiff[0].diff_path));
+    assert.ok(localDiff[0].diff_metrics, 'compare_with_previous with box must emit diff_metrics');
+    assert.ok(localDiff[0].diff_metrics.box_change_pct > 25, `expected box_change_pct > 25, got ${JSON.stringify(localDiff[0].diff_metrics)}`);
+    assert.ok(localDiff[0].diff_metrics.outside_change_pct < 3, `expected outside_change_pct < 3, got ${JSON.stringify(localDiff[0].diff_metrics)}`);
+    assert.equal(localDiff[0].diff_metrics.unintended_outside_change, false);
+
+    const brokenMeta = await probeVideo(afterBrokenClip);
+    const brokenDiff = await extractAnnotationFrames(brokenMeta, boxAnn, { referenceVideoPath: beforeClip });
+    assert.ok(brokenDiff[0].diff_metrics.outside_change_pct > 25, `expected outside_change_pct > 25, got ${JSON.stringify(brokenDiff[0].diff_metrics)}`);
+    assert.equal(brokenDiff[0].diff_metrics.unintended_outside_change, true);
+
     // 5. Real Auto-QC via HTTP /api/qc, MCP inspect_video_qc, cache hit, and CLI `qc`
-    const qcHttp = await fetch(`${wb.baseUrl}/api/qc`, {
+    const qcHttp = await authedFetch(`${wb.baseUrl}/api/qc`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: wb.sessionId }),
@@ -2289,7 +2402,6 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('29. Claude & Cursor parity: host detection, 2-option split Send menu, direct composer delivery, and setup cursor', async () => {
   const {
     detectClaudeEnv,
@@ -2397,9 +2509,10 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
     });
     assert.equal(openRes.result.isError, false);
     const wbOrigin = new URL(openRes.result.structuredContent.workbench_url).origin;
+    const wbToken = extractUrlToken(openRes.result.structuredContent.workbench_url);
     const sid = openRes.result.structuredContent.session_id;
 
-    const revRes = await fetch(`${wbOrigin}/api/rev?sid=${encodeURIComponent(sid)}`);
+    const revRes = await authedFetch(`${wbOrigin}/api/rev?sid=${encodeURIComponent(sid)}`, wbToken);
     const revJson = await revRes.json();
     assert.equal(revJson.host_target?.host, 'Claude');
     assert.equal(revJson.host_target?.mode, 'claude_composer');
@@ -2409,7 +2522,7 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
       { id: 'c-claude', time: 0.2, frame: 5, text: 'Brighten title', box: { x: 0.1, y: 0.1, w: 0.3, h: 0.2 } },
     ]);
 
-    const prefillRes = await fetch(`${wbOrigin}/api/session-submit`, {
+    const prefillRes = await authedFetch(`${wbOrigin}/api/session-submit`, wbToken, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid, message: 'Fix frame 5', host_send_mode: 'prefill' }),
@@ -2419,7 +2532,7 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
     assert.equal(prefillJson.host_send_mode, 'prefill');
     assert.equal(prefillJson.claude_target_hint, 'com.anthropic.claudefordesktop');
 
-    const autoRes = await fetch(`${wbOrigin}/api/session-submit`, {
+    const autoRes = await authedFetch(`${wbOrigin}/api/session-submit`, wbToken, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid, message: 'Fix frame 5 immediately', host_send_mode: 'auto_send' }),
@@ -2431,7 +2544,7 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
 
     // 6. 0-open approval notification also routes cleanly to Claude target
     await new AnnotationStore(vp, 24).updateStatus('c-claude', 'resolved', 'Approved');
-    const approveRes = await fetch(`${wbOrigin}/api/session-submit`, {
+    const approveRes = await authedFetch(`${wbOrigin}/api/session-submit`, wbToken, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid, message: 'Review approved for claude_cut.mp4', host_send_mode: 'auto_send' }),
@@ -2451,23 +2564,23 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
       hostIsDesktop: false,
       hostTerminalApp: 'Apple_Terminal',
     });
-    const cliRev = await (await fetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`)).json();
+    const cliRev = await (await authedFetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`, wb.token)).json();
     assert.equal(cliRev.host_target?.host, 'Claude');
     assert.equal(cliRev.host_target?.mode, 'claude_composer');
     assert.equal(cliRev.host_target?.is_desktop, false);
     assert.equal(cliRev.host_target?.terminal_app, 'Apple_Terminal');
 
     // 7b. Live /api/push-target must switch a running CLI workbench cleanly from Claude -> Cursor -> Codex
-    await fetch(`${wb.baseUrl}/api/push-target`, {
+    await authedFetch(`${wb.baseUrl}/api/push-target`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: wb.sessionId, host_context: { host: 'Cursor', is_desktop: true } }),
     });
-    const switchedToCursor = await (await fetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`)).json();
+    const switchedToCursor = await (await authedFetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`, wb.token)).json();
     assert.equal(switchedToCursor.host_target?.host, 'Cursor');
     assert.equal(switchedToCursor.host_target?.mode, 'cursor_composer');
 
-    await fetch(`${wb.baseUrl}/api/push-target`, {
+    await authedFetch(`${wb.baseUrl}/api/push-target`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2475,7 +2588,7 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
         host_context: { host: 'Codex', thread_id: '01a25e35-5e29-7e91-b1a0-0141d0e3c21f', is_desktop: true },
       }),
     });
-    const switchedToCodex = await (await fetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`)).json();
+    const switchedToCodex = await (await authedFetch(`${wb.baseUrl}/api/rev?sid=${encodeURIComponent(wb.sessionId)}`, wb.token)).json();
     assert.equal(switchedToCodex.host_target?.host, 'Codex');
     assert.equal(switchedToCodex.host_target?.mode, 'codex_deeplink');
     assert.equal(switchedToCodex.host_target?.thread_id, '01a25e35-5e29-7e91-b1a0-0141d0e3c21f');
@@ -2508,12 +2621,13 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
       });
       assert.equal(cOpen.result.isError, false);
       const cOrigin = new URL(cOpen.result.structuredContent.workbench_url).origin;
+      const cToken = extractUrlToken(cOpen.result.structuredContent.workbench_url);
       const cSid = cOpen.result.structuredContent.session_id;
-      const cRev = await (await fetch(`${cOrigin}/api/rev?sid=${encodeURIComponent(cSid)}`)).json();
+      const cRev = await (await authedFetch(`${cOrigin}/api/rev?sid=${encodeURIComponent(cSid)}`, cToken)).json();
       assert.equal(cRev.host_target?.host, 'Cursor');
       assert.equal(cRev.host_target?.mode, 'cursor_composer');
 
-      const cSub = await (await fetch(`${cOrigin}/api/session-submit`, {
+      const cSub = await (await authedFetch(`${cOrigin}/api/session-submit`, cToken, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sid: cSid, message: 'Fix frame 5 in Cursor', host_send_mode: 'auto_send' }),
@@ -2586,6 +2700,7 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
       host: '127.0.0.1',
       port: wb.port,
       url: wb.baseUrl,
+      token: wb.token,
       started_at: new Date().toISOString(),
     };
     writeFileSync(stateFile, JSON.stringify(validState), 'utf-8');
@@ -2636,7 +2751,8 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
       assert.equal(codexOpenRes.result.isError, false);
       const codexOpen = codexOpenRes.result.structuredContent;
       const codexOrigin = new URL(codexOpen.workbench_url).origin;
-      const codexRev = await (await fetch(`${codexOrigin}/api/rev?sid=${encodeURIComponent(codexOpen.session_id)}`)).json();
+      const codexToken = extractUrlToken(codexOpen.workbench_url);
+      const codexRev = await (await authedFetch(`${codexOrigin}/api/rev?sid=${encodeURIComponent(codexOpen.session_id)}`, codexToken)).json();
       assert.equal(codexRev.host_target?.host, 'Codex', 'Codex MCP must override stale Claude host_context');
       assert.equal(codexRev.host_target?.thread_id, fakeCodexThread);
       assert.equal(codexRev.host_target?.mode, 'codex_deeplink');
@@ -2682,7 +2798,6 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 test('30. Workflow ecosystem glue: npm/server.json, npx-safe setup, watch auto-A/B, Manim/Playwright discovery, EDL/FCPXML export, and VS Code/Windsurf', async () => {
   const { exportAnnotations, renderEdl, renderFcpxml } = await import('../lib/exporter.mjs');
   const { discoverVideos } = await import('../lib/browse.mjs');
@@ -2790,7 +2905,7 @@ test('30. Workflow ecosystem glue: npm/server.json, npx-safe setup, watch auto-A
       hostHint: 'VS Code',
     });
     await new AnnotationStore(manimClip, 30).replaceAll(sampleAnns);
-    const httpEdl = await fetch(`${wb.baseUrl}/api/export`, {
+    const httpEdl = await authedFetch(`${wb.baseUrl}/api/export`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: wb.sessionId, format: 'edl' }),
@@ -2798,7 +2913,7 @@ test('30. Workflow ecosystem glue: npm/server.json, npx-safe setup, watch auto-A
     assert.equal(httpEdl.status, 200);
     assert.equal((await httpEdl.json()).format, 'edl');
 
-    const httpFcp = await fetch(`${wb.baseUrl}/api/export`, {
+    const httpFcp = await authedFetch(`${wb.baseUrl}/api/export`, wb.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: wb.sessionId, format: 'fcpxml' }),
@@ -2897,6 +3012,61 @@ test('30. Workflow ecosystem glue: npm/server.json, npx-safe setup, watch auto-A
     else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
     if (prevNoOpen === undefined) delete process.env.VIDEO_ANNOTATOR_NO_OPEN;
     else process.env.VIDEO_ANNOTATOR_NO_OPEN = prevNoOpen;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('31. Executable contract linter, MCP schema-to-code constant parity, and self-parenting guard', async () => {
+  const { TOOLS } = await import('../mcp_server/server.mjs');
+  const { QC_DEFAULTS } = await import('../lib/qc.mjs');
+  const { EXPORT_FORMATS } = await import('../lib/exporter.mjs');
+  const { ANNOTATION_STATUSES } = await import('../lib/store.mjs');
+
+  // 1. Contract linter exits 0 on repo
+  const lintRes = await execFileAsync(process.execPath, [join(REPO_ROOT, 'scripts', 'lint_contracts.mjs')], {
+    cwd: REPO_ROOT,
+    env: AUGMENTED_ENV,
+  });
+  assert.ok(lintRes.stdout.includes('lint_contracts: OK'), `unexpected lint output: ${lintRes.stdout}`);
+
+  // 2. MCP JSON Schema defaults & enums derive from runtime code constants
+  const qcTool = TOOLS.find((t) => t.name === 'inspect_video_qc');
+  assert.equal(qcTool.inputSchema.properties.freeze_min_sec.default, QC_DEFAULTS.freezeMinSec);
+  assert.equal(qcTool.inputSchema.properties.silence_min_sec.default, QC_DEFAULTS.silenceMinSec);
+  assert.equal(qcTool.inputSchema.properties.black_min_sec.default, QC_DEFAULTS.blackMinSec);
+  assert.equal(qcTool.inputSchema.properties.scene_threshold.default, QC_DEFAULTS.sceneThreshold);
+  const expTool = TOOLS.find((t) => t.name === 'export_annotations');
+  assert.deepEqual(expTool.inputSchema.properties.format.enum, [...EXPORT_FORMATS]);
+  const listTool = TOOLS.find((t) => t.name === 'list_annotations');
+  assert.deepEqual(listTool.inputSchema.properties.status.enum, [...ANNOTATION_STATUSES]);
+
+  // 3. Unknown MCP tool call returns explicit list of valid tool names
+  const mcp = new VideoAnnotatorMCP();
+  try {
+    const badCall = await mcp.handleRequest({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'mcp__video_annotator', arguments: {} },
+    });
+    assert.equal(badCall.result.isError, true);
+    assert.ok(badCall.result.content[0].text.includes('Valid tools:'));
+    assert.ok(badCall.result.content[0].text.includes('open_video_annotator'));
+  } finally {
+    await mcp.close();
+  }
+
+  // 4. AnnotationStore.setParentVideo blocks symlink/canonical self-parenting
+  const dir = mkdtempSync(join(tmpdir(), 'va-selfparent-'));
+  try {
+    const v1 = join(dir, 'cut.mp4');
+    const v1Link = join(dir, 'cut_alias.mp4');
+    await makeTestVideo(v1, { duration: 0.5, size: '160x120', fps: 24 });
+    symlinkSync(v1, v1Link);
+    const store = new AnnotationStore(v1, 24);
+    const doc = await store.setParentVideo(v1Link);
+    assert.equal(doc.parent_video, null, 'canonical symlink to same video must not self-parent');
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

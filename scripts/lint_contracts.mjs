@@ -1,0 +1,157 @@
+#!/usr/bin/env node
+/**
+ * Executable repo contract linter for Video Annotator.
+ * Replaces unstructured prose rules with hard, zero-dependency checks run in CI.
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import vm from 'node:vm';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(__dirname, '..');
+const strictDocs = process.argv.includes('--strict-docs');
+const errors = [];
+
+function check(cond, msg) {
+  if (!cond) errors.push(msg);
+}
+
+function readJson(relPath) {
+  return JSON.parse(readFileSync(join(REPO_ROOT, relPath), 'utf8'));
+}
+
+// 1. ESM syntax check for all entrypoints + lib/*.mjs + inline web/index.html <script>
+const entrypoints = [
+  'sidecars/workbench/main.mjs',
+  'mcp_server/server.mjs',
+  'scripts/pre_invocation_hook.mjs',
+  'scripts/lint_contracts.mjs',
+  'bin/video-annotator.mjs',
+];
+for (const rel of entrypoints) {
+  try {
+    execFileSync(process.execPath, ['--check', join(REPO_ROOT, rel)], { stdio: 'pipe' });
+  } catch (err) {
+    errors.push(`Syntax check failed for ${rel}: ${String(err?.stderr || err?.message || err).trim()}`);
+  }
+}
+for (const f of readdirSync(join(REPO_ROOT, 'lib'))) {
+  if (!f.endsWith('.mjs')) continue;
+  try {
+    await import(pathToFileURL(join(REPO_ROOT, 'lib', f)).href);
+  } catch (err) {
+    errors.push(`Failed to import lib/${f}: ${err?.message || err}`);
+  }
+}
+try {
+  const html = readFileSync(join(REPO_ROOT, 'web/index.html'), 'utf8');
+  const m = /<script>([\s\S]*?)<\/script>/.exec(html);
+  check(Boolean(m), 'web/index.html is missing inline <script> block');
+  if (m) new vm.Script(m[1], { filename: 'web/index.html' });
+} catch (err) {
+  errors.push(`Inline script syntax error in web/index.html: ${err?.message || err}`);
+}
+
+// 2. Zero external runtime dependencies
+const pkg = readJson('package.json');
+check(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0, 'package.json must have zero runtime dependencies');
+
+// 3. Manifest & MCP Registry version/description parity
+const manifests = [
+  ['package.json', pkg.version],
+  ['plugin.json', readJson('plugin.json').version],
+  ['.claude-plugin/plugin.json', readJson('.claude-plugin/plugin.json').version],
+  ['.claude-plugin/marketplace.json', readJson('.claude-plugin/marketplace.json').plugins?.[0]?.version],
+  ['.codex-plugin/plugin.json', readJson('.codex-plugin/plugin.json').version],
+  ['server.json', readJson('server.json').version],
+  ['server.json#packages[0]', readJson('server.json').packages?.[0]?.version],
+];
+for (const [label, ver] of manifests) {
+  check(ver === pkg.version, `Version drift: ${label} has '${ver}', expected '${pkg.version}'`);
+}
+const serverJson = readJson('server.json');
+check(pkg.mcpName === serverJson.name, `mcpName mismatch: package.json='${pkg.mcpName}' vs server.json='${serverJson.name}'`);
+check(
+  typeof serverJson.description === 'string' && serverJson.description.length > 0 && serverJson.description.length <= 100,
+  `server.json description must be 1..100 chars (got ${String(serverJson.description || '').length})`
+);
+
+// 4. MCP JSON Schema <-> Runtime Constants single-source-of-truth parity
+const { TOOLS } = await import(pathToFileURL(join(REPO_ROOT, 'mcp_server/server.mjs')).href);
+const { QC_DEFAULTS } = await import(pathToFileURL(join(REPO_ROOT, 'lib/qc.mjs')).href);
+const { EXPORT_FORMATS } = await import(pathToFileURL(join(REPO_ROOT, 'lib/exporter.mjs')).href);
+const { ANNOTATION_STATUSES } = await import(pathToFileURL(join(REPO_ROOT, 'lib/store.mjs')).href);
+
+const toolByName = new Map(TOOLS.map((t) => [t.name, t]));
+for (const tool of TOOLS) {
+  check(tool.inputSchema?.additionalProperties === false, `MCP tool '${tool.name}' must set additionalProperties: false`);
+}
+const qcProps = toolByName.get('inspect_video_qc')?.inputSchema?.properties || {};
+check(qcProps.scene_threshold?.default === QC_DEFAULTS.sceneThreshold, `inspect_video_qc.scene_threshold default drift`);
+check(qcProps.black_min_sec?.default === QC_DEFAULTS.blackMinSec, `inspect_video_qc.black_min_sec default drift`);
+check(qcProps.freeze_min_sec?.default === QC_DEFAULTS.freezeMinSec, `inspect_video_qc.freeze_min_sec default drift`);
+check(qcProps.silence_min_sec?.default === QC_DEFAULTS.silenceMinSec, `inspect_video_qc.silence_min_sec default drift`);
+
+const exportEnum = toolByName.get('export_annotations')?.inputSchema?.properties?.format?.enum || [];
+check(
+  JSON.stringify(exportEnum) === JSON.stringify([...EXPORT_FORMATS]),
+  `export_annotations.format.enum drift: ${JSON.stringify(exportEnum)} vs ${JSON.stringify(EXPORT_FORMATS)}`
+);
+const listStatusEnum = toolByName.get('list_annotations')?.inputSchema?.properties?.status?.enum || [];
+check(
+  JSON.stringify(listStatusEnum) === JSON.stringify([...ANNOTATION_STATUSES]),
+  `list_annotations.status.enum drift`
+);
+const updStatusEnum = toolByName.get('update_annotation_status')?.inputSchema?.properties?.status?.enum || [];
+check(
+  JSON.stringify(updStatusEnum) === JSON.stringify([...ANNOTATION_STATUSES]),
+  `update_annotation_status.status.enum drift`
+);
+
+// 5. Agent-facing docs <-> code parity (CLI commands, MCP tool names, frontmatter, stale fields)
+const cliSrc = readFileSync(join(REPO_ROOT, 'bin/video-annotator.mjs'), 'utf8');
+const validCliCmds = new Set(['open', 'help']);
+for (const m of cliSrc.matchAll(/cmd === '([a-z0-9_-]+)'/g)) validCliCmds.add(m[1]);
+
+const agentDocs = ['rules/AGENTS.md', 'skills/video-annotator/SKILL.md'].filter((p) => existsSync(join(REPO_ROOT, p)));
+const knownToolNames = new Set(TOOLS.map((t) => t.name));
+
+for (const rel of agentDocs) {
+  const full = join(REPO_ROOT, rel);
+  const text = readFileSync(full, 'utf8');
+  const bytes = statSync(full).size;
+
+  check(!text.includes('pre_render_snapshot'), `${rel} references stale field 'pre_render_snapshot' (actual field: last_snapshot)`);
+
+  for (const m of text.matchAll(/`video-annotator[ \t]+([a-z0-9_-]+)/g)) {
+    const sub = m[1];
+    if (sub === 'skill' || sub === 'mcp' || sub === 'open' || sub === 'setup' || validCliCmds.has(sub)) continue;
+    errors.push(`${rel} references unknown CLI subcommand 'video-annotator ${sub}'`);
+  }
+
+  for (const m of text.matchAll(/`((?:open|list|extract|update|export|inspect)_[a-z_]+)\(/g)) {
+    check(knownToolNames.has(m[1]), `${rel} references unknown MCP tool '${m[1]}'`);
+  }
+
+  if (rel.endsWith('SKILL.md')) {
+    check(/^---\r?\n(?:[\s\S]*?\r?\n)?name:\s*\S+[\s\S]*?\r?\ndescription:\s*\S+[\s\S]*?\r?\n---/.test(text), `${rel} must have valid YAML frontmatter with name and description`);
+  }
+
+  if (strictDocs) {
+    if (rel === 'rules/AGENTS.md') {
+      check(bytes <= 600, `rules/AGENTS.md exceeds 600B root budget (${bytes}B)`);
+    }
+    check(!text.includes('window.sidecar.'), `${rel} leaks internal frontend API 'window.sidecar.*'`);
+    check(!text.includes('MCP_TOOL_TIMEOUT'), `${rel} restates setup implementation detail 'MCP_TOOL_TIMEOUT'`);
+  }
+}
+
+if (errors.length > 0) {
+  for (const e of errors) console.error(`LINT FAIL: ${e}`);
+  process.exit(1);
+}
+console.log(
+  `lint_contracts: OK (${TOOLS.length} MCP tools, ${manifests.length} manifests @ v${pkg.version}, ${agentDocs.length} agent doc(s) checked${strictDocs ? ', strict-docs' : ''})`
+);

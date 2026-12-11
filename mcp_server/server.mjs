@@ -6,17 +6,17 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { exportAnnotations, extractAnnotationFrames } from '../lib/exporter.mjs';
+import { EXPORT_FORMATS, exportAnnotations, extractAnnotationFrames } from '../lib/exporter.mjs';
 import { safeRegularFileStat } from '../lib/fs_atomic.mjs';
 import { probeVideo } from '../lib/probe.mjs';
-import { analyzeVideoQC } from '../lib/qc.mjs';
+import { analyzeVideoQC, QC_DEFAULTS } from '../lib/qc.mjs';
 import {
   capturePreRenderSnapshot,
   clearHookDeliveredForSession,
   resolveDataDir,
   SharedSessionRegistry,
 } from '../lib/registry.mjs';
-import { AnnotationStore } from '../lib/store.mjs';
+import { ANNOTATION_STATUSES, AnnotationStore } from '../lib/store.mjs';
 import {
   detectClaudeEnv,
   detectCodexEnv,
@@ -50,7 +50,7 @@ export const TOOLS = [
   {
     name: 'open_video_annotator',
     description:
-      'Open or refresh a local video in the Video Annotator workbench (in Antigravity, loads the right-pane Sidecar; in Claude / Codex / standalone MCP clients, launches/reuses the local loopback browser workbench). In Desktop apps with a built-in browser (such as Codex Desktop `iab` / `@Browser` or Claude Preview), call once with `open_browser: false, wait_for_submit: false` to get `workbench_url` (and `tab_already_open`), open `workbench_url` inside the built-in browser pane if `!tab_already_open`, then call `open_video_annotator(..., open_browser: false, wait_for_submit: true)` so the built-in browser lights up "● Send to Codex/Claude" for 1-click direct delivery with zero copy-paste. In terminal-only CLI (no built-in browser), omit both flags to open the default browser and auto-wait. Pass parent_video_path when opening a newly rendered revision (v2.mp4) derived from v1.mp4 for side-by-side A/B acceptance review.',
+      'Open or refresh a local video in the Video Annotator workbench (Antigravity right-pane Sidecar or standalone local loopback UI). For desktop hosts with a built-in browser pane, call with open_browser=false, wait_for_submit=false to get workbench_url (and tab_already_open), open it in-app if !tab_already_open, then call with open_browser=false, wait_for_submit=true. Pass parent_video_path for a new revision file (v2 derived from v1) to enable side-by-side A/B compare.',
     inputSchema: objSchema({
       video_path: strProp('Absolute path to a local video file (.mp4, .mov, .webm, .mkv, .avi, etc.).'),
       parent_video_path: strProp(
@@ -80,7 +80,7 @@ export const TOOLS = [
     inputSchema: objSchema(
       {
         video_path: strProp('Absolute path to the annotated local video file.'),
-        status: strProp('Optional status filter.', { enum: ['open', 'needs_review', 'resolved'] }),
+        status: strProp('Optional status filter.', { enum: [...ANNOTATION_STATUSES] }),
       },
       ['video_path']
     ),
@@ -98,7 +98,7 @@ export const TOOLS = [
           description: 'Optional subset of annotation IDs to extract; omit to extract open annotations.',
         },
         status: strProp("Which annotations to extract when annotation_ids is omitted (default: 'open').", {
-          enum: ['open', 'needs_review', 'resolved', 'all'],
+          enum: [...ANNOTATION_STATUSES, 'all'],
         }),
         output_dir: strProp("Optional directory path inside the video's parent directory to save PNG frames."),
         compare_with_previous: {
@@ -123,7 +123,7 @@ export const TOOLS = [
         video_path: strProp('Absolute path to the local video file.'),
         annotation_id: strProp('ID of a single annotation to update (omit when using updates[]).'),
         status: strProp("New status for single update: prefer 'needs_review' after applying an edit.", {
-          enum: ['open', 'needs_review', 'resolved'],
+          enum: [...ANNOTATION_STATUSES],
         }),
         resolution_note: strProp('Optional note summarizing what was fixed or decided.'),
         updates: {
@@ -132,7 +132,7 @@ export const TOOLS = [
           items: objSchema(
             {
               annotation_id: strProp('Annotation ID.'),
-              status: strProp('New status.', { enum: ['open', 'needs_review', 'resolved'] }),
+              status: strProp('New status.', { enum: [...ANNOTATION_STATUSES] }),
               resolution_note: strProp('Optional note.'),
             },
             ['annotation_id', 'status']
@@ -149,7 +149,7 @@ export const TOOLS = [
     inputSchema: objSchema(
       {
         video_path: strProp('Absolute path to the local video file.'),
-        format: strProp('Target export format.', { enum: ['markdown', 'srt', 'edl', 'fcpxml', 'burned_mp4'] }),
+        format: strProp('Target export format.', { enum: [...EXPORT_FORMATS] }),
         output_path: strProp("Optional explicit output file path inside the video's parent directory."),
       },
       ['video_path', 'format']
@@ -168,19 +168,23 @@ export const TOOLS = [
         },
         scene_threshold: {
           type: 'number',
-          description: 'Scene-cut sensitivity in [0.1, 0.9] (default: 0.35; lower finds more cuts).',
+          default: QC_DEFAULTS.sceneThreshold,
+          description: `Scene-cut sensitivity in [0.1, 0.9] (default: ${QC_DEFAULTS.sceneThreshold}; lower finds more cuts).`,
         },
         black_min_sec: {
           type: 'number',
-          description: 'Minimum black-frame duration in seconds to flag (default: 0.10).',
+          default: QC_DEFAULTS.blackMinSec,
+          description: `Minimum black-frame duration in seconds to flag (default: ${QC_DEFAULTS.blackMinSec}).`,
         },
         freeze_min_sec: {
           type: 'number',
-          description: 'Minimum static/frozen duration in seconds to flag (default: 1.50).',
+          default: QC_DEFAULTS.freezeMinSec,
+          description: `Minimum static/frozen duration in seconds to flag (default: ${QC_DEFAULTS.freezeMinSec}).`,
         },
         silence_min_sec: {
           type: 'number',
-          description: 'Minimum silence gap in seconds to flag (default: 1.20).',
+          default: QC_DEFAULTS.silenceMinSec,
+          description: `Minimum silence gap in seconds to flag (default: ${QC_DEFAULTS.silenceMinSec}).`,
         },
       },
       ['video_path']
@@ -640,7 +644,7 @@ export class VideoAnnotatorMCP {
       });
     }
 
-    throw new Error(`Unknown tool: ${name}`);
+    throw new Error(`Unknown tool: ${name}. Valid tools: ${TOOLS.map((t) => t.name).join(', ')}`);
   }
 }
 

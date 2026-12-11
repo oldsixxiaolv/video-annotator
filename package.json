@@ -51,6 +51,7 @@
     "server.json"
   ],
   "scripts": {
+    "lint": "node scripts/lint_contracts.mjs",
     "test": "node --test tests/video_annotator.test.mjs",
     "test:browser": "node --test tests/browser_smoke.mjs"
   }
