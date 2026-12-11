@@ -310,6 +310,19 @@ async function startRealSidecar(dataDir, workspaceDir) {
   return { child, port };
 }
 
+function killChildTree(child) {
+  if (!child) return;
+  try {
+    if (process.platform !== 'win32' && child.pid) {
+      try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+    }
+    child.kill('SIGKILL');
+  } catch {}
+  try { child.stdout?.destroy(); } catch {}
+  try { child.stderr?.destroy(); } catch {}
+  try { child.unref(); } catch {}
+}
+
 async function launchHeadlessChrome(bin, profileDir) {
   const child = spawn(
     bin,
@@ -318,24 +331,43 @@ async function launchHeadlessChrome(bin, profileDir) {
       '--disable-gpu',
       '--no-sandbox',
       '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-extensions',
+      '--disable-background-networking',
+      '--disable-crash-reporter',
+      '--disable-breakpad',
+      '--password-store=basic',
+      '--use-mock-keychain',
       '--autoplay-policy=no-user-gesture-required',
       '--remote-debugging-port=0',
       `--user-data-dir=${profileDir}`,
       'about:blank',
     ],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
+    {
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
   );
-  const wsUrl = await new Promise((res, rej) => {
-    let err = '';
-    const timer = setTimeout(() => rej(new Error(`Chrome CDP timeout. stderr=${err.slice(-400)}`)), 15000);
-    child.stderr.on('data', (d) => {
-      err += d.toString('utf8');
-      const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(err);
-      if (m) { clearTimeout(timer); res(m[1]); }
+  try {
+    const wsUrl = await new Promise((res, rej) => {
+      let err = '';
+      const timer = setTimeout(() => {
+        killChildTree(child);
+        rej(new Error(`Chrome CDP timeout. stderr=${err.slice(-400)}`));
+      }, 30000);
+      child.stderr.on('data', (d) => {
+        err += d.toString('utf8');
+        const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(err);
+        if (m) { clearTimeout(timer); res(m[1]); }
+      });
+      child.once('exit', (code) => { clearTimeout(timer); rej(new Error(`Chrome exited ${code}: ${err.slice(-400)}`)); });
     });
-    child.once('exit', (code) => { clearTimeout(timer); rej(new Error(`Chrome exited ${code}: ${err.slice(-400)}`)); });
-  });
-  return { child, wsUrl };
+    return { child, wsUrl };
+  } catch (err) {
+    killChildTree(child);
+    throw err;
+  }
 }
 
 async function waitUntil(fn, timeoutMs = 12000, label = 'condition') {
@@ -600,8 +632,8 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     assert.deepEqual(uncaught, [], `Uncaught browser JS exceptions: ${JSON.stringify(uncaught)}`);
   } finally {
     if (cdp) cdp.close();
-    if (chrome?.child) { try { chrome.child.kill('SIGKILL'); } catch {} }
-    if (sidecar?.child) { try { sidecar.child.kill('SIGKILL'); } catch {} }
+    killChildTree(chrome?.child);
+    killChildTree(sidecar?.child);
     if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
     else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
     try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
