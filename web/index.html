@@ -931,9 +931,10 @@ const I18N = {
     compareOffsetMinusTitle: 'B 版时间偏移 -1 帧（Shift: -0.5s）',
     compareOffsetPlusTitle: 'B 版时间偏移 +1 帧（Shift: +0.5s）',
     compareOffsetResetTitle: '点击将 B 版时间偏移归零',
-    loopRangeTitle: '入出点 / 选中区间循环播放',
+    loopRangeTitle: '循环播放（未设入出点循环整片，按 I/O 后循环区间）',
     loopRangeOn: '🔁 已开启区间循环播放',
-    loopRangeOff: '已关闭区间循环',
+    loopVideoOn: '🔁 已开启整片循环（按 I/O 可设区间循环）',
+    loopRangeOff: '已关闭循环播放',
     exitCompareTitle: '退出对比 (Esc)',
     prevFrameTitle: '上一帧 (← / ,)',
     playPauseTitle: '播放 / 暂停 (Space / K)',
@@ -1183,9 +1184,10 @@ const I18N = {
     compareOffsetMinusTitle: 'Shift Video B -1 frame (Shift: -0.5s)',
     compareOffsetPlusTitle: 'Shift Video B +1 frame (Shift: +0.5s)',
     compareOffsetResetTitle: 'Click to reset Video B time offset',
-    loopRangeTitle: 'Loop In/Out span playback',
+    loopRangeTitle: 'Loop playback (full video, or In/Out span when set)',
     loopRangeOn: '🔁 Range loop ON',
-    loopRangeOff: 'Range loop OFF',
+    loopVideoOn: '🔁 Video loop ON (press I/O for span loop)',
+    loopRangeOff: 'Loop OFF',
     exitCompareTitle: 'Exit compare (Esc)',
     prevFrameTitle: 'Previous frame (← / ,)',
     playPauseTitle: 'Play / Pause (Space / K)',
@@ -2213,11 +2215,9 @@ player.addEventListener('pause', onPlayerStopped);
 player.addEventListener('ended', () => {
   if (loopRangeEnabled) {
     const lsp = getActiveLoopSpan();
-    if (lsp) {
-      seekToTime(lsp[0]);
-      player.play().catch(() => {});
-      return;
-    }
+    seekToTime(lsp ? lsp[0] : 0);
+    player.play().catch(() => {});
+    return;
   }
   onPlayerStopped();
 });
@@ -2351,7 +2351,8 @@ btnOffsetReset.onclick = (e) => {
 btnLoopRange.onclick = () => {
   loopRangeEnabled = !loopRangeEnabled;
   btnLoopRange.classList.toggle('btn-compare-active', loopRangeEnabled);
-  showToast(loopRangeEnabled ? t('loopRangeOn') : t('loopRangeOff'));
+  const lsp = getActiveLoopSpan();
+  showToast(loopRangeEnabled ? (lsp ? t('loopRangeOn') : t('loopVideoOn')) : t('loopRangeOff'));
 };
 
 function toggleComparePeek() {

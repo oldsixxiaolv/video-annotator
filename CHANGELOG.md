@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.9.5
+### English
+- **1080p Native README Demo & npm Packaging Cleanup**: replaced the compressed `assets/demo-live.webp` in both READMEs with a native 1080p 60fps GitHub inline video player, normalized `package.json` `bin` and `repository.url` fields to eliminate `npm publish` warnings, and marked CLI/lint entrypoints executable.
+- **Loop Button Fallback**: `🔁` now loops the full video when no In/Out span is active, and automatically narrows to `[In, Out]` once a span or span annotation is set.
+- **Cross-Platform CI & Headless Chrome Hardening**: added `npm run lint` to the release workflow, added CI job timeouts, and hardened `tests/browser_smoke.mjs` with Linux headless Chrome startup flags, a 30s launch budget, and process-group cleanup (`killChildTree`) so Ubuntu, macOS, and Windows CI complete cleanly.
+
+### 中文
+- **1080p 原生演示视频与 npm 打包规范化**：将中英文 README 中压缩发糊的 `assets/demo-live.webp` 替换为 1080p 60fps GitHub 原生视频播放器，规范 `package.json` 的 `bin` 与 `repository.url` 字段以消除 `npm publish` 警告，并补齐入口脚本执行权限。
+- **循环播放按钮兜底**：未设置 `I`/`O` 区间时点击 `🔁` 改为循环播放整段视频，设了入出点或选中区间批注后自动切为区间循环。
+- **跨平台 CI 与 Linux Headless Chrome 加固**：在发布工作流中接入 `npm run lint` 与任务超时保护，修复 `tests/browser_smoke.mjs` 在 Ubuntu CI 下的 Chrome 启动与进程组清理问题，确保 Linux / macOS / Windows 三端 CI 稳定通过。
+
 ## v0.9.4
 ### English
 - **Standalone Access Token & OS Automation Kill-Switch**: standalone loopback workbench now generates a per-launch 48-hex-char access token (`#token=...` stripped from URL bar, `X-Sidecar-Token` + `HttpOnly; SameSite=Strict` `va_token` cookie; unauthenticated `/api/*` requests return HTTP `401`). Added `VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION=1` to disable all OS keystroke automation.

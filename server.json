@@ -3,7 +3,7 @@
   "name": "io.github.oldsixxiaolv/video-annotator",
   "title": "Video Annotator",
   "description": "Draw on video frames, compare renders, and send frame-accurate feedback to AI coding agents.",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "repository": {
     "url": "https://github.com/oldsixxiaolv/video-annotator",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "npm",
       "identifier": "video-annotator",
-      "version": "0.9.4",
+      "version": "0.9.5",
       "transport": {
         "type": "stdio"
       },
