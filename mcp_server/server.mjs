@@ -569,7 +569,7 @@ export class VideoAnnotatorMCP {
       const doc = store.loadDocumentSync();
       const ids = Array.isArray(args.annotation_ids) ? args.annotation_ids : null;
       const status = args.status || 'open';
-      const items = ids || status === 'all' ? doc.annotations : doc.annotations.filter((a) => a.status === status);
+      let items = ids || status === 'all' ? doc.annotations : doc.annotations.filter((a) => a.status === status);
       let refVideo = null;
       if (args.reference_video_path) {
         const refMeta = await probeVideo(args.reference_video_path);
@@ -577,6 +577,18 @@ export class VideoAnnotatorMCP {
       } else if (args.compare_with_previous) {
         const cand = doc.parent_video || doc.last_snapshot?.path || null;
         if (cand && safeRegularFileStat(cand)) refVideo = cand;
+      }
+      let annotationsSource = null;
+      if (items.length === 0 && refVideo && refVideo !== meta.path) {
+        const refDoc = new AnnotationStore(refVideo, meta.fps).loadDocumentSync();
+        let refItems = ids || status === 'all' ? refDoc.annotations : refDoc.annotations.filter((a) => a.status === status);
+        if (refItems.length === 0 && !ids && !args.status) {
+          refItems = refDoc.annotations.filter((a) => a.status === 'needs_review');
+        }
+        if (refItems.length > 0) {
+          items = refItems;
+          annotationsSource = refVideo;
+        }
       }
       const frames = await extractAnnotationFrames(meta, items, {
         outputDir: args.output_dir || null,
@@ -589,6 +601,7 @@ export class VideoAnnotatorMCP {
         video: meta.name,
         extracted_count: frames.length,
         ...(refVideo ? { compared_against: refVideo } : {}),
+        ...(annotationsSource ? { annotations_source: annotationsSource } : {}),
         frames,
       };
     }

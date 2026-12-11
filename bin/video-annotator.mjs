@@ -281,6 +281,17 @@ function planSkill(host, { uninstall }) {
     };
   }
 
+  if (!safeRegularFileStat(join(SKILL_SRC, 'SKILL.md'))) {
+    return {
+      target: host,
+      kind: 'skill',
+      action: 'skip-no-skill',
+      path: dest,
+      ok: true,
+      note: 'no bundled SKILL.md (workflows are encoded directly in MCP tool schemas)',
+    };
+  }
+
   if (!st) {
     if (IS_NPX_CACHE) {
       return {
@@ -341,7 +352,7 @@ function planSkill(host, { uninstall }) {
 }
 
 function applySkill(action) {
-  if (action.action === 'absent' || action.action === 'already-linked') return;
+  if (action.action === 'absent' || action.action === 'already-linked' || action.action === 'skip-no-skill') return;
   if (action.action === 'unlink') {
     unlinkSync(action.path);
     return;

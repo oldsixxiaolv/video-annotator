@@ -11,7 +11,6 @@ import vm from 'node:vm';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
-const strictDocs = process.argv.includes('--strict-docs');
 const errors = [];
 
 function check(cond, msg) {
@@ -139,13 +138,17 @@ for (const rel of agentDocs) {
     check(/^---\r?\n(?:[\s\S]*?\r?\n)?name:\s*\S+[\s\S]*?\r?\ndescription:\s*\S+[\s\S]*?\r?\n---/.test(text), `${rel} must have valid YAML frontmatter with name and description`);
   }
 
-  if (strictDocs) {
-    if (rel === 'rules/AGENTS.md') {
-      check(bytes <= 600, `rules/AGENTS.md exceeds 600B root budget (${bytes}B)`);
-    }
-    check(!text.includes('window.sidecar.'), `${rel} leaks internal frontend API 'window.sidecar.*'`);
-    check(!text.includes('MCP_TOOL_TIMEOUT'), `${rel} restates setup implementation detail 'MCP_TOOL_TIMEOUT'`);
+  if (rel === 'rules/AGENTS.md') {
+    check(bytes <= 400, `rules/AGENTS.md exceeds 400B pruned root budget (${bytes}B)`);
   }
+  check(!text.includes('window.sidecar.'), `${rel} leaks internal frontend API 'window.sidecar.*'`);
+  check(!text.includes('MCP_TOOL_TIMEOUT'), `${rel} restates setup implementation detail 'MCP_TOOL_TIMEOUT'`);
+}
+
+// 6. Manifests must not point to deleted skill directories
+const codexPlugin = readJson('.codex-plugin/plugin.json');
+if (typeof codexPlugin.skills === 'string' && codexPlugin.skills.trim()) {
+  check(existsSync(join(REPO_ROOT, codexPlugin.skills)), `.codex-plugin/plugin.json points to missing skills dir '${codexPlugin.skills}'`);
 }
 
 if (errors.length > 0) {
@@ -153,5 +156,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `lint_contracts: OK (${TOOLS.length} MCP tools, ${manifests.length} manifests @ v${pkg.version}, ${agentDocs.length} agent doc(s) checked${strictDocs ? ', strict-docs' : ''})`
+  `lint_contracts: OK (${TOOLS.length} MCP tools, ${manifests.length} manifests @ v${pkg.version}, ${agentDocs.length} agent doc(s) checked)`
 );

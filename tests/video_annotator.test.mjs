@@ -1691,8 +1691,9 @@ test('26. Claude Code & Codex manifests, dual-format UserPromptSubmit hook, and 
       XDG_CONFIG_HOME: join(fakeHome, '.config'),
     });
     assert.equal(inst.code, 0, `setup all failed: ${inst.stderr}`);
-    assert.ok(existsSync(join(fakeHome, '.claude', 'skills', 'video-annotator', 'SKILL.md')));
-    assert.ok(existsSync(join(fakeHome, '.codex', 'skills', 'video-annotator', 'SKILL.md')));
+    const hasBundledSkill = existsSync(join(REPO_ROOT, 'skills', 'video-annotator', 'SKILL.md'));
+    assert.equal(existsSync(join(fakeHome, '.claude', 'skills', 'video-annotator', 'SKILL.md')), hasBundledSkill);
+    assert.equal(existsSync(join(fakeHome, '.codex', 'skills', 'video-annotator', 'SKILL.md')), hasBundledSkill);
 
     const claudeJson = JSON.parse(readFileSync(join(fakeHome, '.claude.json'), 'utf-8'));
     assert.equal(claudeJson.theme, 'dark');
@@ -2662,7 +2663,8 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
     assert.equal(cursorCfgAfter.mcpServers.keep.command, 'echo');
     assert.equal(cursorCfgAfter.mcpServers['video-annotator'].env.VIDEO_ANNOTATOR_MODE, 'standalone');
     assert.equal(cursorCfgAfter.mcpServers['video-annotator'].type, undefined);
-    assert.ok(existsSync(join(cursorHome, '.cursor', 'skills', 'video-annotator', 'SKILL.md')));
+    const hasBundledSkill2 = existsSync(join(REPO_ROOT, 'skills', 'video-annotator', 'SKILL.md'));
+    assert.equal(existsSync(join(cursorHome, '.cursor', 'skills', 'video-annotator', 'SKILL.md')), hasBundledSkill2);
     const uninst = await runCursorSetup(['--uninstall']);
     assert.equal(uninst.code, 0, `setup cursor --uninstall failed: ${uninst.stderr}`);
     const cursorCfgUninst = JSON.parse(readFileSync(cursorMcpFile, 'utf8'));
@@ -2951,12 +2953,13 @@ test('30. Workflow ecosystem glue: npm/server.json, npx-safe setup, watch auto-A
         child.on('close', (code) => resolveRun({ code, out, err }));
       });
 
-    // npx mode must copy skill (not symlink) and write `npx -y video-annotator mcp`
+    // npx mode writes `npx -y video-annotator mcp` (and copies skill only when bundled)
     const npxCursor = await runSetup(['setup', 'cursor'], { VIDEO_ANNOTATOR_FORCE_NPX: '1' });
     assert.equal(npxCursor.code, 0, `npx setup cursor failed: ${npxCursor.stderr}`);
     const cursorNpxJson = JSON.parse(readFileSync(join(fakeHome, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(cursorNpxJson.mcpServers['video-annotator'].args, ['-y', 'video-annotator', 'mcp']);
-    assert.ok(existsSync(join(fakeHome, '.cursor', 'skills', 'video-annotator', '.video-annotator-managed.json')));
+    const hasBundledSkill3 = existsSync(join(REPO_ROOT, 'skills', 'video-annotator', 'SKILL.md'));
+    assert.equal(existsSync(join(fakeHome, '.cursor', 'skills', 'video-annotator', '.video-annotator-managed.json')), hasBundledSkill3);
 
     // setup vscode uses `servers` root key + type:'stdio'; setup windsurf uses `mcpServers`
     const vsInst = await runSetup(['setup', 'vscode']);
@@ -3056,17 +3059,54 @@ test('31. Executable contract linter, MCP schema-to-code constant parity, and se
     await mcp.close();
   }
 
-  // 4. AnnotationStore.setParentVideo blocks symlink/canonical self-parenting
+  // 4. AnnotationStore.setParentVideo blocks symlink/canonical self-parenting, and
+  //    extract_annotation_frames(v2, compare_with_previous=true) natively inherits parent v1 annotations
   const dir = mkdtempSync(join(tmpdir(), 'va-selfparent-'));
+  const prevDataDir = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = join(dir, 'data');
   try {
-    const v1 = join(dir, 'cut.mp4');
+    const v1 = join(dir, 'cut_v1.mp4');
+    const v2 = join(dir, 'cut_v2.mp4');
     const v1Link = join(dir, 'cut_alias.mp4');
-    await makeTestVideo(v1, { duration: 0.5, size: '160x120', fps: 24 });
+    await execFileAsync(
+      FFMPEG,
+      ['-y', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24:d=1.0', '-vf', 'drawbox=x=64:y=36:w=96:h=54:color=red@1.0:t=fill', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', v1],
+      { env: AUGMENTED_ENV }
+    );
+    await execFileAsync(
+      FFMPEG,
+      ['-y', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24:d=1.0', '-vf', 'drawbox=x=64:y=36:w=96:h=54:color=green@1.0:t=fill', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', v2],
+      { env: AUGMENTED_ENV }
+    );
     symlinkSync(v1, v1Link);
-    const store = new AnnotationStore(v1, 24);
-    const doc = await store.setParentVideo(v1Link);
+    const store1 = new AnnotationStore(v1, 24);
+    const doc = await store1.setParentVideo(v1Link);
     assert.equal(doc.parent_video, null, 'canonical symlink to same video must not self-parent');
+
+    // Save annotation on v1, link v2 -> v1 with 0 annotations on v2, and verify MCP compare_with_previous inherits v1 annotations!
+    await store1.replaceAll([
+      { id: 'p-1', time: 0.4, frame: 10, text: 'Turn box green', box: { x: 0.2, y: 0.2, w: 0.3, h: 0.3 }, status: 'open' },
+    ]);
+    await new AnnotationStore(v2, 24).setParentVideo(v1);
+    const mcp2 = new VideoAnnotatorMCP();
+    try {
+      const cmp = await mcp2.handleRequest({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'extract_annotation_frames', arguments: { video_path: v2, compare_with_previous: true } },
+      });
+      assert.equal(cmp.result.isError, false);
+      assert.equal(cmp.result.structuredContent.extracted_count, 1, 'v2 compare_with_previous must inherit parent v1 annotations when v2 has none');
+      assert.ok(cmp.result.structuredContent.annotations_source?.endsWith('cut_v1.mp4'));
+      assert.ok(cmp.result.structuredContent.frames[0].diff_path && existsSync(cmp.result.structuredContent.frames[0].diff_path));
+      assert.equal(cmp.result.structuredContent.frames[0].diff_metrics?.unintended_outside_change, false);
+    } finally {
+      await mcp2.close();
+    }
   } finally {
+    if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
     rmSync(dir, { recursive: true, force: true });
   }
 });

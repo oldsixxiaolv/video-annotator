@@ -18,7 +18,6 @@
     "mcp",
     "media"
   ],
-  "skills": "./skills/",
   "hooks": {},
   "mcpServers": "./.codex-plugin/mcp.json",
   "interface": {
