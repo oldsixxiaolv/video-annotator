@@ -1,16 +1,12 @@
 # Video Annotator
 
-English | [简体中文](./README.zh-CN.md)
+> Mark the exact frame, tell your coding agent what to fix, and compare v1 vs v2 side by side.
 
-[![CI](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml/badge.svg)](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/oldsixxiaolv/video-annotator)](https://github.com/oldsixxiaolv/video-annotator/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Mentioned in Awesome Antigravity Plugins](https://awesome.re/mentioned-badge.svg)](https://github.com/biTQ-m/awesome-antigravity-plugins)
-[![Glama MCP Server](https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator/badges/score.svg)](https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator)
+English | [简体中文](./README.zh-CN.md)
 
 I was making videos with Remotion and Claude Code, and got tired of pausing, taking screenshots, and typing *"at 0:12, move the logo 20px left and fix that dark frame."*
 
-So I built a local workbench for it: pause on the exact frame, draw a box or arrow, write a short note, and send the marked frames straight to your coding agent (**Claude Code**, **Cursor**, **Codex**, **VS Code**, **Windsurf**, or **Antigravity**). Pure Node.js 20+, zero dependencies.
+So I built a local workbench for it: pause on the exact frame, draw a box or arrow, send the marked frames straight to your coding agent (**Claude Code**, **Cursor**, **Codex**, **VS Code**, **Windsurf**, or **Antigravity**), and compare v1 vs v2 side by side after re-rendering. Pure Node.js 20+, zero dependencies.
 
 https://github.com/user-attachments/assets/149b8aca-daa7-4820-a04a-797a602a0047
 
@@ -90,3 +86,9 @@ Restart once (pass `--uninstall` anytime to remove cleanly).
 ## License
 
 MIT
+
+[![CI](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml/badge.svg)](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/oldsixxiaolv/video-annotator)](https://github.com/oldsixxiaolv/video-annotator/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Mentioned in Awesome Antigravity Plugins](https://awesome.re/mentioned-badge.svg)](https://github.com/biTQ-m/awesome-antigravity-plugins)
+[![Glama MCP Server](https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator/badges/score.svg)](https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator)

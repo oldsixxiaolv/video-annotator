@@ -1,16 +1,12 @@
 # Video Annotator
 
-[English](./README.md) | 简体中文
+> 停在精确那一帧，告诉你的 AI 编程工具改哪里，重渲染后直接分屏对比 v1 和 v2。
 
-[![CI](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml/badge.svg)](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/oldsixxiaolv/video-annotator)](https://github.com/oldsixxiaolv/video-annotator/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Mentioned in Awesome Antigravity Plugins](https://awesome.re/mentioned-badge.svg)](https://github.com/biTQ-m/awesome-antigravity-plugins)
-[![Glama MCP Server](https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator/badges/score.svg)](https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator)
+[English](./README.md) | 简体中文
 
 之前用 Remotion 配 Claude Code 做视频，每次要暂停、截屏，再打一长段字解释“第 12 秒这里的 logo 往左偏了 20px，顺便把黑帧修掉”，实在太折腾了。
 
-于是写了这个纯本地工作台：停在具体某一帧，直接画框或箭头写下意见，把带标注的帧发给你的 AI 编程工具（**Claude Code**、**Cursor**、**Codex**、**VS Code**、**Windsurf** 或 **Antigravity**）。纯 Node.js 20+，零依赖。
+于是写了这个纯本地工作台：停在具体某一帧，直接画框或箭头写下意见，把带标注的帧发给你的 AI 编程工具（**Claude Code**、**Cursor**、**Codex**、**VS Code**、**Windsurf** 或 **Antigravity**），重新渲染后直接分屏对比 v1 和 v2 验收。纯 Node.js 20+，零依赖。
 
 https://github.com/user-attachments/assets/149b8aca-daa7-4820-a04a-797a602a0047
 
@@ -90,3 +86,9 @@ npx video-annotator setup cursor          # Cursor（~/.cursor/mcp.json）
 ## License
 
 MIT
+
+[![CI](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml/badge.svg)](https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/oldsixxiaolv/video-annotator)](https://github.com/oldsixxiaolv/video-annotator/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Mentioned in Awesome Antigravity Plugins](https://awesome.re/mentioned-badge.svg)](https://github.com/biTQ-m/awesome-antigravity-plugins)
+[![Glama MCP Server](https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator/badges/score.svg)](https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator)
