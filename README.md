@@ -91,4 +91,5 @@ MIT
 [![Release](https://img.shields.io/github/v/release/oldsixxiaolv/video-annotator)](https://github.com/oldsixxiaolv/video-annotator/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Mentioned in Awesome Antigravity Plugins](https://awesome.re/mentioned-badge.svg)](https://github.com/biTQ-m/awesome-antigravity-plugins)
+[![Agentic Awesome Skills](https://img.shields.io/badge/Agentic_Awesome_Skills-Included-blueviolet.svg)](https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/video-annotator)
 [![Glama MCP Server](https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator/badges/score.svg)](https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator)
