@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.9.6
+### English
+- **Zero-Friction `video-annotator demo` & Built-In Sample Clips**: bundled lightweight `samples/demo-v1.mp4` and `samples/demo-v2.mp4` (~217 KB total) so running `npx video-annotator demo` in any empty directory immediately opens the workbench with pre-linked v1/v2 A/B review and 2 sample annotations.
+- **Strict Allowlist Directory Browser**: hardened `lib/browse.mjs` (`isBrowseableDir`) from a blacklist fallback to a strict allowlist confined to active workspaces, registered session folders, standard user media directories, mounted volumes, and explicit `VIDEO_ANNOTATOR_BROWSE_ROOTS` opt-ins (other paths return HTTP 403 and defer to the native System Dialog).
+- **Zero-Build Modularization**: split the 257 KB `web/index.html` into a 14 KB HTML shell, `web/styles.css`, and 8 native browser ES modules under `web/js/` (still zero build step and zero runtime dependencies), extracted OS composer delivery into `lib/host_delivery.mjs`, and extracted client setup into `lib/cli_setup.mjs`. Unit tests now import `web/js/` modules directly.
+- **Focused 3-Step README, 12s Cropped Demo & Live Playground**: refocused EN/ZH READMEs and the new GitHub Pages interactive playground (`docs/`) around the core 3-step loop (draw on frame -> send pixels to AI -> compare v1 vs v2), with a tightly cropped 12s auto-playing demo.
+
+### 中文
+- **零门槛 `video-annotator demo` 与内置示例片**：随包附带超轻 `samples/demo-v1.mp4` 与 `samples/demo-v2.mp4`（合计约 217 KB），在任意空目录运行 `npx video-annotator demo` 即可直接打开带 v1/v2 分屏对比与 2 条示范批注的工作台。
+- **浏览目录接口收紧为严格白名单**：将 `lib/browse.mjs` 的 `isBrowseableDir` 从黑名单兜底改为严格白名单（仅放行工作区、已打开会话目录、系统常用媒体目录、外接卷及显式配置的 `VIDEO_ANNOTATOR_BROWSE_ROOTS`，其余返回 403 并引导使用系统原生文件选择器）。
+- **零构建模块化拆分**：在不引入任何打包器和运行时依赖的前提下，将 257 KB 的 `web/index.html` 拆为 14 KB HTML 骨架、`web/styles.css` 与 `web/js/` 下 8 个原生 ES 模块；将可选 OS 投递层抽离至 `lib/host_delivery.mjs`，将客户端安装逻辑抽离至 `lib/cli_setup.mjs`，单测改为直接 `import` 前端模块。
+- **聚焦三步闭环的文档、12 秒裁剪演示与在线 Playground**：中英文 README 与新增 GitHub Pages 在线试玩页（`docs/`）全面聚焦“画框 → 发给 AI → 分屏对比”核心三步，并重剪 12 秒大字版紧凑演示。
+
 ## v0.9.5
 ### English
 - **1080p Native README Demo & npm Packaging Cleanup**: replaced the compressed `assets/demo-live.webp` in both READMEs with a native 1080p 60fps GitHub inline video player, normalized `package.json` `bin` and `repository.url` fields to eliminate `npm publish` warnings, and marked CLI/lint entrypoints executable.

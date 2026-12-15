@@ -1,6 +1,6 @@
 {
   "name": "video-annotator",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "mcpName": "io.github.oldsixxiaolv/video-annotator",
   "description": "Frame-accurate video annotation, A/B compare, and Auto-QC workbench for AI coding agents (Antigravity, Codex, Claude, Cursor, VS Code, Windsurf). Pure Node.js 20+, zero dependencies.",
   "type": "module",
@@ -42,6 +42,7 @@
     "bin/",
     "lib/",
     "mcp_server/",
+    "samples/",
     "scripts/",
     "web/",
     "LICENSE",
