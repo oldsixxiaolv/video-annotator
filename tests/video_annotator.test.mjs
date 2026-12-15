@@ -215,7 +215,7 @@ test('4. SharedSessionRegistry per-window isolation, compare isolation, and syml
   let extTempRoot = null;
   let outside = join(dir, 'outside');
   if (process.platform === 'win32') {
-    const winCandidates = [process.env.RUNNER_TEMP, join(homedir(), 'Documents'), join(homedir(), 'Videos')].filter(
+    const winCandidates = [process.env.RUNNER_TEMP, join(homedir(), 'Documents')].filter(
       (p) => p && existsSync(p)
     );
     if (winCandidates.length > 0) {
