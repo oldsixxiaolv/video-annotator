@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <!-- Video frame -->
+  <rect x="18" y="24" width="92" height="58" rx="10" fill="#0b1120" stroke="#334155" stroke-width="3"/>
+  <!-- Red annotation bounding box inside frame -->
+  <rect x="30" y="34" width="44" height="28" rx="4" fill="rgba(239,68,68,0.18)" stroke="#ef4444" stroke-width="3" stroke-dasharray="6 3"/>
+  <!-- Play triangle -->
+  <polygon points="82,45 82,61 96,53" fill="url(#accent)"/>
+  <!-- Timeline bar -->
+  <rect x="18" y="94" width="92" height="8" rx="4" fill="#334155"/>
+  <rect x="18" y="94" width="52" height="8" rx="4" fill="url(#accent)"/>
+  <!-- Frame marker pins -->
+  <circle cx="44" cy="98" r="6" fill="#f59e0b" stroke="#0f172a" stroke-width="2.5"/>
+  <circle cx="70" cy="98" r="7" fill="#ef4444" stroke="#0f172a" stroke-width="2.5"/>
+</svg>
