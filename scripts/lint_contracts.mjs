@@ -21,7 +21,7 @@ function readJson(relPath) {
   return JSON.parse(readFileSync(join(REPO_ROOT, relPath), 'utf8'));
 }
 
-// 1. ESM syntax check for all entrypoints + lib/*.mjs + inline web/index.html <script>
+// 1. ESM syntax check for all entrypoints + lib/*.mjs + modular web/ assets
 const entrypoints = [
   'sidecars/workbench/main.mjs',
   'mcp_server/server.mjs',
@@ -46,11 +46,20 @@ for (const f of readdirSync(join(REPO_ROOT, 'lib'))) {
 }
 try {
   const html = readFileSync(join(REPO_ROOT, 'web/index.html'), 'utf8');
-  const m = /<script>([\s\S]*?)<\/script>/.exec(html);
-  check(Boolean(m), 'web/index.html is missing inline <script> block');
-  if (m) new vm.Script(m[1], { filename: 'web/index.html' });
+  check(html.includes('href="./styles.css"'), 'web/index.html must link ./styles.css');
+  check(html.includes('src="./js/app.js"'), 'web/index.html must load ./js/app.js as ES module');
+  check(existsSync(join(REPO_ROOT, 'web/styles.css')), 'web/styles.css is missing');
+  const webJsFiles = readdirSync(join(REPO_ROOT, 'web/js')).filter((f) => f.endsWith('.js'));
+  check(webJsFiles.length >= 5, `expected modular ES files under web/js/ (got ${webJsFiles.length})`);
+  for (const f of webJsFiles) {
+    try {
+      execFileSync(process.execPath, ['--check', join(REPO_ROOT, 'web/js', f)], { stdio: 'pipe' });
+    } catch (err) {
+      errors.push(`Syntax check failed for web/js/${f}: ${String(err?.stderr || err?.message || err).trim()}`);
+    }
+  }
 } catch (err) {
-  errors.push(`Inline script syntax error in web/index.html: ${err?.message || err}`);
+  errors.push(`Web asset contract check failed: ${err?.message || err}`);
 }
 
 // 2. Zero external runtime dependencies

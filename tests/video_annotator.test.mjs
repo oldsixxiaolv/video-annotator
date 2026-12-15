@@ -251,15 +251,26 @@ test('4. SharedSessionRegistry per-window isolation, compare isolation, and syml
     assert.equal(listAfter.latest_session_id, entryA.session_id);
 
     // Directory browser defaults to active workspace, ignores symlinked escape.mp4,
-    // allows browsing external non-hidden folders, and still blocks hidden dot-dirs.
+    // enforces strict allowlist roots (blocks arbitrary outside & hidden dirs),
+    // and permits explicit VIDEO_ANNOTATOR_BROWSE_ROOTS opt-in.
     const defaultBrowse = browseDirectorySync('', [ws], reg);
     assert.ok(!defaultBrowse.error);
     assert.ok(defaultBrowse.current_dir.endsWith('workspace'));
     assert.ok(!defaultBrowse.videos.some((v) => v.name === 'escape.mp4'));
 
-    const externalBrowse = browseDirectorySync(outside, [ws], reg);
-    assert.ok(!externalBrowse.error, `externalBrowse failed: ${externalBrowse.error}`);
-    assert.ok(externalBrowse.videos.some((v) => v.name === 'secret.mp4'));
+    const externalBrowseBlocked = browseDirectorySync(outside, [ws], reg);
+    assert.equal(externalBrowseBlocked.status, 403, 'arbitrary outside dir must be rejected by strict allowlist');
+
+    const prevExtraRoots = process.env.VIDEO_ANNOTATOR_BROWSE_ROOTS;
+    try {
+      process.env.VIDEO_ANNOTATOR_BROWSE_ROOTS = outside;
+      const externalBrowseOptIn = browseDirectorySync(outside, [ws], reg);
+      assert.ok(!externalBrowseOptIn.error, `explicit opt-in root failed: ${externalBrowseOptIn.error}`);
+      assert.ok(externalBrowseOptIn.videos.some((v) => v.name === 'secret.mp4'));
+    } finally {
+      if (prevExtraRoots === undefined) delete process.env.VIDEO_ANNOTATOR_BROWSE_ROOTS;
+      else process.env.VIDEO_ANNOTATOR_BROWSE_ROOTS = prevExtraRoots;
+    }
 
     const hiddenDir = join(dir, '.secret_dir');
     mkdirSync(hiddenDir, { recursive: true });
@@ -539,12 +550,23 @@ test('9. Safety & behavioral invariants: zero Python remnants, zero-long-socket 
   assert.ok(!mainMjs.includes('MAX_VIDEO_RANGE_CHUNK') && !coreMjs.includes('MAX_VIDEO_RANGE_CHUNK'), 'must never truncate open-ended Range requests');
   assert.ok(!mainMjs.includes('serveFallbackVideoStream') && !coreMjs.includes('serveFallbackVideoStream'), 'zero persistent Range stream endpoints allowed');
 
-  const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
-  assert.ok(!html.includes('location.replace('), 'must never navigate iframe into ERR_CONNECTION_REFUSED');
-  assert.ok(!html.includes('location.reload('), 'must never navigate iframe into ERR_CONNECTION_REFUSED');
-  assert.ok(!html.includes('buildVideoStreamUrl'), 'frontend must use stateless chunk/MSE routes only');
-  assert.ok(html.includes('/api/video-chunk'));
-  assert.ok(html.includes('/api/video-segment'));
+function readAllWebSources() {
+  const parts = [
+    readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8'),
+    readFileSync(join(REPO_ROOT, 'web', 'styles.css'), 'utf-8'),
+  ];
+  for (const f of readdirSync(join(REPO_ROOT, 'web', 'js')).sort()) {
+    if (f.endsWith('.js')) parts.push(readFileSync(join(REPO_ROOT, 'web', 'js', f), 'utf-8'));
+  }
+  return parts.join('\n');
+}
+
+  const webSrc = readAllWebSources();
+  assert.ok(!webSrc.includes('location.replace('), 'must never navigate iframe into ERR_CONNECTION_REFUSED');
+  assert.ok(!webSrc.includes('location.reload('), 'must never navigate iframe into ERR_CONNECTION_REFUSED');
+  assert.ok(!webSrc.includes('buildVideoStreamUrl'), 'frontend must use stateless chunk/MSE routes only');
+  assert.ok(webSrc.includes('/api/video-chunk'));
+  assert.ok(webSrc.includes('/api/video-segment'));
 });
 
 test('10. probeVideo mse_mime derivation and extractMseSegment keyframe-aligned fMP4 output', async () => {
@@ -745,14 +767,11 @@ test('13. needs_review status workflow, parent_video_path lineage, and hook skip
     rmSync(dir, { recursive: true, force: true });
   }
 });
-test('14. Premiere-style continuous zoom & zoombar pure math (10s short clip, 2h film, handle pinning, wheel normalization)', () => {
+test('14. Premiere-style continuous zoom & zoombar pure math (10s short clip, 2h film, handle pinning, wheel normalization)', async () => {
   const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
   assert.ok(html.includes('id="zoombar"') && html.includes('id="zoombarThumb"') && html.includes('id="zoombarMarks"'));
 
-  const block = html.match(/\/\/ @va-zoom-math-start([\s\S]*?)\/\/ @va-zoom-math-end/);
-  assert.ok(block, 'zoom math block must exist in web/index.html');
-  const ctx = vm.createContext({});
-  vm.runInContext(block[1], ctx);
+  const ctx = await import('../web/js/timeline_math.js');
 
   // 10s @ 30fps -> minSpan = 1.0s (~30 frames), maxZoom = 10x
   assert.equal(ctx.computeMinZoomSpan(10, 30), 1.0);
@@ -825,12 +844,8 @@ test('15. HD waveform detail (.detail.bin) extraction, ceiling parity, legacy ca
     for (let i = 0; i < detail.data.length; i++) if (detail.data[i] > maxByte) maxByte = detail.data[i];
     assert.ok(Math.abs(maxBase - maxByte / 255) < 0.015, `maxBase=${maxBase}, maxDetail=${maxByte / 255}`);
 
-    // Pure bar-sampling function extracted directly from web/index.html
-    const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
-    const block = html.match(/\/\/ @va-wave-math-start([\s\S]*?)\/\/ @va-wave-math-end/);
-    assert.ok(block, 'wave math block must exist in web/index.html');
-    const ctx = vm.createContext({});
-    vm.runInContext(block[1], ctx);
+    // Pure bar-sampling function imported directly from web/js/timeline_math.js
+    const ctx = await import('../web/js/timeline_math.js');
 
     // 1x without detail -> uses base 160 bars
     const sBase = ctx.sampleWaveformWindow(wf.peaks, null, 0, 3.0, 3.0, 600, 1);
@@ -901,15 +916,14 @@ test('16. Hardening: live-PID lock safety and PLUGIN_DATA bin dir', async () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
-test('20. Workbench fast-start MSE threshold (16 MiB), UI export menu, /api/export route, and EN/ZH I18N parity', () => {
+test('20. Workbench fast-start MSE threshold (16 MiB), UI export menu, /api/export route, and EN/ZH I18N parity', async () => {
   const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
-  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(scriptMatch, 'web/index.html must have inline script');
-  // Parse-check full inline script syntax
-  new Function(scriptMatch[1]);
+  assert.ok(html.includes('href="./styles.css"') && html.includes('src="./js/app.js"'));
+  const { BLOB_VIDEO_MAX_BYTES } = await import('../web/js/media_stream.js');
+  const { I18N: i18n } = await import('../web/js/i18n.js');
 
   // Item 1: 16 MiB Blob threshold for fast MSE first-frame on medium/large videos
-  assert.match(html, /const BLOB_VIDEO_MAX_BYTES = 16 \* 1024 \* 1024;/);
+  assert.equal(BLOB_VIDEO_MAX_BYTES, 16 * 1024 * 1024);
 
   // Item 2: Export dropdown UI + /api/export backend endpoint
   assert.ok(html.includes('id="btnExport"') && html.includes('id="exportMenu"'));
@@ -922,10 +936,6 @@ test('20. Workbench fast-start MSE threshold (16 MiB), UI export menu, /api/expo
   assert.match(coreSrc, /exportAnnotations\(entry\.meta,\s*items,\s*fmt,\s*\{\s*allowExternalOutput:\s*false\s*\}\)/);
 
   // Exact EN/ZH I18N key parity
-  const i18nMatch = scriptMatch[1].match(/const I18N = (\{[\s\S]*?\n\});/);
-  assert.ok(i18nMatch, 'I18N object must exist');
-  const ctx = vm.createContext({});
-  const i18n = vm.runInContext(`(${i18nMatch[1]})`, ctx);
   const zhKeys = Object.keys(i18n.zh).sort();
   const enKeys = Object.keys(i18n.en).sort();
   assert.deepEqual(zhKeys, enKeys, 'I18N.zh and I18N.en keys must match exactly');
@@ -1169,9 +1179,12 @@ test('22. 10-round deep-elevation suite: exact frame lock, pinned FFmpeg SHA-512
     // 4. Waveform ceiling_ratio metadata & NLE UI controls check
     const wf = await extractWaveformPeaks(triClip, { numBars: 32, duration: 0.3 });
     assert.equal(wf.has_audio, false);
-    const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
+    const webAll = [
+      readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8'),
+      readFileSync(join(REPO_ROOT, 'web', 'js', 'app.js'), 'utf-8'),
+    ].join('\n');
     for (const id of ['btnLoopRange', 'btnCompareDiff', 'btnOffsetMinus', 'btnOffsetPlus', 'hitTestDraftShape', 'hitTestSavedAnnotation']) {
-      assert.ok(html.includes(id), `web/index.html missing ${id}`);
+      assert.ok(webAll.includes(id), `web/ missing ${id}`);
     }
   } finally {
     if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
@@ -1214,11 +1227,14 @@ test('23. 20-round audit regression guards: FFmpeg 4.1 flag, Level 4.1 MIME, Win
     const remaining = readdirSync(wfDir).sort();
     assert.deepEqual(remaining, ['wf_03.json', 'wf_04.json', 'wf_05.json']);
 
-    // 4. Frontend Workbench invariants (inline script parses cleanly + P0 fixes present)
-    const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
-    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
-    assert.ok(scriptMatch, 'inline script missing');
-    new Function(scriptMatch[1]);
+    // 4. Frontend Workbench invariants (modular CSS + ES modules present + P0 fixes intact)
+    const webAll = [
+      readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8'),
+      readFileSync(join(REPO_ROOT, 'web', 'styles.css'), 'utf-8'),
+      ...readdirSync(join(REPO_ROOT, 'web', 'js'))
+        .filter((f) => f.endsWith('.js'))
+        .map((f) => readFileSync(join(REPO_ROOT, 'web', 'js', f), 'utf-8')),
+    ].join('\n');
     for (const snippet of [
       'pendingHotReloadStamp',
       '(pa.time || 0) - cmp.offsetSec',
@@ -1228,7 +1244,7 @@ test('23. 20-round audit regression guards: FFmpeg 4.1 flag, Level 4.1 MIME, Win
       "exportMenu.classList.contains('open')",
       '#compareTagB { min-width: 0;',
     ]) {
-      assert.ok(html.includes(snippet), `web/index.html missing expected fix: ${snippet}`);
+      assert.ok(webAll.includes(snippet), `web/ missing expected fix: ${snippet}`);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -1269,17 +1285,19 @@ test('24. Explicit user-permission gate for portable FFmpeg download (no silent 
   assert.ok(coreMjs.includes('ensureFfmpeg({ userConfirmed: true })'), '/api/ensure-ffmpeg must pass userConfirmed: true');
 
   // 4. Frontend handleFfmpegStatus renders consent prompt and never auto-triggers /api/ensure-ffmpeg
+  const ffMod = readFileSync(join(REPO_ROOT, 'web', 'js', 'ffmpeg_banner.js'), 'utf-8');
+  const i18nMod = readFileSync(join(REPO_ROOT, 'web', 'js', 'i18n.js'), 'utf-8');
   const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
-  const handleMatch = html.match(/function handleFfmpegStatus\([\s\S]*?\n\}/);
-  assert.ok(handleMatch, 'handleFfmpegStatus must exist');
+  const handleMatch = ffMod.match(/function handleFfmpegStatus\([\s\S]*?\n  \}/);
+  assert.ok(handleMatch, 'handleFfmpegStatus must exist in web/js/ffmpeg_banner.js');
   assert.ok(!handleMatch[0].includes('/api/ensure-ffmpeg'), 'handleFfmpegStatus must never auto-call /api/ensure-ffmpeg');
-  assert.ok(html.includes('body: JSON.stringify({ confirm: true })'), 'explicit user button must pass confirm: true');
-  assert.ok(html.includes('ffmpegConsentPrompt'), 'consent prompt i18n key must be present');
+  assert.ok(ffMod.includes('body: JSON.stringify({ confirm: true })'), 'explicit user button must pass confirm: true');
+  assert.ok(i18nMod.includes('ffmpegConsentPrompt'), 'consent prompt i18n key must be present');
 
   // 5. Marketplace compliance: zero built-in self-updater code/routes/tools & PLUGIN_ROOT MCP path
   assert.equal(existsSync(join(REPO_ROOT, 'lib', 'updater.mjs')), false, 'lib/updater.mjs must be removed');
   assert.ok(!mainMjs.includes('/api/update-') && !coreMjs.includes('/api/update-'), 'sidecar must not expose /api/update-* endpoints');
-  assert.ok(!html.includes('updateBanner') && !html.includes('pollUpdateStatusOnce'), 'frontend must not include self-update banner');
+  assert.ok(!html.includes('updateBanner') && !ffMod.includes('pollUpdateStatusOnce'), 'frontend must not include self-update banner');
   const mcpCfg = JSON.parse(readFileSync(join(REPO_ROOT, 'mcp_config.json'), 'utf-8'));
   assert.deepEqual(mcpCfg.mcpServers.va.args, ['${PLUGIN_ROOT}/mcp_server/server.mjs']);
 });
@@ -2051,9 +2069,9 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
     if (process.platform === 'darwin') {
       assert.equal(requestMacAccessibilityPermission().skipped, true);
     }
-    const wbSrc = readFileSync(join(REPO_ROOT, 'lib', 'workbench_server.mjs'), 'utf-8');
-    assert.ok(wbSrc.includes('bid === "com.openai.codex"'), 'macOS frontmost check must match Codex.app bundleIdentifier');
-    assert.ok(wbSrc.includes('GetForegroundWindow'), 'Windows auto_send must verify foreground Codex window');
+    const deliverySrc = readFileSync(join(REPO_ROOT, 'lib', 'host_delivery.mjs'), 'utf-8');
+    assert.ok(deliverySrc.includes('bid === "com.openai.codex"'), 'macOS frontmost check must match Codex.app bundleIdentifier');
+    assert.ok(deliverySrc.includes('GetForegroundWindow'), 'Windows auto_send must verify foreground Codex window');
 
     // 0-open approval notification must still build a Codex deep-link payload when explicit message is supplied
     await new AnnotationStore(vp, 24).updateStatus('c-codex', 'resolved', 'Looks great');
@@ -2071,13 +2089,16 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
     assert.equal(approveJson.codex_thread_id, tid);
     assert.ok(String(approveJson.deeplink_url || '').startsWith(`codex://threads/${tid}?prompt=`));
 
-    const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
-    assert.ok(html.includes('id="btnSendModeCaret"'));
-    assert.ok(html.includes('id="dropOverlay"'));
-    assert.ok(html.includes('function getCurrentConvId()'));
-    assert.ok(html.includes('function canNotifyAllApproved('));
-    assert.ok(html.includes('data-codex-mode="prefill"'));
-    assert.ok(html.includes('data-codex-mode="auto_send"'));
+    const webSrc = [
+      readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8'),
+      readFileSync(join(REPO_ROOT, 'web', 'js', 'app.js'), 'utf-8'),
+    ].join('\n');
+    assert.ok(webSrc.includes('id="btnSendModeCaret"'));
+    assert.ok(webSrc.includes('id="dropOverlay"'));
+    assert.ok(webSrc.includes('function getCurrentConvId()'));
+    assert.ok(webSrc.includes('function canNotifyAllApproved('));
+    assert.ok(webSrc.includes('data-codex-mode="prefill"'));
+    assert.ok(webSrc.includes('data-codex-mode="auto_send"'));
 
     // 6. CLI open --ensure outputs codex_thread_id and codex_browser_url when CODEX_THREAD_ID is set
     const ensureOut = await new Promise((resolveOut, rejectOut) => {
@@ -2673,7 +2694,10 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
     assert.equal(existsSync(join(cursorHome, '.cursor', 'skills', 'video-annotator')), false);
 
     // 9. Verify frontend split-button generalization & backend OS safety guards
-    const htmlSrc = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
+    const htmlSrc = [
+      readFileSync(join(REPO_ROOT, 'web', 'js', 'app.js'), 'utf-8'),
+      readFileSync(join(REPO_ROOT, 'web', 'js', 'i18n.js'), 'utf-8'),
+    ].join('\n');
     assert.ok(htmlSrc.includes("va.claudeSendMode"), 'UI must persist Claude send mode separately');
     assert.ok(htmlSrc.includes("va.cursorSendMode"), 'UI must persist Cursor send mode separately');
     assert.ok(htmlSrc.includes("hostTarget.host === 'Claude'"), 'UI split button must activate for Claude');
@@ -2682,14 +2706,14 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
     assert.ok(htmlSrc.includes("'cursor_auto_send'"), 'UI must handle cursor_auto_send');
     assert.ok(htmlSrc.includes("'claude_composer'"), 'UI must handle claude_composer');
     assert.ok(htmlSrc.includes("'cursor_composer'"), 'UI must handle cursor_composer');
-    const wbSrc = readFileSync(join(REPO_ROOT, 'lib', 'workbench_server.mjs'), 'utf-8');
-    assert.ok(wbSrc.includes('com.anthropic.claudefordesktop'), 'macOS Claude delivery must target Claude Desktop bundleIdentifier');
-    assert.ok(wbSrc.includes('com.todesktop.230313mzl4w4u92'), 'macOS Cursor delivery must target Cursor bundleIdentifier');
-    assert.ok(wbSrc.includes('isFront()'), 'macOS app composer delivery must verify frontmost app before pasting/sending');
-    assert.ok(wbSrc.includes("spawnSync('open', ['-b'"), 'macOS app delivery must use LaunchServices `open -b` across Spaces');
-    assert.ok(wbSrc.includes('AXManualAccessibility'), 'macOS app delivery must enable Electron AXManualAccessibility');
-    assert.ok(wbSrc.includes('composer_not_focused'), 'macOS app delivery must fail honestly when no composer is focusable');
-    assert.ok(wbSrc.includes('editor content|code editor|monaco'), 'IDE AX focus must exclude Monaco code editors');
+    const deliverySrc = readFileSync(join(REPO_ROOT, 'lib', 'host_delivery.mjs'), 'utf-8');
+    assert.ok(deliverySrc.includes('com.anthropic.claudefordesktop'), 'macOS Claude delivery must target Claude Desktop bundleIdentifier');
+    assert.ok(deliverySrc.includes('com.todesktop.230313mzl4w4u92'), 'macOS Cursor delivery must target Cursor bundleIdentifier');
+    assert.ok(deliverySrc.includes('isFront()'), 'macOS app composer delivery must verify frontmost app before pasting/sending');
+    assert.ok(deliverySrc.includes("spawnSync('open', ['-b'"), 'macOS app delivery must use LaunchServices `open -b` across Spaces');
+    assert.ok(deliverySrc.includes('AXManualAccessibility'), 'macOS app delivery must enable Electron AXManualAccessibility');
+    assert.ok(deliverySrc.includes('composer_not_focused'), 'macOS app delivery must fail honestly when no composer is focusable');
+    assert.ok(deliverySrc.includes('editor content|code editor|monaco'), 'IDE AX focus must exclude Monaco code editors');
     assert.ok(htmlSrc.includes('copiedFocusedFallback'), 'UI must show honest fallback toast when activated_host could not paste');
 
     // 10. Stale standalone_server.json (older build_stamp) must NOT be reused by findLiveStandaloneWorkbench
@@ -3108,5 +3132,73 @@ test('31. Executable contract linter, MCP schema-to-code constant parity, and se
     if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
     else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('32. Built-in demo command boots in an empty directory with pre-linked v1/v2 A/B review', async () => {
+  const emptyDir = mkdtempSync(join(tmpdir(), 'va-empty-demo-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'va-demo-data-'));
+  const child = spawn(
+    process.execPath,
+    [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'demo', '--no-open', '--port', '0'],
+    {
+      cwd: emptyDir,
+      env: { ...process.env, VIDEO_ANNOTATOR_DATA_DIR: dataDir, VIDEO_ANNOTATOR_NO_OPEN: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
+  try {
+    let stdout = '';
+    let stderr = '';
+    child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+    const url = await new Promise((resolveUrl, rejectUrl) => {
+      const timer = setTimeout(() => rejectUrl(new Error(`demo startup timeout: ${stderr}`)), 10000);
+      child.on('exit', (code) => {
+        clearTimeout(timer);
+        rejectUrl(new Error(`demo exited early (${code}): ${stderr}`));
+      });
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk.toString('utf8');
+        const m = stdout.match(/URL:\s*(http:\/\/127\.0\.0\.1:\d+\/\S+)/);
+        if (m) {
+          clearTimeout(timer);
+          resolveUrl(m[1]);
+        }
+      });
+    });
+
+    const parsed = new URL(url);
+    const sid = parsed.searchParams.get('sid') || '';
+    const token = new URLSearchParams(parsed.hash.replace(/^#/, '')).get('token') || '';
+    assert.ok(sid && token, `expected sid & token in demo URL: ${url}`);
+
+    // Verify modular static assets (CSS + ES module) serve cleanly in standalone mode
+    const cssRes = await fetch(`http://${parsed.host}/styles.css`);
+    assert.equal(cssRes.status, 200);
+    assert.ok(String(cssRes.headers.get('content-type') || '').includes('text/css'));
+    const jsRes = await fetch(`http://${parsed.host}/js/app.js`);
+    assert.equal(jsRes.status, 200);
+    assert.ok(String(jsRes.headers.get('content-type') || '').includes('javascript'));
+
+    // Verify demo-v2.mp4 is active with demo-v1.mp4 linked as parent_review (2 seeded notes)
+    const actRes = await fetch(`http://${parsed.host}/api/activate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Sidecar-Token': token,
+        Origin: `http://${parsed.host}`,
+      },
+      body: JSON.stringify({ sid }),
+    });
+    assert.equal(actRes.status, 200);
+    const act = await actRes.json();
+    assert.equal(act.meta?.name, 'demo-v2.mp4');
+    assert.equal(act.parent_review?.name, 'demo-v1.mp4');
+    assert.equal(act.parent_review?.items?.length, 2);
+  } finally {
+    try { child.kill('SIGTERM'); } catch {}
+    await new Promise((r) => child.once('close', r));
+    rmSync(emptyDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true });
   }
 });

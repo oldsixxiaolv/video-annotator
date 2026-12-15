@@ -563,7 +563,7 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
 
     // 6. Resize to 340px narrow Sidecar + open long-filename A/B compare -> verify ZERO clipped buttons!
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 340, height: 760, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await cdp.eval(`activateSession({ videoPath: ${JSON.stringify(longCompareClip)}, forCompare: true })`, sessionId);
+    await cdp.eval(`window.__va.activateSession({ videoPath: ${JSON.stringify(longCompareClip)}, forCompare: true })`, sessionId);
     const narrowAudit = await waitUntil(
       () =>
         cdp.eval(
@@ -601,7 +601,7 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: Math.round(divRect.cx), y: Math.round(divRect.cy), button: 'left', clickCount: 1 }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(divRect.targetX), y: Math.round(divRect.cy), buttons: 1 }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: Math.round(divRect.targetX), y: Math.round(divRect.cy), button: 'left', clickCount: 1 }, sessionId);
-    const draggedSplit = await cdp.eval(`cmp.split`, sessionId);
+    const draggedSplit = await cdp.eval(`window.__va.cmp.split`, sessionId);
     assert.ok(draggedSplit < 0.35, `compareDivider real mouse drag failed (occluded by overlay?): split=${draggedSplit}`);
 
     const exitCenter = await cdp.eval(
@@ -614,16 +614,16 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     );
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: exitCenter.dx, y: exitCenter.dy, button: 'left', clickCount: 1 }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: exitCenter.dx, y: exitCenter.dy, button: 'left', clickCount: 1 }, sessionId);
-    assert.equal(await cdp.eval(`cmp.diffMode`, sessionId), true, 'real mouse click on btnCompareDiff must toggle diffMode');
+    assert.equal(await cdp.eval(`window.__va.cmp.diffMode`, sessionId), true, 'real mouse click on btnCompareDiff must toggle diffMode');
 
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: exitCenter.xx, y: exitCenter.xy, button: 'left', clickCount: 1 }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: exitCenter.xx, y: exitCenter.xy, button: 'left', clickCount: 1 }, sessionId);
     const exitedOk = await cdp.eval(
       `({
         hudActive: document.getElementById('compareHud').classList.contains('active'),
-        cmpSid: cmp.sid,
-        cmpDiff: cmp.diffMode,
-        cmpOffset: cmp.offsetSec,
+        cmpSid: window.__va.cmp.sid,
+        cmpDiff: window.__va.cmp.diffMode,
+        cmpOffset: window.__va.cmp.offsetSec,
       })`,
       sessionId
     );

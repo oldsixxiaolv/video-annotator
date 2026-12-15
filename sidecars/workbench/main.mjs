@@ -109,6 +109,15 @@ server.on('request', async (req, res) => {
       return;
     }
 
+    if (req.method === 'GET' && core.isWebAssetPath(url.pathname)) {
+      if (!isLocalOrigin(req.headers.origin, false)) {
+        sendJson(res, 403, { error: 'Origin not allowed' });
+        return;
+      }
+      core.serveWebAsset(req, res, url);
+      return;
+    }
+
     if (url.pathname === '/preload.js' && req.method === 'GET') {
       if (!isLocalOrigin(req.headers.origin, false)) {
         sendJson(res, 403, { error: 'Origin not allowed' });
