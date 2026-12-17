@@ -2,7 +2,7 @@
  * Video Annotator Workbench — main browser entrypoint (zero-build native ES module).
  */
 import { detectInitialLang, createTranslator } from './i18n.js';
-import { $, sidecarMode, apiFetch } from './api.js';
+import { $, sidecarMode, apiFetch, getEffectiveSearchParams } from './api.js';
 import { createMediaStreamController } from './media_stream.js';
 import { createCanvasDrawer } from './canvas_draw.js';
 import { createFfmpegBannerController } from './ffmpeg_banner.js';
@@ -139,7 +139,8 @@ const { player, comparePlayer, overlay, liveDot, toastEl, sessionSelect, btnRefr
 // ── Single-Source Reactive Application State ────────────────────────
 let currentConvId =
   (window.sidecar && window.sidecar.conversationId) ||
-  new URLSearchParams(window.location.search).get('conversationId') ||
+  (window.__ANTIGRAVITY_SIDECAR_CONFIG__ && window.__ANTIGRAVITY_SIDECAR_CONFIG__.conversationId) ||
+  getEffectiveSearchParams().get('conversationId') ||
   '';
 
 function getCurrentConvId() {
@@ -1105,7 +1106,7 @@ async function boot() {
   applyLanguage();
   timelineUi.fitVideoFrame();
   timelineUi.refreshLayoutCache();
-  const qs = new URLSearchParams(window.location.search);
+  const qs = getEffectiveSearchParams();
   const requestedSid = qs.get('sid') || qs.get('session') || '';
   await activateSession({ sid: requestedSid });
   if (!state.sessionId) openVideoPicker('main');

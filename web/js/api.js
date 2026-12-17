@@ -18,13 +18,31 @@ export function el(tag, cls = '', text = null, props = null) {
 
 export const sidecarMode = Boolean(typeof window !== 'undefined' && window.sidecar && typeof window.sidecar.fetch === 'function');
 
+export function getEffectiveSearchParams() {
+  if (typeof window === 'undefined') return new URLSearchParams();
+  const raw =
+    typeof window.__ANTIGRAVITY_SIDECAR_SEARCH__ === 'string' && window.__ANTIGRAVITY_SIDECAR_SEARCH__
+      ? window.__ANTIGRAVITY_SIDECAR_SEARCH__
+      : window.location?.search || '';
+  const search = raw && !raw.startsWith('?') ? `?${raw}` : raw;
+  return new URLSearchParams(search);
+}
+
+function readInjectedSidecarConfig() {
+  if (typeof window === 'undefined') return null;
+  const cfg = window.__ANTIGRAVITY_SIDECAR_CONFIG__;
+  return typeof cfg === 'object' && cfg !== null ? cfg : null;
+}
+
 const INITIAL_SIDECAR_TOKEN = (() => {
   if (typeof window === 'undefined') return '';
-  const fromQuery = new URLSearchParams(window.location.search).get('token') || '';
+  const injected = readInjectedSidecarConfig();
+  if (injected && typeof injected.token === 'string' && injected.token) return injected.token;
+  const fromQuery = getEffectiveSearchParams().get('token') || '';
   if (fromQuery) return fromQuery;
-  const hash = String(window.location.hash || '').replace(/^#/, '');
+  const hash = String(window.location?.hash || '').replace(/^#/, '');
   const fromHash = new URLSearchParams(hash).get('token') || '';
-  if (fromHash && window.history?.replaceState) {
+  if (fromHash && window.history?.replaceState && window.location?.protocol !== 'blob:') {
     try {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
     } catch {}
@@ -34,7 +52,20 @@ const INITIAL_SIDECAR_TOKEN = (() => {
 
 export function getSidecarToken() {
   if (typeof window === 'undefined') return INITIAL_SIDECAR_TOKEN;
-  return INITIAL_SIDECAR_TOKEN || new URLSearchParams(window.location.search).get('token') || '';
+  const injected = readInjectedSidecarConfig();
+  if (injected && typeof injected.token === 'string' && injected.token) return injected.token;
+  return INITIAL_SIDECAR_TOKEN || getEffectiveSearchParams().get('token') || '';
+}
+
+export function resolveApiUrl(url) {
+  const raw = String(url || '');
+  if (!raw.startsWith('/') || raw.startsWith('//')) return raw;
+  if (typeof document !== 'undefined' && typeof document.baseURI === 'string' && document.baseURI && !document.baseURI.startsWith('blob:')) {
+    try {
+      return new URL(`.${raw}`, document.baseURI).href;
+    } catch {}
+  }
+  return raw;
 }
 
 export function createRequestSignal(callerSignal, timeoutMs) {
@@ -64,22 +95,30 @@ export function createRequestSignal(callerSignal, timeoutMs) {
 
 export function apiFetch(url, options = {}) {
   const { timeoutMs = 8000, ...rest } = options;
+  const useSidecarFetch =
+    typeof window !== 'undefined' && window.sidecar && typeof window.sidecar.fetch === 'function';
+  const targetUrl = useSidecarFetch ? url : resolveApiUrl(url);
   const headers = new Headers(rest.headers || {});
-  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (rest.body !== undefined && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const tok = getSidecarToken();
   if (tok && !headers.has('X-Sidecar-Token')) headers.set('X-Sidecar-Token', tok);
-  const invoke = (opts) => (sidecarMode ? window.sidecar.fetch(url, opts) : fetch(url, { credentials: 'same-origin', ...opts }));
+  const invoke = (opts) =>
+    useSidecarFetch ? window.sidecar.fetch(targetUrl, opts) : fetch(targetUrl, { credentials: 'same-origin', ...opts });
   const { signal, cleanup } = createRequestSignal(rest.signal, timeoutMs);
   return invoke({ ...rest, headers, ...(signal ? { signal } : {}) }).finally(cleanup);
 }
 
 export async function apiFetchBuffer(url, options = {}) {
   const { timeoutMs = 15000, ...rest } = options;
+  const useSidecarFetch =
+    typeof window !== 'undefined' && window.sidecar && typeof window.sidecar.fetch === 'function';
+  const targetUrl = useSidecarFetch ? url : resolveApiUrl(url);
   const headers = new Headers(rest.headers || {});
-  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (rest.body !== undefined && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const tok = getSidecarToken();
   if (tok && !headers.has('X-Sidecar-Token')) headers.set('X-Sidecar-Token', tok);
-  const invoke = (opts) => (sidecarMode ? window.sidecar.fetch(url, opts) : fetch(url, { credentials: 'same-origin', ...opts }));
+  const invoke = (opts) =>
+    useSidecarFetch ? window.sidecar.fetch(targetUrl, opts) : fetch(targetUrl, { credentials: 'same-origin', ...opts });
   const { signal, cleanup } = createRequestSignal(rest.signal, timeoutMs);
   try {
     const res = await invoke({ ...rest, headers, ...(signal ? { signal } : {}) });

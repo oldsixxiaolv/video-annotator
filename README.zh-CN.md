@@ -6,24 +6,25 @@
   <h1>Video Annotator</h1>
 
   <p>
-    <strong>直接在视频画面上指出哪里不对，发给 AI 编程工具修改，改完分屏对比前后两版。</strong>
+    <strong>让 AI 编程工具“看见”视频 —— 在任意帧直接画框指出哪里不对、让 AI 自主看片和自动找茬，改完分屏对比前后两版。</strong>
   </p>
 
   <p>
-    专为用 <b>Claude Code</b>、<b>Cursor</b>、<b>Codex</b>、<b>VS Code</b>、<b>Windsurf</b> 或 <b>Antigravity</b> 改视频的人打造 —— 无论是屏幕录制、产品演示、AI 生成片段、Manim 还是 Remotion。<br />
-    100% 纯本地运行（<code>127.0.0.1</code>），纯 Node.js 20+，零依赖。
+    支持 <b>Claude Code</b>、<b>Cursor</b>、<b>Codex</b>、<b>VS Code</b>、<b>Windsurf</b> 与 <b>Antigravity</b> —— 适用于屏幕录制、Playwright 测试录屏、产品演示、Manim 或 Remotion。<br />
+    100% 纯本地运行（<code>127.0.0.1</code>）· 纯 Node.js 20+ · 零依赖。
   </p>
 
   <p>
     <a href="https://www.npmjs.com/package/video-annotator"><img src="https://img.shields.io/npm/v/video-annotator?style=flat-square&color=3b82f6&label=npm" alt="npm version" /></a>
     <a href="https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/oldsixxiaolv/video-annotator/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="License: MIT" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square&label=License" alt="License: MIT" /></a>
   </p>
 
   <h4>
     <a href="https://github.lvyihang.top/video-annotator/">▶ 在线试玩（零安装）</a> ·
-    <a href="#quick-start">本地试用</a> ·
-    <a href="#how-it-works">核心三步</a> ·
+    <a href="#quick-start">10 秒上手</a> ·
+    <a href="#connect-agents">接入各客户端</a> ·
+    <a href="#how-it-works">两大核心用法</a> ·
     <a href="./README.md">English</a>
   </h4>
 
@@ -40,44 +41,50 @@
 
 ## ⚡ 10 秒上手
 
-在**任意空目录**都能直接跑通，不需要先准备视频文件：
+在**任意空目录**都能直接跑通，不需要先准备示例视频：
 
 ```bash
 npx video-annotator demo     # 用内置 v1/v2 示例片立刻打开，马上体验画框与分屏对比
 npx video-annotator          # 或直接打开空白工作台，再选本机任意视频
 ```
 
-### 接入 Claude Code、Cursor 或 Codex
+手头已有视频或两版渲染？终端一行直接让 AI 看片或做 CI 视觉回归门禁：
+
+```bash
+npx video-annotator frames ./video.mp4                                                  # 生成单图智能网格拼图
+npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread_change # 命中视觉回归返回退出码 1
+```
+
+---
+
+<a id="connect-agents"></a>
+
+## 🔌 接入你的 AI 编程客户端
 
 <p>
   <a href="https://cursor.com/en/install-mcp?name=video-annotator&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19"><img src="https://img.shields.io/badge/Cursor-%E4%B8%80%E9%94%AE%E5%AE%89%E8%A3%85_MCP-0f172a?style=for-the-badge&amp;logo=cursor&amp;logoColor=white" alt="一键安装到 Cursor" /></a>
   <a href="https://github.lvyihang.top/video-annotator/install.html?client=vscode&amp;lang=zh"><img src="https://img.shields.io/badge/VS_Code-%E4%B8%80%E9%94%AE%E5%AE%89%E8%A3%85_MCP-007ACC?style=for-the-badge&amp;logo=visualstudiocode&amp;logoColor=white" alt="一键安装到 VS Code" /></a>
 </p>
 
-```bash
-npx video-annotator setup claude          # Claude Code（MCP + UserPromptSubmit Hook）
-npx video-annotator setup claude-desktop  # Claude 桌面端
-npx video-annotator setup cursor          # Cursor（~/.cursor/mcp.json）
-npx video-annotator setup codex           # Codex
-```
+| 客户端 | 推荐接入方式 | 原生插件 / 说明（可选） |
+| :--- | :--- | :--- |
+| **Claude Code** | `npx video-annotator setup claude` *（MCP + `UserPromptSubmit` Hook）* | `claude plugin marketplace add oldsixxiaolv/video-annotator && claude plugin install video-annotator@video-annotator` |
+| **Cursor** | 点击上方 **Cursor 一键安装**，或执行 `npx video-annotator setup cursor` | 自动写入 `~/.cursor/mcp.json` |
+| **OpenAI Codex** | `npx video-annotator setup codex` *（写入 `~/.codex/config.toml`）* | `codex plugin marketplace add oldsixxiaolv/video-annotator && codex plugin add video-annotator@video-annotator` |
+| **Antigravity** | `agy plugin install https://github.com/oldsixxiaolv/video-annotator` | 右侧原生 Sidecar + MCP + Hook（在 **Customizations → Installed** 启用） |
+| **VS Code / Windsurf** | 点击上方 **VS Code 一键安装**，或执行 `npx video-annotator setup vscode` / `windsurf` | 自动写入 VS Code `User/mcp.json` 或 Windsurf `mcp_config.json` |
+| **Claude 桌面端 / 全部** | `npx video-annotator setup claude-desktop` 或 `npx video-annotator setup all` | 一次检测并配置本机全部已安装客户端 |
 
-装完重启一次客户端即可（随时加 `--uninstall` 干净卸载）。
-
-<details>
-<summary>其他客户端（VS Code / Windsurf / Antigravity / 本地克隆）</summary>
-
-- **VS Code / Windsurf：** `npx video-annotator setup vscode` 或 `npx video-annotator setup windsurf`（也可用 `setup all` 一次配置本机全部宿主）。
-- **Antigravity（右侧 Sidecar 面板）：** `agy plugin install https://github.com/oldsixxiaolv/video-annotator`，再从 `+ → Plugins > Video Annotator` 打开。
-- **Codex 插件市场：** `codex plugin marketplace add oldsixxiaolv/video-annotator && codex plugin add video-annotator@video-annotator`。
-- **本地克隆运行：** `git clone https://github.com/oldsixxiaolv/video-annotator.git && node video-annotator/bin/video-annotator.mjs demo`。
-
-</details>
+配置完成后重启一次客户端即可生效；加 `--dry-run` 可预览改动，随时加 `--uninstall` 干净卸载。  
+本地克隆运行：`git clone https://github.com/oldsixxiaolv/video-annotator.git && node video-annotator/bin/video-annotator.mjs demo`。
 
 ---
 
 <a id="how-it-works"></a>
 
-## 🎯 核心三步
+## 🎯 两大核心用法
+
+### 1. 画框指改（人 → AI 三步闭环）
 
 别再暂停视频、截屏贴图，再打一长段字解释“第 12 秒左上角那个标签往左移一点、把黑卡片调亮”。
 
@@ -104,24 +111,17 @@ npx video-annotator setup codex           # Codex
   </tr>
 </table>
 
----
-
-## 👁️ 不画框也能用：让 AI 自己看视频与自动找茬（Playwright 录屏 / CI 门禁）
+### 2. AI 自主看片与自动找茬（零人工画框也能用）
 
 就算人还没画框——比如排查失败的 **Playwright `.webm` 测试录屏**、让 AI 自检刚渲染出的成片、或在 CI 里拦截画面回归——AI 也能直接调用本地工具看懂视频：
 
 - **单图智能网格拼图（`inspect_video_frames` / `frames`）：** 用 FFmpeg 原生 `mpdecimate` 剔除静止 UI 重复帧、自动置顶闪烁/跳变峰值帧、印上 `#NN MM:SS.ms F<帧号>` 角标、提取内嵌字幕、支持 1:1 原生像素局部放大，并以 MCP 内嵌 `image` 内容块一步返回。
 - **错别字级灵敏、抗重编码噪点的自动找茬（`compare_videos` / `diff`）：** 能检出 `1280×720` 画面里 `14×10 px` 的字符级改动（`gblur` + 重叠 `8×8` 分块差异），同时对 H.264 重编码噪点零误报；支持片头裁切自动时间重对齐（`retime_only`）、输出 `BEFORE | AFTER | 4× DIFF` 三栏对比图，并在工作台 A/B 分屏上自动标出红框与时间轴改动段。
 
-```bash
-npx video-annotator frames ./test-results/login-fail/video.webm
-npx video-annotator diff ./out/v1.mp4 ./out/v2.mp4 --fail-on localized_change,widespread_change
-```
-
 ---
 
 <details>
-<summary>🛠 更多内置能力、MCP 工具与快捷键（工作台内按 <code>?</code> 查看）</summary>
+<summary>🛠 更多内置能力、8 个 MCP 工具与快捷键（工作台内按 <code>?</code> 查看）</summary>
 
 - **监听渲染目录：** `npx video-annotator watch ./out`，每次出新片自动加载并关联上一版做 A/B 对比。
 - **扩展标注工具：** 目标位移框（`G`）、自由画笔（`P`）、`#HEX` 吸管（`E`）、粘贴参考图（`⌘/Ctrl+V`）、12×12 对齐网格（`Shift+G`）、撤销重做（`⌘/Ctrl+Z`）。

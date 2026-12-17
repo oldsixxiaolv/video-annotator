@@ -51,13 +51,22 @@ try {
   check(existsSync(join(REPO_ROOT, 'web/styles.css')), 'web/styles.css is missing');
   const webJsFiles = readdirSync(join(REPO_ROOT, 'web/js')).filter((f) => f.endsWith('.js'));
   check(webJsFiles.length >= 5, `expected modular ES files under web/js/ (got ${webJsFiles.length})`);
-  for (const f of webJsFiles) {
+    for (const f of webJsFiles) {
     try {
       execFileSync(process.execPath, ['--check', join(REPO_ROOT, 'web/js', f)], { stdio: 'pipe' });
     } catch (err) {
       errors.push(`Syntax check failed for web/js/${f}: ${String(err?.stderr || err?.message || err).trim()}`);
     }
   }
+  const { assembleSidecarInlineJs, createWorkbenchCore } = await import(
+    pathToFileURL(join(REPO_ROOT, 'lib/workbench_server.mjs')).href
+  );
+  const inlineJs = assembleSidecarInlineJs();
+  new vm.Script(inlineJs, { filename: 'sidecar-inline-bundle.js' });
+  const sidecarHtml = createWorkbenchCore({ injectPreload: true, standaloneMode: false }).renderHtml();
+  check(sidecarHtml.includes('<script src="/preload.js"></script>'), 'Sidecar HTML must load /preload.js');
+  check(!sidecarHtml.includes('href="./styles.css"'), 'Sidecar HTML must inline styles.css for gateway compatibility');
+  check(!sidecarHtml.includes('src="./js/app.js"'), 'Sidecar HTML must inline web/js/*.js for gateway compatibility');
 } catch (err) {
   errors.push(`Web asset contract check failed: ${err?.message || err}`);
 }
@@ -196,7 +205,16 @@ for (const readmeRel of ['README.md', 'README.zh-CN.md']) {
       );
       continue;
     }
-    if (href.startsWith('./') || href.startsWith('../') || href.startsWith('/')) continue;
+    if (href.startsWith('./') || href.startsWith('../') || href.startsWith('/')) {
+      const cleanRel = href.split(/[?#]/)[0].replace(/^\.\//, '');
+      if (cleanRel && !href.startsWith('/')) {
+        check(
+          existsSync(join(REPO_ROOT, cleanRel)),
+          `${readmeRel} links to missing local file '${href}'`
+        );
+      }
+      continue;
+    }
     check(
       /^https?:\/\/|^mailto:/i.test(href),
       `${readmeRel} contains non-HTTPS link '${href.slice(0, 60)}' (GitHub sanitizer strips custom URI schemes like cursor:// or vscode://)`
@@ -205,6 +223,13 @@ for (const readmeRel of ['README.md', 'README.zh-CN.md']) {
   check(
     !rText.includes('oldsixxiaolv.github.io/video-annotator'),
     `${readmeRel} should use canonical HTTPS Pages URL https://github.lvyihang.top/video-annotator/ instead of HTTP-redirecting oldsixxiaolv.github.io`
+  );
+}
+if (existsSync(join(REPO_ROOT, 'docs/index.html'))) {
+  const docsHtml = readFileSync(join(REPO_ROOT, 'docs/index.html'), 'utf8');
+  check(
+    !docsHtml.includes('oldsixxiaolv.github.io/video-annotator'),
+    'docs/index.html should use canonical HTTPS Pages URL https://github.lvyihang.top/video-annotator/'
   );
 }
 

@@ -14,6 +14,7 @@ import {
   MAX_BODY_BYTES,
   parseHostName,
   sendJson,
+  stripWorkbenchPrefix,
   validateLocalRequest,
 } from '../../lib/workbench_server.mjs';
 
@@ -83,10 +84,13 @@ server.headersTimeout = 66000;
 const sdkListeners = server.listeners('request');
 server.removeAllListeners('request');
 
+const SIDECAR_EXPOSE_HEADERS =
+  'X-Total-Bytes, X-Mime-Type, X-Seg-Offset, X-Seg-Pts, X-Seg-End, X-Seg-Transcoded, X-Seg-Cache';
+
 server.on('request', async (req, res) => {
   try {
     req.socket?.setNoDelay(true);
-    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const rawUrl = new URL(req.url || '/', 'http://127.0.0.1');
 
     const hostName = parseHostName(req.headers.host);
     if (!ALLOWED_LOOPBACK_HOSTS.has(hostName)) {
@@ -94,38 +98,67 @@ server.on('request', async (req, res) => {
       return;
     }
 
-    // Stateless binary media routes (zero long-lived sockets!)
-    if (url.pathname === '/api/video-chunk' && req.method === 'GET') {
-      if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) return;
-      await core.serveVideoChunk(req, res, url);
-      return;
-    }
-    if (url.pathname === '/api/video-segment' && req.method === 'GET') {
-      if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) return;
-      await core.serveVideoSegment(req, res, url);
-      return;
-    }
-    if (url.pathname === '/api/ref-image' && req.method === 'GET') {
-      if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) return;
-      await core.serveRefImage(req, res, url);
+    // Block untrusted external web origins before setting CORS headers, while allowing
+    // Antigravity Sidecar webviews (`Origin: null` in `plugin://` / `SafeContentFrame` `blob:`,
+    // `sidecar://`, `plugin://`, `vscode-webview://`, and loopback).
+    if (!isLocalOrigin(req.headers.origin, true)) {
+      sendJson(res, 403, { error: 'Origin not allowed' });
       return;
     }
 
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token');
+    res.setHeader('Access-Control-Expose-Headers', SIDECAR_EXPOSE_HEADERS);
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    // Normalize optional `/workbench` gateway prefix so `/`, `/workbench/`,
+    // `/workbench/styles.css`, `/workbench/js/*.js`, `/workbench/preload.js`,
+    // and `/workbench/api/*` all resolve identically.
+    const strippedPath = stripWorkbenchPrefix(rawUrl.pathname);
+    const canonicalPath = strippedPath === '/index.html' ? '/' : strippedPath;
+    if (canonicalPath !== rawUrl.pathname) {
+      req.url = `${canonicalPath}${rawUrl.search}`;
+    }
+    const url = canonicalPath === rawUrl.pathname ? rawUrl : new URL(req.url, 'http://127.0.0.1');
+
+    // Public non-sensitive UI shell assets (HTML shell, preload bridge, CSS, and ES modules)
+    // must load across CORS (`<script type="module">` sends `Origin: null` without `X-Sidecar-Token`).
     if (req.method === 'GET' && core.isWebAssetPath(url.pathname)) {
-      if (!isLocalOrigin(req.headers.origin, false)) {
-        sendJson(res, 403, { error: 'Origin not allowed' });
-        return;
-      }
       core.serveWebAsset(req, res, url);
       return;
     }
 
-    if (url.pathname === '/preload.js' && req.method === 'GET') {
-      if (!isLocalOrigin(req.headers.origin, false)) {
-        sendJson(res, 403, { error: 'Origin not allowed' });
-        return;
-      }
-    } else if (!validateLocalRequest(req, res, url, { allowCapabilityMedia: false })) {
+    const isPublicShellGet =
+      req.method === 'GET' && (url.pathname === '/' || url.pathname === '/preload.js');
+
+    if (
+      !isPublicShellGet &&
+      !validateLocalRequest(req, res, url, {
+        allowCapabilityMedia: false,
+        allowNullOrigin: true,
+        allowSidecarFraming: true,
+      })
+    ) {
+      return;
+    }
+
+    // Stateless binary media routes (zero long-lived sockets!)
+    if (url.pathname === '/api/video-chunk' && req.method === 'GET') {
+      await core.serveVideoChunk(req, res, url);
+      return;
+    }
+    if (url.pathname === '/api/video-segment' && req.method === 'GET') {
+      await core.serveVideoSegment(req, res, url);
+      return;
+    }
+    if (url.pathname === '/api/ref-image' && req.method === 'GET') {
+      await core.serveRefImage(req, res, url);
       return;
     }
 

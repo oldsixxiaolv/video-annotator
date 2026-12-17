@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import http from 'node:http';
 import { connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -217,7 +218,7 @@ class CdpClient {
 }
 
 /** Boot real `sidecars/workbench/main.mjs` in a child Node process using a tiny in-memory `sidecar_sdk` shim. */
-async function startRealSidecar(dataDir, workspaceDir) {
+async function startRealSidecar(dataDir, workspaceDir, uiToken = '') {
   const sdkShimSource = `
     import http from 'node:http';
     export class Response {
@@ -230,6 +231,7 @@ async function startRealSidecar(dataDir, workspaceDir) {
     }
     export class SidecarApp {
       constructor() {
+        this.token = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || '';
         this.config = { conversationId: 'e2e-conv', workspaceUris: [process.env.VA_E2E_WS_URI || ''] };
         this.routes = [];
       }
@@ -238,20 +240,44 @@ async function startRealSidecar(dataDir, workspaceDir) {
       async run() {
         const srv = http.createServer(async (req, res) => {
           const u = new URL(req.url || '/', 'http://127.0.0.1');
+          if (req.method !== 'GET' && this.token && u.pathname !== '/preload.js') {
+            const provided = req.headers['x-sidecar-token'] || u.searchParams.get('token') || '';
+            if (provided !== this.token) {
+              res.writeHead(401, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: 'unauthorized' }));
+              return;
+            }
+          }
           if (u.pathname === '/preload.js') {
             res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
-            res.end('window.__SIDECAR_CONTEXT__ = { conversationId: "e2e-conv" };');
+            res.end(\`(function(){
+              const cfg = window.__ANTIGRAVITY_SIDECAR_CONFIG__ || {};
+              const params = new URLSearchParams(window.location.search || '');
+              const tok = cfg.token || params.get('token') || '';
+              const cid = cfg.conversationId || params.get('conversationId') || 'e2e-conv';
+              window.sidecar = {
+                conversationId: cid,
+                fetch(url, options = {}) {
+                  const headers = new Headers(options.headers || {});
+                  headers.set('Content-Type', 'application/json');
+                  if (tok) headers.set('X-Sidecar-Token', tok);
+                  return fetch(url, { ...options, headers });
+                },
+                getWorkspaceUris: async () => [],
+              };
+            })();\`);
             return;
           }
           const route = this.routes.find((r) => r.method === req.method && r.path === u.pathname);
           if (!route) { res.writeHead(404); res.end('Not found'); return; }
           let data = {};
-          if (req.method === 'GET') {
-            for (const [k, v] of u.searchParams.entries()) data[k] = v;
-          } else {
+          for (const [k, v] of u.searchParams.entries()) {
+            if (k.toLowerCase() !== 'token') data[k] = v;
+          }
+          if (req.method !== 'GET') {
             let raw = '';
             for await (const c of req) raw += c;
-            try { data = raw ? JSON.parse(raw) : {}; } catch {}
+            try { Object.assign(data, raw ? JSON.parse(raw) : {}); } catch {}
           }
           try {
             const out = await route.fn(data);
@@ -290,7 +316,7 @@ async function startRealSidecar(dataDir, workspaceDir) {
         ...AUGMENTED_ENV,
         VIDEO_ANNOTATOR_DATA_DIR: dataDir,
         VA_E2E_WS_URI: pathToFileURL(workspaceDir).href,
-        ANTIGRAVITY_SIDECAR_UI_TOKEN: '',
+        ANTIGRAVITY_SIDECAR_UI_TOKEN: uiToken,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     }
@@ -665,6 +691,162 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     assert.ok(demoDiffState.regionCount >= 2, `expected >= 2 distinct red diff boxes on demo pair, got ${JSON.stringify(demoDiffState)}`);
     assert.ok(demoDiffState.tlMarkCount >= 1, `expected >= 1 timeline .diff-tl-mark on demo pair, got ${JSON.stringify(demoDiffState)}`);
     await cdp.eval(`document.querySelector('#pinsLayer .diff-tl-mark').click()`, sessionId);
+
+    // 9. Antigravity Platform Per-Sidecar Gateway + SafeContentFrame (`Origin: null`, `TRANSPORT_WEB_RTC_DATA_CHANNEL`) E2E:
+    //    Per `sidecar_sdk/index.mjs:22-25, 219-223`, Antigravity's upstream per-sidecar gateway authenticates EVERY
+    //    request except `/preload.js` by requiring `X-Sidecar-Token` or `?token=` BEFORE forwarding to the Node sidecar.
+    //    Browser `<link>` / `<script type="module">` subresources carry no `X-Sidecar-Token` header, so Sidecar HTML
+    //    must boot cleanly through this authenticating gateway inside an `Origin: null` `SafeContentFrame`!
+    const SC_TOKEN = 'e2e-safecontentframe-token-777';
+    const authedSidecar = await startRealSidecar(dataDir, dir, SC_TOKEN);
+    let gatewaySrv = null;
+    let hostSrv = null;
+    try {
+      const gatewayBlockedPaths = [];
+      gatewaySrv = http.createServer((req, res) => {
+        const u = new URL(req.url || '/', 'http://127.0.0.1');
+        // Platform gateway preflight + token auth check (matches Antigravity's real per-sidecar gateway)
+        if (req.method === 'OPTIONS') {
+          res.writeHead(204, {
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type, X-Sidecar-Token',
+          });
+          res.end();
+          return;
+        }
+        const provided = req.headers['x-sidecar-token'] || u.searchParams.get('token') || '';
+        if (u.pathname !== '/preload.js' && provided !== SC_TOKEN) {
+          gatewayBlockedPaths.push(`${req.method} ${u.pathname}`);
+          res.writeHead(401, {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*',
+          });
+          res.end(JSON.stringify({ error: 'gateway_unauthorized' }));
+          return;
+        }
+        const proxyReq = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: authedSidecar.port,
+            method: req.method,
+            path: req.url,
+            headers: { ...req.headers, host: `127.0.0.1:${authedSidecar.port}` },
+          },
+          (proxyRes) => {
+            res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+            proxyRes.pipe(res);
+          }
+        );
+        proxyReq.on('error', () => {
+          if (!res.headersSent) {
+            try { res.writeHead(502); } catch {}
+          }
+          try { res.end(); } catch {}
+        });
+        req.on('error', () => {
+          try { proxyReq.destroy(); } catch {}
+        });
+        req.pipe(proxyReq);
+      });
+      await new Promise((r) => gatewaySrv.listen(0, '127.0.0.1', r));
+      const gwPort = gatewaySrv.address().port;
+
+      const rawSidecarHtml = await (
+        await fetch(`http://127.0.0.1:${gwPort}/?token=${encodeURIComponent(SC_TOKEN)}&conversationId=e2e-null-origin-conv`)
+      ).text();
+      const bootstrapHead =
+        `<base href="http://127.0.0.1:${gwPort}/">` +
+        `<script>window.__ANTIGRAVITY_SIDECAR_CONFIG__=${JSON.stringify({
+          token: SC_TOKEN,
+          conversationId: 'e2e-null-origin-conv',
+        })};` +
+        `window.addEventListener('error',(e)=>window.parent.postMessage({type:'va-e2e-err',msg:String(e.message||'err')},'*'));` +
+        `window.addEventListener('unhandledrejection',(e)=>window.parent.postMessage({type:'va-e2e-err',msg:String(e.reason||'rej')},'*'));` +
+        `</script>`;
+      const probeScript = `<script type="module">
+        const poll = setInterval(() => {
+          try {
+            const btnDemo = document.getElementById('btnLoadBuiltInDemo');
+            if (btnDemo && !window.__clickedDemo) {
+              window.__clickedDemo = true;
+              btnDemo.click();
+            }
+            const v = document.getElementById('player');
+            const hud = document.getElementById('compareHud');
+            const bg = getComputedStyle(document.body).backgroundColor;
+            if (window.__va && v && v.readyState >= 2 && v.videoWidth > 0 && hud && hud.classList.contains('active')) {
+              clearInterval(poll);
+              window.parent.postMessage({
+                type: 'va-e2e-probe',
+                payload: {
+                  origin: window.origin,
+                  baseURI: document.baseURI,
+                  bodyBg: bg,
+                  videoWidth: v.videoWidth,
+                  videoHeight: v.videoHeight,
+                  cmpName: window.__va.cmp.name,
+                },
+              }, '*');
+            }
+          } catch (err) {
+            window.parent.postMessage({ type: 'va-e2e-err', msg: String(err) }, '*');
+          }
+        }, 120);
+      </script>`;
+      const framedHtml = rawSidecarHtml
+        .replace('<head>', `<head>${bootstrapHead}`)
+        .replace('</body>', `${probeScript}</body>`);
+      const escSrcdoc = framedHtml.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      const hostPageHtml = `<!DOCTYPE html><html><body><script>
+        window.__scErrors = [];
+        window.__scProbe = null;
+        window.addEventListener('message', (ev) => {
+          if (ev.data && ev.data.type === 'va-e2e-err') window.__scErrors.push(ev.data.msg);
+          if (ev.data && ev.data.type === 'va-e2e-probe') window.__scProbe = ev.data.payload;
+        });
+      </script><iframe sandbox="allow-scripts" style="width:960px;height:680px;border:0" srcdoc="${escSrcdoc}"></iframe></body></html>`;
+
+      hostSrv = http.createServer((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(hostPageHtml);
+      });
+      await new Promise((r) => hostSrv.listen(0, '127.0.0.1', r));
+      const hostPort = hostSrv.address().port;
+
+      await cdp.send('Page.navigate', { url: `http://127.0.0.1:${hostPort}/` }, sessionId);
+
+      const scResult = await waitUntil(
+        () => {
+          if (gatewayBlockedPaths.length) {
+            throw new Error('Platform gateway 401-blocked subresources: ' + JSON.stringify(gatewayBlockedPaths));
+          }
+          return cdp.eval(
+            `(() => {
+              if (window.__scErrors && window.__scErrors.length) {
+                throw new Error('SafeContentFrame errors: ' + JSON.stringify(window.__scErrors));
+              }
+              return window.__scProbe;
+            })()`,
+            sessionId
+          );
+        },
+        10000,
+        'Platform Gateway + SafeContentFrame Origin:null boot + demo video decode'
+      );
+      assert.deepEqual(gatewayBlockedPaths, [], 'zero unauthenticated subresource requests may hit the platform gateway');
+      assert.equal(scResult.origin, 'null', 'sandboxed SafeContentFrame must run with opaque Origin: null');
+      assert.ok(scResult.videoWidth > 0 && scResult.videoHeight > 0, `expected decoded video in Origin:null frame: ${JSON.stringify(scResult)}`);
+      assert.equal(scResult.cmpName, 'demo-v1.mp4');
+    } finally {
+      if (hostSrv) {
+        try { hostSrv.close(); } catch {}
+      }
+      if (gatewaySrv) {
+        try { gatewaySrv.close(); } catch {}
+      }
+      killChildTree(authedSidecar.child);
+    }
 
     assert.deepEqual(uncaught, [], `Uncaught browser JS exceptions: ${JSON.stringify(uncaught)}`);
   } finally {

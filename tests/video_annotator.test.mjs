@@ -3818,3 +3818,269 @@ test('35. Autonomous compare_videos (MCP + CLI diff: identical, localized_to_roi
     try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
   }
 });
+
+test('36. Antigravity Sidecar ES Module CORS, Origin: null / sidecar:// / plugin://, /workbench/ prefix, and token auth', async () => {
+  const { isLocalOrigin, isWebAssetPath, stripWorkbenchPrefix } = await import('../lib/workbench_server.mjs');
+
+  // 1. Pure Origin & prefix routing invariants
+  assert.equal(isLocalOrigin('', false), true);
+  assert.equal(isLocalOrigin('null', false), false, 'Standalone mode must keep rejecting Origin: null without capability/sidecar flag');
+  assert.equal(isLocalOrigin('null', true), true, 'Sidecar mode must allow Origin: null for SafeContentFrame blob: / plugin://');
+  assert.equal(isLocalOrigin('sidecar://video-annotator', false), true);
+  assert.equal(isLocalOrigin('plugin://video-annotator', false), true);
+  assert.equal(isLocalOrigin('vscode-webview://1234', false), true);
+  assert.equal(isLocalOrigin('blob:http://127.0.0.1:50958/abc', false), true);
+  assert.equal(isLocalOrigin('blob:null/abc', false), false);
+  assert.equal(isLocalOrigin('blob:null/abc', true), true);
+  assert.equal(isLocalOrigin('https://evil.example', true), false);
+  assert.equal(isLocalOrigin('http://127.0.0.1.evil.example', true), false);
+
+  assert.equal(stripWorkbenchPrefix('/workbench'), '/');
+  assert.equal(stripWorkbenchPrefix('/workbench/'), '/');
+  assert.equal(stripWorkbenchPrefix('/workbench/styles.css'), '/styles.css');
+  assert.equal(stripWorkbenchPrefix('/workbench/js/app.js'), '/js/app.js');
+  assert.equal(stripWorkbenchPrefix('/workbench/api/activate'), '/api/activate');
+  assert.equal(stripWorkbenchPrefix('/workbench-other'), '/workbench-other');
+  assert.equal(isWebAssetPath('/workbench/styles.css'), true);
+  assert.equal(isWebAssetPath('/workbench/js/app.js'), true);
+  assert.equal(isWebAssetPath('/workbench/js/../index.html'), false);
+
+  // 2. Real `sidecars/workbench/main.mjs` subprocess with `ANTIGRAVITY_SIDECAR_UI_TOKEN` enabled
+  const dir = mkdtempSync(join(tmpdir(), 'va-sidecar-cors-'));
+  const dataDir = join(dir, 'data');
+  const UI_TOKEN = 'sidecar-ui-secret-token-098';
+  const sdkShim = `
+    import http from 'node:http';
+    export class Response {
+      constructor(body = '', opts = {}) {
+        this.body = body;
+        this.status = opts.status || 200;
+        this.contentType = opts.contentType || 'application/octet-stream';
+        this.headers = opts.headers || {};
+      }
+    }
+    export class SidecarApp {
+      constructor() {
+        this.token = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || '';
+        this.config = { conversationId: 'sc-conv' };
+        this.routes = [];
+      }
+      page(path, fn) { this.routes.push({ method: 'GET', path, fn, isPage: true }); }
+      api(path, fn, method = 'POST') { this.routes.push({ method: method.toUpperCase(), path, fn, isPage: false }); }
+      async run() {
+        const srv = http.createServer(async (req, res) => {
+          const u = new URL(req.url || '/', 'http://127.0.0.1');
+          if (req.method !== 'GET' && this.token && u.pathname !== '/preload.js') {
+            const tok = req.headers['x-sidecar-token'] || u.searchParams.get('token') || '';
+            if (tok !== this.token) {
+              res.writeHead(401, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: 'unauthorized' }));
+              return;
+            }
+          }
+          if (req.method === 'GET' && u.pathname === '/preload.js') {
+            res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+            res.end('window.sidecar = { conversationId: "sc-conv" };');
+            return;
+          }
+          const route = this.routes.find((r) => r.method === req.method && r.path === u.pathname);
+          if (!route) { res.writeHead(404); res.end('Not found'); return; }
+          let data = {};
+          for (const [k, v] of u.searchParams.entries()) if (k.toLowerCase() !== 'token') data[k] = v;
+          if (req.method !== 'GET') {
+            let raw = '';
+            for await (const c of req) raw += c;
+            try { Object.assign(data, raw ? JSON.parse(raw) : {}); } catch {}
+          }
+          const out = await route.fn(data);
+          if (out instanceof Response) {
+            res.writeHead(out.status, { 'Content-Type': out.contentType, ...out.headers });
+            res.end(out.body);
+          } else {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(out ?? {}));
+          }
+        });
+        await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+        process.stdout.write('SC_PORT=' + srv.address().port + '\\n');
+        return srv;
+      }
+    }
+  `;
+  const loaderSrc = `
+    export async function resolve(specifier, ctx, next) {
+      if (specifier === 'sidecar_sdk') {
+        return { shortCircuit: true, url: 'data:text/javascript;base64,${Buffer.from(sdkShim).toString('base64')}' };
+      }
+      return next(specifier, ctx);
+    }
+  `;
+  const regSrc = `import { register } from 'node:module'; register('data:text/javascript;base64,${Buffer.from(loaderSrc).toString('base64')}');`;
+  const child = spawn(
+    process.execPath,
+    ['--import', `data:text/javascript;base64,${Buffer.from(regSrc).toString('base64')}`, join(REPO_ROOT, 'sidecars', 'workbench', 'main.mjs')],
+    {
+      env: {
+        ...AUGMENTED_ENV,
+        VIDEO_ANNOTATOR_DATA_DIR: dataDir,
+        ANTIGRAVITY_SIDECAR_UI_TOKEN: UI_TOKEN,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
+  try {
+    const port = await new Promise((res, rej) => {
+      let out = '';
+      let err = '';
+      const timer = setTimeout(() => rej(new Error(`Sidecar test boot timeout: ${err}`)), 10000);
+      child.stdout.on('data', (d) => {
+        out += d.toString('utf8');
+        const m = /SC_PORT=(\d+)/.exec(out);
+        if (m) { clearTimeout(timer); res(Number(m[1])); }
+      });
+      child.stderr.on('data', (d) => { err += d.toString('utf8'); });
+      child.once('exit', (code) => { clearTimeout(timer); rej(new Error(`Sidecar exited ${code}: ${err}`)); });
+    });
+    const base = `http://127.0.0.1:${port}`;
+
+    // A. Sidecar HTML shell inlines CSS + 15 JS modules (zero unauthenticated subresource hits against upstream platform gateway!)
+    //    while also keeping `/workbench/...` static/API routes + CORS working across `Origin: null` / `sidecar://` / `plugin://`.
+    const htmlRes = await fetch(`${base}/workbench/`, {
+      headers: { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' },
+    });
+    assert.equal(htmlRes.status, 200);
+    assert.equal(htmlRes.headers.get('access-control-allow-origin'), '*');
+    const html = await htmlRes.text();
+    assert.ok(html.includes('<script src="/preload.js"></script>'));
+    assert.ok(html.includes('<style>') && !html.includes('href="./styles.css"'));
+    assert.ok(html.includes('window.__va') && !html.includes('src="./js/app.js"'));
+
+    for (const [assetPath, originHdr, expectedMime] of [
+      ['/workbench/preload.js', 'null', 'javascript'],
+      ['/workbench/styles.css', 'null', 'text/css'],
+      ['/workbench/js/app.js', 'null', 'javascript'],
+      ['/workbench/js/i18n.js', 'sidecar://video-annotator', 'javascript'],
+      ['/js/api.js', 'plugin://video-annotator', 'javascript'],
+    ]) {
+      const r = await fetch(`${base}${assetPath}`, {
+        headers: { Origin: originHdr, 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Site': 'cross-site' },
+      });
+      assert.equal(r.status, 200, `expected 200 for ${assetPath} with Origin=${originHdr}, got ${r.status}`);
+      assert.equal(r.headers.get('access-control-allow-origin'), '*');
+      assert.ok(String(r.headers.get('content-type') || '').includes(expectedMime));
+    }
+
+    // B. External web origins MUST still be blocked with 403 and receive ZERO CORS headers
+    const evilMod = await fetch(`${base}/js/app.js`, { headers: { Origin: 'https://evil.example' } });
+    assert.equal(evilMod.status, 403);
+    assert.equal(evilMod.headers.get('access-control-allow-origin'), null);
+
+    const evilOpt = await fetch(`${base}/api/activate`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST' },
+    });
+    assert.equal(evilOpt.status, 403);
+    assert.equal(evilOpt.headers.get('access-control-allow-origin'), null);
+
+    // C. CORS preflight `OPTIONS /workbench/api/load-demo` from `Origin: null` (without X-Sidecar-Token) returns 204 + headers
+    const preflight = await fetch(`${base}/workbench/api/load-demo`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'null',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type, x-sidecar-token',
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+    assert.ok(String(preflight.headers.get('access-control-allow-headers') || '').toLowerCase().includes('x-sidecar-token'));
+    assert.ok(String(preflight.headers.get('access-control-expose-headers') || '').includes('X-Total-Bytes'));
+
+    // D. `/api/*` data/mutation routes STILL enforce `X-Sidecar-Token` (401 without token, 200 with token across Origin: null)
+    const unauthPost = await fetch(`${base}/workbench/api/load-demo`, {
+      method: 'POST',
+      headers: { Origin: 'null', 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: 'sc-conv' }),
+    });
+    assert.equal(unauthPost.status, 401);
+
+    const unauthGetApi = await fetch(`${base}/workbench/api/sessions?conversationId=sc-conv`, {
+      headers: { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' },
+    });
+    assert.equal(unauthGetApi.status, 401);
+
+    const demoRes = await fetch(`${base}/workbench/api/load-demo`, {
+      method: 'POST',
+      headers: {
+        Origin: 'null',
+        'Sec-Fetch-Site': 'cross-site',
+        'Content-Type': 'application/json',
+        'X-Sidecar-Token': UI_TOKEN,
+      },
+      body: JSON.stringify({ conversationId: 'sc-conv' }),
+    });
+    assert.equal(demoRes.status, 200);
+    const demoJson = await demoRes.json();
+    assert.ok(demoJson.session_id, 'expected demo session_id from Sidecar /workbench/api/load-demo');
+
+    // E. Media chunk route exposes `X-Total-Bytes` and `X-Mime-Type` across CORS for `Origin: null`
+    const chunkRes = await fetch(
+      `${base}/workbench/api/video-chunk?sid=${encodeURIComponent(demoJson.session_id)}&start=0&len=4096`,
+      {
+        headers: {
+          Origin: 'null',
+          'Sec-Fetch-Site': 'cross-site',
+          'X-Sidecar-Token': UI_TOKEN,
+        },
+      }
+    );
+    assert.equal(chunkRes.status, 200);
+    assert.equal(chunkRes.headers.get('access-control-allow-origin'), '*');
+    assert.ok(String(chunkRes.headers.get('access-control-expose-headers') || '').includes('X-Mime-Type'));
+    assert.ok(Number(chunkRes.headers.get('x-total-bytes')) > 1000);
+    assert.equal(chunkRes.headers.get('x-mime-type'), 'video/mp4');
+  } finally {
+    try { child.kill('SIGKILL'); } catch {}
+    await new Promise((r) => child.once('exit', r));
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});
+
+test('37. CLI setup honors CODEX_HOME & CLAUDE_CONFIG_DIR and never prints REFUSE for skip-no-skill', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-setup-env-'));
+  try {
+    const customCodexHome = join(dir, 'custom-codex');
+    const customClaudeDir = join(dir, 'custom-claude');
+    const fakeCursorDir = join(dir, '.cursor');
+    mkdirSync(fakeCursorDir, { recursive: true });
+    // Force patch path (empty PATH except node dir) so test is deterministic on any OS even without claude/codex installed
+    const env = {
+      ...AUGMENTED_ENV,
+      HOME: dir,
+      USERPROFILE: dir,
+      CODEX_HOME: customCodexHome,
+      CLAUDE_CONFIG_DIR: customClaudeDir,
+      PATH: dirname(process.execPath),
+    };
+    const res = await execFileAsync(process.execPath, [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'setup', 'all'], { env });
+    assert.ok(!res.stdout.includes('REFUSE'), `setup output must not print REFUSE for skip-no-skill:\n${res.stdout}`);
+    assert.ok(res.stdout.includes('skipped'), `expected clean skipped message:\n${res.stdout}`);
+    assert.ok(existsSync(join(customCodexHome, 'config.toml')), 'must write to custom CODEX_HOME/config.toml');
+    assert.ok(
+      readFileSync(join(customCodexHome, 'config.toml'), 'utf8').includes('tool_timeout_sec = 3600'),
+      'Codex config.toml must set tool_timeout_sec = 3600'
+    );
+    assert.ok(existsSync(join(customClaudeDir, 'settings.json')), 'must write to custom CLAUDE_CONFIG_DIR/settings.json');
+    assert.ok(existsSync(join(customClaudeDir, '.claude.json')), 'must write to custom CLAUDE_CONFIG_DIR/.claude.json');
+    assert.ok(existsSync(join(fakeCursorDir, 'mcp.json')), 'must write to ~/.cursor/mcp.json');
+
+    const un = await execFileAsync(
+      process.execPath,
+      [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'setup', 'all', '--uninstall'],
+      { env }
+    );
+    assert.ok(!un.stdout.includes('REFUSE'), `uninstall must not print REFUSE:\n${un.stdout}`);
+  } finally {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});

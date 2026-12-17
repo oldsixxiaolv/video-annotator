@@ -6,23 +6,24 @@
   <h1>Video Annotator</h1>
 
   <p>
-    <strong>Point directly on a video frame to show what's wrong, send it to your coding agent, and compare before vs after side by side.</strong>
+    <strong>Give coding agents eyes on video — draw on any frame to show what's wrong, let AI inspect &amp; diff renders on its own, and compare before vs after side by side.</strong>
   </p>
 
   <p>
-    Built for editing and iterating on videos with <b>Claude Code</b>, <b>Cursor</b>, <b>Codex</b>, <b>VS Code</b>, <b>Windsurf</b>, or <b>Antigravity</b> — whether you're working on screen recordings, product demos, AI-generated clips, Manim, or Remotion.<br />
-    100% local (<code>127.0.0.1</code>). Pure Node.js 20+, zero dependencies.
+    Works with <b>Claude Code</b>, <b>Cursor</b>, <b>Codex</b>, <b>VS Code</b>, <b>Windsurf</b>, and <b>Antigravity</b> — for screen recordings, Playwright tests, product demos, Manim, or Remotion.<br />
+    100% local (<code>127.0.0.1</code>) · Pure Node.js 20+ · Zero dependencies.
   </p>
 
   <p>
     <a href="https://www.npmjs.com/package/video-annotator"><img src="https://img.shields.io/npm/v/video-annotator?style=flat-square&color=3b82f6&label=npm" alt="npm version" /></a>
     <a href="https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/oldsixxiaolv/video-annotator/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="License: MIT" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square&label=License" alt="License: MIT" /></a>
   </p>
 
   <h4>
     <a href="https://github.lvyihang.top/video-annotator/">▶ Try Online (No Install)</a> ·
-    <a href="#quick-start">Try Locally</a> ·
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="#connect-agents">Connect Your Agent</a> ·
     <a href="#how-it-works">How It Works</a> ·
     <a href="./README.zh-CN.md">简体中文</a>
   </h4>
@@ -40,46 +41,52 @@
 
 ## ⚡ Try It in 10 Seconds
 
-Works in **any empty directory** — no sample file required:
+Works in **any empty directory** — no sample video required:
 
 ```bash
 npx video-annotator demo     # Opens immediately with a built-in v1/v2 sample clip
 npx video-annotator          # Or open empty and pick any local video
 ```
 
-### Connect to Claude Code, Cursor, or Codex
+Already have a clip or two renders? Run autonomous inspection or visual CI diff right from the terminal:
+
+```bash
+npx video-annotator frames ./video.mp4                                                  # 1 smart contact-sheet PNG
+npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread_change # Exit 1 on visual regression
+```
+
+---
+
+<a id="connect-agents"></a>
+
+## 🔌 Connect to Your Coding Agent
 
 <p>
   <a href="https://cursor.com/en/install-mcp?name=video-annotator&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19"><img src="https://img.shields.io/badge/Install_in-Cursor-0f172a?style=for-the-badge&amp;logo=cursor&amp;logoColor=white" alt="Install in Cursor" /></a>
   <a href="https://github.lvyihang.top/video-annotator/install.html?client=vscode"><img src="https://img.shields.io/badge/Install_in-VS_Code-007ACC?style=for-the-badge&amp;logo=visualstudiocode&amp;logoColor=white" alt="Install in VS Code" /></a>
 </p>
 
-```bash
-npx video-annotator setup claude          # Claude Code (MCP + UserPromptSubmit hook)
-npx video-annotator setup claude-desktop  # Claude Desktop
-npx video-annotator setup cursor          # Cursor (~/.cursor/mcp.json)
-npx video-annotator setup codex           # Codex
-```
+| Client | Recommended Setup | Native Plugin (Optional) |
+| :--- | :--- | :--- |
+| **Claude Code** | `npx video-annotator setup claude` *(MCP + `UserPromptSubmit` hook)* | `claude plugin marketplace add oldsixxiaolv/video-annotator && claude plugin install video-annotator@video-annotator` |
+| **Cursor** | Click **Install in Cursor** above, or `npx video-annotator setup cursor` | Writes `~/.cursor/mcp.json` |
+| **OpenAI Codex** | `npx video-annotator setup codex` *(writes `~/.codex/config.toml`)* | `codex plugin marketplace add oldsixxiaolv/video-annotator && codex plugin add video-annotator@video-annotator` |
+| **Antigravity** | `agy plugin install https://github.com/oldsixxiaolv/video-annotator` | Right-pane Sidecar + MCP + hook (enable in **Customizations → Installed**) |
+| **VS Code / Windsurf** | Click **Install in VS Code** above, or `npx video-annotator setup vscode` / `windsurf` | Writes VS Code `User/mcp.json` or Windsurf `mcp_config.json` |
+| **Claude Desktop / All** | `npx video-annotator setup claude-desktop` or `npx video-annotator setup all` | Configures every detected client at once |
 
-Restart once after setup (pass `--uninstall` anytime to remove cleanly).
-
-<details>
-<summary>Other clients (VS Code, Windsurf, Antigravity, local clone)</summary>
-
-- **VS Code / Windsurf:** `npx video-annotator setup vscode` or `npx video-annotator setup windsurf` (or `setup all` for every detected host).
-- **Antigravity (right-pane Sidecar):** `agy plugin install https://github.com/oldsixxiaolv/video-annotator`, then open `+ → Plugins > Video Annotator`.
-- **Codex Marketplace plugin:** `codex plugin marketplace add oldsixxiaolv/video-annotator && codex plugin add video-annotator@video-annotator`.
-- **From a local clone:** `git clone https://github.com/oldsixxiaolv/video-annotator.git && node video-annotator/bin/video-annotator.mjs demo`.
-
-</details>
+Restart your client once after setup. Pass `--dry-run` to preview or `--uninstall` anytime to remove cleanly.  
+Prefer running from source? `git clone https://github.com/oldsixxiaolv/video-annotator.git && node video-annotator/bin/video-annotator.mjs demo`.
 
 ---
 
 <a id="how-it-works"></a>
 
-## 🎯 The 3-Step Loop
+## 🎯 Two Core Workflows
 
-Stop pausing a video, taking screenshots, and typing *"around 0:12, move that pill a little left and fix the dark card."*
+### 1. Visual Frame Pinpointing (Human → Agent)
+
+Stop pausing a video, pasting blurry screenshots, and typing *"around 0:12, move that pill left and brighten the dark card."*
 
 <table>
   <tr>
@@ -104,24 +111,17 @@ Stop pausing a video, taking screenshots, and typing *"around 0:12, move that pi
   </tr>
 </table>
 
----
+### 2. Autonomous Agent Vision &amp; Visual Diff (Zero Human Drawing Needed)
 
-## 👁️ Autonomous Agent Vision &amp; Visual Diff (Zero Human Annotations Required)
+Even when nobody draws a box first — such as inspecting a failed **Playwright `.webm` recording**, verifying a freshly rendered clip, or gating visual regressions in CI — your agent can watch and diff videos by itself:
 
-Even when nobody draws a box first — such as inspecting a failed **Playwright `.webm` recording**, checking a freshly rendered clip, or gating visual regressions in CI — your agent can watch and diff videos on its own:
-
-- **1-Image Smart Contact Sheet (`inspect_video_frames` / `frames`):** deduplicates static UI padding via FFmpeg `mpdecimate`, injects motion/flash peaks, burns `#NN MM:SS.ms F<frame>` badges onto each tile, extracts embedded subtitles, supports 1:1 native-pixel ROI crop zoom, and returns the sheet directly inline as an MCP `image` block.
+- **1-Image Smart Contact Sheet (`inspect_video_frames` / `frames`):** deduplicates static UI padding via FFmpeg `mpdecimate`, injects motion/flash peaks, burns `#NN MM:SS.ms F<frame>` badges onto each tile, extracts embedded subtitles, supports 1:1 native-pixel ROI crop zoom, and returns the sheet inline as an MCP `image` block.
 - **Typo-Sensitive, Re-Encode-Safe Video Diff (`compare_videos` / `diff`):** catches `14×10 px` glyph edits on `1280×720` (`gblur` + overlapping `8×8` block diff) while ignoring CRF re-encoding noise, auto-detects temporal trim shifts (`retime_only`), renders a `BEFORE | AFTER | 4× DIFF` sheet, and overlays red diff boxes + timeline markers directly inside the A/B workbench.
-
-```bash
-npx video-annotator frames ./test-results/login-fail/video.webm
-npx video-annotator diff ./out/v1.mp4 ./out/v2.mp4 --fail-on localized_change,widespread_change
-```
 
 ---
 
 <details>
-<summary>🛠 More tools, MCP reference &amp; keyboard shortcuts (press <code>?</code> in workbench)</summary>
+<summary>🛠 More tools, 8 MCP tools &amp; keyboard shortcuts (press <code>?</code> in workbench)</summary>
 
 - **Watch a render folder:** `npx video-annotator watch ./out` auto-loads new renders and links the previous cut for A/B compare.
 - **Extra markup tools:** Move-To target box (`G`), freehand pen (`P`), `#HEX` eyedropper (`E`), paste reference images (`⌘/Ctrl+V`), 12×12 alignment grid (`Shift+G`), undo/redo (`⌘/Ctrl+Z`).

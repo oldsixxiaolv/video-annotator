@@ -2,7 +2,7 @@
  * Annotations CRUD, undo/redo history, parent-review cards/banner, reference image uploads,
  * multi-format export menu, and multi-host Send-to-AI split button controller.
  */
-import { apiFetch, el, sidecarMode } from './api.js';
+import { apiFetch, el, getSidecarToken, resolveApiUrl, sidecarMode } from './api.js';
 import { fmtTime } from './timeline_math.js';
 import { createHostSendController } from './host_send.js';
 
@@ -136,11 +136,30 @@ export function createAnnotationsController({
     }
     const fname = String(state.draftRefImage).split(/[\\/]/).pop() || state.draftRefImage;
     refPreviewName.textContent = fname;
-    refPreviewThumb.src =
-      state.draftRefPreviewUrl ||
-      (state.sessionId
-        ? `/api/ref-image?sid=${encodeURIComponent(state.sessionId)}&file=${encodeURIComponent(fname)}`
-        : '');
+    if (state.draftRefPreviewUrl) {
+      refPreviewThumb.src = state.draftRefPreviewUrl;
+    } else if (state.sessionId) {
+      const rawRefUrl = `/api/ref-image?sid=${encodeURIComponent(state.sessionId)}&file=${encodeURIComponent(fname)}`;
+      if (sidecarMode) {
+        refPreviewThumb.src = '';
+        const expectedImg = state.draftRefImage;
+        apiFetch(rawRefUrl)
+          .then((r) => (r.ok ? r.blob() : null))
+          .then((b) => {
+            if (b && state.draftRefImage === expectedImg) {
+              const objUrl = URL.createObjectURL(b);
+              state.draftRefPreviewUrl = objUrl;
+              if (refPreviewThumb) refPreviewThumb.src = objUrl;
+            }
+          })
+          .catch(() => {});
+      } else {
+        const tok = getSidecarToken();
+        refPreviewThumb.src = resolveApiUrl(`${rawRefUrl}${tok ? `&token=${encodeURIComponent(tok)}` : ''}`);
+      }
+    } else {
+      refPreviewThumb.src = '';
+    }
     refPreviewRow.classList.add('visible');
   }
 
