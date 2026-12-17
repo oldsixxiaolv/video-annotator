@@ -75,6 +75,7 @@ app.api('/api/load-demo', async (data) => toSidecarResponse(await core.handlers.
 app.api('/api/video-diff', async (data) => toSidecarResponse(await core.handlers.videoDiff(data)), 'POST');
 app.api('/api/upload-ref-image', async (data) => toSidecarResponse(await core.handlers.uploadRefImage(data)), 'POST');
 app.api('/api/check-release', async () => toSidecarResponse(await core.handlers.checkRelease()), 'GET');
+app.api('/api/pick-color', async () => toSidecarResponse(await core.handlers.pickColor()), 'POST');
 
 const server = await app.run();
 server.timeout = 0;

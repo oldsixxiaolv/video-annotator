@@ -17,6 +17,7 @@ export function createCompareController({
   const {
     player,
     comparePlayer,
+    compareBar,
     compareHud,
     compareDivider,
     compareTagA,
@@ -154,6 +155,10 @@ export function createCompareController({
     cmp.autoDiff = null;
     comparePlayer.style.display = 'block';
     compareHud.classList.add('active');
+    if (compareBar) {
+      compareBar.classList.add('active');
+      compareBar.classList.remove('peeking');
+    }
     btnCompare.classList.add('btn-compare-active');
     compareBtnLabel.textContent = t('comparing');
     if (compareTagA) {
@@ -169,7 +174,7 @@ export function createCompareController({
       if (!player.paused) comparePlayer.play().catch(() => {});
     };
     attachVideoMedia(comparePlayer, sid, vMeta, { slot: 'compare', restoreTime: player.currentTime || 0 });
-    onCompareVisualChange();
+    onCompareVisualChange({ layoutChanged: true });
     if (state.sessionId && sid) fetchAutoVideoDiff(state.sessionId, sid);
   }
 
@@ -180,9 +185,10 @@ export function createCompareController({
     comparePlayer.style.mixBlendMode = 'normal';
     comparePlayer.style.display = 'none';
     compareHud.classList.remove('active');
+    if (compareBar) compareBar.classList.remove('active', 'peeking');
     btnCompare.classList.remove('btn-compare-active');
     compareBtnLabel.textContent = t('compare');
-    onCompareVisualChange();
+    onCompareVisualChange({ layoutChanged: true });
   }
 
   function toggleComparePeek() {
@@ -204,10 +210,12 @@ export function createCompareController({
       comparePlayer.pause();
       comparePlayer.style.display = 'none';
       compareHud.classList.remove('active');
+      if (compareBar) compareBar.classList.add('peeking');
       showToast(t('peekAOnly'));
     } else {
       comparePlayer.style.display = 'block';
       compareHud.classList.add('active');
+      if (compareBar) compareBar.classList.remove('peeking');
       syncCompareTime(true);
       if (!player.paused) comparePlayer.play().catch(() => {});
       showToast(t('peekRestored'));

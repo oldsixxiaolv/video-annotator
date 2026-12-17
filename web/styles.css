@@ -239,9 +239,15 @@
   .workspace { flex: 1; display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
   .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #050507; }
   .viewport {
-    flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
-    padding: 12px; position: relative; overflow: hidden;
+    flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; padding: 10px 12px 12px; position: relative; overflow: hidden;
   }
+  .compare-bar {
+    display: none; align-items: center; justify-content: space-between; gap: 8px;
+    flex-shrink: 0; max-width: 100%; line-height: 1.35;
+  }
+  .compare-bar.active { display: flex; }
+  .compare-bar.peeking .compare-tag.right { opacity: 0.42; }
   .video-frame {
     position: relative; line-height: 0; border-radius: 8px; overflow: hidden;
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 36px rgba(0, 0, 0, 0.6);
@@ -268,12 +274,12 @@
     display: flex; align-items: center; justify-content: center; z-index: 1;
   }
   .compare-tag {
-    position: absolute; top: 8px; padding: 2px 8px; border-radius: 5px; font-size: 11px;
-    font-family: var(--mono); background: rgba(12, 12, 16, 0.84); border: 1px solid rgba(255,255,255,0.16);
-    color: var(--text); max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 2px 8px; border-radius: 5px; font-size: 11px; line-height: 1.35;
+    font-family: var(--mono); background: rgba(18, 20, 26, 0.92); border: 1px solid rgba(255,255,255,0.16);
+    color: var(--text); max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .compare-tag.left { left: 8px; font-weight: 700; pointer-events: auto; }
-  .compare-tag.right { right: 8px; display: inline-flex; align-items: center; gap: 5px; pointer-events: auto; max-width: 58%; }
+  .compare-tag.left { font-weight: 700; }
+  .compare-tag.right { display: inline-flex; align-items: center; gap: 5px; max-width: 52%; }
   #compareTagB { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .compare-close { padding: 0 4px; font-size: 11.5px; color: var(--text-2); background: transparent; border: none; border-radius: 4px; flex-shrink: 0; }
   .compare-close:hover { color: #fff; background: rgba(255,255,255,0.1); }

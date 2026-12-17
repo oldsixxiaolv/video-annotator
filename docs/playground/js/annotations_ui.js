@@ -66,6 +66,7 @@ export function createAnnotationsController({
 
   const undoStack = [];
   const redoStack = [];
+  let eyeDropperBusy = false;
 
   function closeExportMenu() {
     exportMenu.classList.remove('open');
@@ -236,7 +237,10 @@ export function createAnnotationsController({
     btnToolMove.classList.toggle('active', state.drawTool === 'move');
     btnToolArrow.classList.toggle('active', state.drawTool === 'arrow');
     btnToolPen.classList.toggle('active', state.drawTool === 'pen');
-    btnToolEye.classList.toggle('active', state.drawTool === 'eyedropper');
+    btnToolEye.classList.toggle('active', state.drawTool === 'eyedropper' || eyeDropperBusy);
+    btnToolEye.style.boxShadow = state.draftColorSample?.hex
+      ? `inset 0 -2px 0 ${state.draftColorSample.hex}`
+      : '';
 
     const hasText = commentInput.value.trim().length > 0;
     btnSubmit.disabled = locked || (!hasText && !hasAnyDraftShape() && !state.draftRefImage);
@@ -858,11 +862,81 @@ export function createAnnotationsController({
     renderComments();
   });
 
+  function applySampledColor(hex, pt = null) {
+    const cleanHex = String(hex || '').trim().toUpperCase();
+    if (!/^#[0-9A-F]{6}$/.test(cleanHex)) return false;
+    pushUndo();
+    state.draftColorSample = {
+      hex: cleanHex,
+      x: pt && Number.isFinite(pt.x) ? Number(pt.x.toFixed(4)) : null,
+      y: pt && Number.isFinite(pt.y) ? Number(pt.y.toFixed(4)) : null,
+    };
+    const curVal = commentInput.value;
+    commentInput.value = curVal && !/\s$/.test(curVal) ? `${curVal} ${cleanHex} ` : `${curVal}${cleanHex} `;
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(cleanHex).catch(() => {});
+    updateComposerControls();
+    commentInput.focus();
+    showToast(t('eyedropPicked', cleanHex));
+    return true;
+  }
+
+  async function triggerScreenEyedropper() {
+    if (btnToolEye.disabled || eyeDropperBusy) return;
+    const prevTool = state.drawTool === 'eyedropper' ? 'box' : state.drawTool;
+    if (typeof window.EyeDropper === 'function') {
+      eyeDropperBusy = true;
+      updateComposerControls();
+      try {
+        const res = await new window.EyeDropper().open();
+        if (res?.sRGBHex) applySampledColor(res.sRGBHex, null);
+        state.drawTool = prevTool;
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') {
+          state.drawTool = prevTool;
+          return;
+        }
+      } finally {
+        eyeDropperBusy = false;
+        updateComposerControls();
+        drawOverlay(true);
+      }
+    }
+
+    if (!window.__VA_BROWSER_PLAYGROUND__) {
+      eyeDropperBusy = true;
+      updateComposerControls();
+      try {
+        const res = await apiFetch('/api/pick-color', { method: 'POST', timeoutMs: 0 });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && body?.hex) {
+          applySampledColor(body.hex, null);
+          state.drawTool = prevTool;
+          return;
+        }
+        if (res.ok && body?.cancelled) {
+          state.drawTool = prevTool;
+          return;
+        }
+      } catch {
+      } finally {
+        eyeDropperBusy = false;
+        updateComposerControls();
+        drawOverlay(true);
+      }
+    }
+
+    state.drawTool = 'eyedropper';
+    updateComposerControls();
+    drawOverlay(true);
+    showToast(t('toolEyeToast'));
+  }
+
   btnToolBox.onclick = () => { state.drawTool = 'box'; updateComposerControls(); drawOverlay(true); };
   btnToolMove.onclick = () => { state.drawTool = 'move'; updateComposerControls(); drawOverlay(true); };
   btnToolArrow.onclick = () => { state.drawTool = 'arrow'; updateComposerControls(); drawOverlay(true); };
   btnToolPen.onclick = () => { state.drawTool = 'pen'; updateComposerControls(); drawOverlay(true); };
-  btnToolEye.onclick = () => { state.drawTool = 'eyedropper'; updateComposerControls(); drawOverlay(true); };
+  btnToolEye.onclick = triggerScreenEyedropper;
   btnRefAttach.onclick = () => { if (!btnRefAttach.disabled) refFileInput.click(); };
   refFileInput.addEventListener('change', async () => {
     const f = refFileInput.files && refFileInput.files[0];
@@ -957,6 +1031,8 @@ export function createAnnotationsController({
     cancelEdit,
     submitComment,
     sendBatchToAI,
+    applySampledColor,
+    triggerScreenEyedropper,
     closeExportMenu,
     closeSendModeMenu,
   };

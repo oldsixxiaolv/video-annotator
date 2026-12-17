@@ -112,15 +112,17 @@
 <div class="workspace">
   <section class="stage">
     <div class="viewport" id="viewport">
+      <div class="compare-bar" id="compareBar">
+        <span class="compare-tag left" id="compareTagA" title="A">A</span>
+        <span class="compare-tag right">
+          <span id="compareTagB" style="overflow:hidden;text-overflow:ellipsis;" title="B">B</span>
+          <button class="compare-close" id="btnExitCompare" title="退出对比 (Esc)">×</button>
+        </span>
+      </div>
       <div class="video-frame" id="videoFrame">
         <video id="player" preload="auto" playsinline></video>
         <video id="comparePlayer" preload="auto" muted playsinline></video>
         <div class="compare-hud" id="compareHud">
-          <span class="compare-tag left" id="compareTagA" title="A">A</span>
-          <span class="compare-tag right">
-            <span id="compareTagB" style="overflow:hidden;text-overflow:ellipsis;" title="B">B</span>
-            <button class="compare-close" id="btnExitCompare" title="退出对比 (Esc)">×</button>
-          </span>
           <div class="compare-divider" id="compareDivider" role="slider" tabindex="0" aria-label="A/B 对比分割线">
             <div class="compare-handle">⇄</div>
           </div>
@@ -197,7 +199,7 @@
             <button id="btnToolMove" title="拖出绿色目标框，给 AI 精确像素位移 (G)">⇥ 移位</button>
             <button id="btnToolArrow" title="拖拽画箭头 (A)">↗ 箭头</button>
             <button id="btnToolPen" title="自由画笔圈点/涂鸦 (P)">✎ 画笔</button>
-            <button id="btnToolEye" title="吸管取画面颜色色号 (E)">💧</button>
+            <button id="btnToolEye" title="屏幕取色吸管 — 可提取画面或本机任意位置颜色 (E)">💧</button>
           </div>
           <button class="chip-toggle" id="btnGridMode" title="精调网格：自动 / 12×12 细网格 / 3×3 三分线 / 关（拖动按住 Shift 吸附）">⊞ 网格</button>
           <button class="chip-toggle" id="btnRefAttach" title="附带参考图（也可在输入框直接 Cmd/Ctrl+V 粘贴）">🖼</button>

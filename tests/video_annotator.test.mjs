@@ -4198,3 +4198,35 @@ test('38. Read-only Refresh release checker (semver, latest.json + GitHub API fa
     try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
   }
 });
+
+test('39. System-wide screen eyedropper: AppleScript RGB16 parser and screen-picked color_sample (x:null, y:null)', async () => {
+  const { parseAppleRgb16ToHex } = await import('../lib/browse.mjs');
+  assert.equal(parseAppleRgb16ToHex('65535, 0, 0'), '#FF0000');
+  assert.equal(parseAppleRgb16ToHex('0, 65535, 0'), '#00FF00');
+  assert.equal(parseAppleRgb16ToHex('0, 0, 65535'), '#0000FF');
+  assert.equal(parseAppleRgb16ToHex('14649, 48573, 63736'), '#39BDF8');
+  assert.equal(parseAppleRgb16ToHex('invalid'), null);
+  assert.equal(parseAppleRgb16ToHex('70000, 0, 0'), null);
+
+  const dir = mkdtempSync(join(tmpdir(), 'va-eye-'));
+  try {
+    const vPath = join(dir, 'sample.mp4');
+    writeFileSync(vPath, Buffer.from('00'));
+    const store = new AnnotationStore(vPath, 30);
+    await store.replaceAll([
+      {
+        id: 'eye-screen-1',
+        time: 1.0,
+        frame: 30,
+        text: 'Use brand color #FF5500 from Figma',
+        color_sample: { hex: '#ff5500', x: null, y: null },
+        status: 'open',
+      },
+    ]);
+    const list = store.listSync();
+    assert.equal(list.length, 1);
+    assert.deepEqual(list[0].color_sample, { hex: '#FF5500' });
+  } finally {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});

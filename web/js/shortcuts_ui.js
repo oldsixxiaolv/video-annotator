@@ -383,9 +383,7 @@ export function createShortcutsController({
       showToast(t('toolPenToast'));
     } else if (k === 'e') {
       e.preventDefault();
-      state.drawTool = 'eyedropper';
-      annotationsUi.updateComposerControls();
-      showToast(t('toolEyeToast'));
+      annotationsUi.triggerScreenEyedropper();
     } else if (k === 'c') {
       e.preventDefault();
       compare.toggleComparePeek();

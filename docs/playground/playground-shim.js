@@ -1242,6 +1242,10 @@
       });
     }
 
+    if (route === '/api/pick-color' && method === 'POST') {
+      return jsonResponse({ ok: false, unsupported: true });
+    }
+
     return jsonResponse({ ok: true });
   };
 

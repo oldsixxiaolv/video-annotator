@@ -81,13 +81,16 @@ export function createTimelineController({
 
   function fitVideoFrame() {
     const cs = getComputedStyle(viewport);
+    const barEl = dom.compareBar;
+    const barActive = Boolean(barEl && barEl.classList.contains('active'));
+    const barReserveH = barActive ? (barEl.offsetHeight || 22) + (parseFloat(cs.rowGap || cs.gap) || 6) : 0;
     const availW = Math.max(
       64,
       viewport.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
     );
     const availH = Math.max(
       64,
-      viewport.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0)
+      viewport.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) - barReserveH
     );
     const ar =
       player.videoWidth > 0 && player.videoHeight > 0
@@ -101,8 +104,10 @@ export function createTimelineController({
       fitH = availH;
       fitW = fitH * ar;
     }
-    videoFrame.style.width = `${Math.round(fitW)}px`;
+    const wPx = `${Math.round(fitW)}px`;
+    videoFrame.style.width = wPx;
     videoFrame.style.height = `${Math.round(fitH)}px`;
+    if (barEl) barEl.style.width = wPx;
   }
 
   function refreshLayoutCache() {

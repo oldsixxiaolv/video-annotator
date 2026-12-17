@@ -23,6 +23,7 @@ const dom = {
   // Viewport & A/B Compare
   player: $('player'),
   comparePlayer: $('comparePlayer'),
+  compareBar: $('compareBar'),
   compareHud: $('compareHud'),
   compareDivider: $('compareDivider'),
   compareTagA: $('compareTagA'),
@@ -315,7 +316,8 @@ compare = createCompareController({
   attachVideoMedia,
   resetPlayerStream: (vEl) => resetPlayerStream(vEl),
   openVideoPicker,
-  onCompareVisualChange: ({ pinsChanged = true } = {}) => {
+  onCompareVisualChange: ({ pinsChanged = true, layoutChanged = false } = {}) => {
+    if (layoutChanged) timelineUi.resizeCanvas();
     canvasEditor.invalidateOverlay();
     if (pinsChanged) timelineUi.renderPins();
     canvasEditor.drawOverlay(true);

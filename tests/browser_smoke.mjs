@@ -640,6 +640,44 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     assert.ok(relInteract.notesTxt.length > 0, 'Notes button must expand release notes');
     assert.equal(relInteract.hiddenAfterLater, true, 'Later button must hide release banner');
 
+    // 5c. System-wide Screen EyeDropper (outside-video color pick) -> inserts #HEX & persists { hex, x: null, y: null }
+    await cdp.eval(
+      `(() => {
+        window.__OrigEyeDropper = window.EyeDropper;
+        window.EyeDropper = class MockEyeDropper {
+          async open() { return { sRGBHex: '#ff5500' }; }
+        };
+        document.getElementById('commentInput').value = 'Match brand accent';
+        document.getElementById('btnToolEye').click();
+      })()`,
+      sessionId
+    );
+    const eyeVal = await waitUntil(
+      () =>
+        cdp.eval(
+          `(() => {
+            const v = document.getElementById('commentInput').value || '';
+            return v.includes('#FF5500') ? v : null;
+          })()`,
+          sessionId
+        ),
+      4000,
+      'screen EyeDropper #FF5500 inserted'
+    );
+    assert.ok(eyeVal.includes('#FF5500'));
+    await cdp.eval(
+      `(() => {
+        window.EyeDropper = window.__OrigEyeDropper;
+        document.getElementById('btnSubmit').click();
+      })()`,
+      sessionId
+    );
+    const eyeItem = await waitUntil(() => {
+      const items = store.listSync();
+      return items.find((a) => a.text.includes('Match brand accent')) || null;
+    }, 6000, 'screen-picked color_sample persisted on disk');
+    assert.deepEqual(eyeItem.color_sample, { hex: '#FF5500' });
+
     // 6. Resize to 340px narrow Sidecar + open long-filename A/B compare -> verify ZERO clipped buttons!
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 340, height: 760, deviceScaleFactor: 1, mobile: false }, sessionId);
     await cdp.eval(`window.__va.activateSession({ videoPath: ${JSON.stringify(longCompareClip)}, forCompare: true })`, sessionId);
@@ -651,6 +689,8 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
             if (!hud || !hud.classList.contains('active')) return null;
             const sendRect = document.getElementById('btnSendToAI').getBoundingClientRect();
             const tagBox = document.querySelector('.compare-tag.right').getBoundingClientRect();
+            const tagABox = document.getElementById('compareTagA').getBoundingClientRect();
+            const vfBox = document.getElementById('videoFrame').getBoundingClientRect();
             const btns = ['btnExitCompare'].map((id) => {
               const r = document.getElementById(id).getBoundingClientRect();
               return { id, w: r.width, h: r.height, right: r.right, insideTag: r.right <= tagBox.right + 1.5 };
@@ -661,6 +701,7 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
               tagRight: tagBox.right,
               tagAText: document.getElementById('compareTagA').textContent.trim(),
               tagBText: document.getElementById('compareTagB').textContent.trim(),
+              aboveVideo: tagABox.bottom <= vfBox.top + 1 && tagBox.bottom <= vfBox.top + 1,
               btns,
             };
           })()`,
@@ -671,6 +712,7 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     );
     assert.equal(narrowAudit.tagAText, 'A');
     assert.equal(narrowAudit.tagBText, 'B');
+    assert.equal(narrowAudit.aboveVideo, true, `A/B badges must sit above #videoFrame without occluding video: ${JSON.stringify(narrowAudit)}`);
     assert.ok(narrowAudit.sendW > 20 && narrowAudit.sendRight <= 341, `Send to AI clipped at 340px: ${JSON.stringify(narrowAudit)}`);
     for (const b of narrowAudit.btns) {
       assert.ok(b.w > 6 && b.h > 6 && b.insideTag && b.right <= 341, `A/B toolbar button clipped: ${JSON.stringify(b)}`);
