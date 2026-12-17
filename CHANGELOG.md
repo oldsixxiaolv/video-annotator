@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.0
+### English
+- **Production 1.0 Release — Dual Core Workflows (Visual Pinpointing + Autonomous Agent Vision)**: unifies human frame-accurate markup (Box, Move-To target box, Arrow, Freehand Pen, system-wide screen `#HEX` Eyedropper, paste Reference Image, 12×12 fine grid, A/B split compare) with zero-annotation autonomous video inspection (`inspect_video_frames` / `video-annotator frames`) and typo-sensitive visual regression diffing (`compare_videos` / `video-annotator diff --fail-on`) across all 8 native stdio MCP tools (plus `VIDEO_ANNOTATOR_MCP_TOOLS=lean` 5-tool mode).
+- **Zero-Install Online Workbench (1:1 Parity on GitHub Pages)**: replaced the static showcase at `https://github.lvyihang.top/video-annotator/` with the exact same `web/` workbench running 100% locally in the browser (client-side Canvas pixel diff, Auto-QC, Web Audio waveform, Markdown/SRT/EDL/FCPXML export, drag-and-drop local MP4/WebM with zero uploads) enforced by automated parity lint (`scripts/sync_docs_playground.mjs`).
+- **System-Wide Screen Eyedropper & Unoccluded A/B Compare Bar**: upgraded `💧` (`E`) to invoke the browser-native `window.EyeDropper` full-screen magnifying loupe (plus macOS native color picker and in-video pixel fallbacks) so you can sample colors from any app, webpage, or desktop pixel; moved the simplified `A` and `B ×` badges into an aligned bar strictly above the video frame so zero pixels of video content are ever covered.
+- **Read-Only Release Check on Refresh**: clicking **Refresh** (`Shift+R`) now performs a strictly read-only, user-initiated check against GitHub Releases `latest.json` (`GET /api/check-release`) and shows a dismissible release notification banner with bilingual notes and copyable upgrade command — zero background polling and zero self-modifying code.
+- **Antigravity Sidecar Gateway Compatibility & 7-Host Setup Polish**: added on-the-fly CSS/JS inlining in Sidecar `renderHtml()` so `sidecar://video-annotator/workbench/` boots cleanly through authenticating `Origin: null` gateways (`TRANSPORT_WEB_RTC_DATA_CHANNEL`), hardened `setup` (`CODEX_HOME` / `CLAUDE_CONFIG_DIR` support, `tool_timeout_sec = 3600`, clean skip formatting), and verified all 7 hosts (Antigravity, Claude Code, Claude Desktop, OpenAI Codex, Cursor, VS Code, Windsurf) plus real Chromium E2E across Linux, macOS, and Windows.
+
+### 中文
+- **v1.0.0 正式版 — 双核心闭环（画框指改 + AI 自主看片找茬）**：全面稳定“人在精确帧画框/移位/箭头/画笔/吸管/参考图 + A/B 分屏验收”与“零人工画框 AI 自主看片（`inspect_video_frames` / `frames`）及错别字级自动找茬门禁（`compare_videos` / `diff --fail-on`）”两大主链路，提供全部 8 个原生 stdio MCP 工具与 `VIDEO_ANNOTATOR_MCP_TOOLS=lean` 5 工具精简模式。
+- **官网免安装 1:1 真实工作台**：将 `https://github.lvyihang.top/video-annotator/` 升级为直接运行与本地版完全一致的 `web/` 工作台（纯浏览器本地零上传运行，内置离屏像素 Diff 红框、Auto-QC、波形解码、真实 Markdown/SRT/EDL/FCPXML 导出及本机 MP4/WebM 拖入），并由 `npm run lint` 强约束与本地代码字节级同步。
+- **全局屏幕取色吸管与无遮挡 A/B 对比条**：吸管 `💧`（快捷键 `E`）升级为优先呼出系统级全屏放大镜 `window.EyeDropper`（附 macOS 系统取色器与视频帧取色兜底），可在桌面、Figma、其他网页或视频内任意位置取色；A/B 对比角标精简为 `A` 和 `B ×` 并移至视频画面上方外侧窄条中，彻底不再遮挡视频内容。
+- **点击刷新只读检查新版本提醒**：点击工具栏「刷新」（`Shift+R`）时按需执行只读 `GET /api/check-release` 检查 GitHub Releases `latest.json`，发现新版本时弹出可展开双语更新说明与一键复制升级命令的提醒横幅（启动零后台轮询、零静默下载、不改写任何本地文件）。
+- **Antigravity Sidecar 网关兼容与 7 大客户端全面核验**：Sidecar 模式下按需内存内联 CSS/JS，彻底打通带鉴权的 `Origin: null` 网关加载；完善 `setup` 对 `CODEX_HOME` / `CLAUDE_CONFIG_DIR` 的支持并实测通过 Antigravity、Claude Code、Claude Desktop、OpenAI Codex、Cursor、VS Code、Windsurf 全部 7 个客户端及三端真浏览器 E2E。
+
 ## v0.9.7
 ### English
 - **Zero-Annotation Agent Vision (`inspect_video_frames` & `video-annotator frames`)**: enables coding agents to inspect any local video or failed Playwright `.webm` recording without prior human boxes via a 1-image contact sheet (`#NN MM:SS.ms F<frame>` pixel badges), FFmpeg native `mpdecimate` static-frame deduplication, motion/flash peak injection, 1:1 native-pixel `crop_box` zoom, embedded text subtitle extraction, and opt-in local `whisper-cli` transcription (`VIDEO_ANNOTATOR_WHISPER_MODEL`, zero auto-downloads).
