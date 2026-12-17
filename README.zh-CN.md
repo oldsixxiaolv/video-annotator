@@ -1,5 +1,5 @@
 <div align="center">
-  <a href="https://oldsixxiaolv.github.io/video-annotator/">
+  <a href="https://github.lvyihang.top/video-annotator/">
     <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/logo.svg" width="76" alt="Video Annotator Logo" />
   </a>
 
@@ -21,20 +21,22 @@
   </p>
 
   <h4>
-    <a href="https://oldsixxiaolv.github.io/video-annotator/">▶ 在线试玩（零安装）</a> ·
-    <a href="#-10-%E7%A7%92%E4%B8%8A%E6%89%8B">本地试用</a> ·
-    <a href="#-%E6%A0%B8%E5%BF%83%E4%B8%89%E6%AD%A5">核心三步</a> ·
+    <a href="https://github.lvyihang.top/video-annotator/">▶ 在线试玩（零安装）</a> ·
+    <a href="#quick-start">本地试用</a> ·
+    <a href="#how-it-works">核心三步</a> ·
     <a href="./README.md">English</a>
   </h4>
 
   <br />
 
-  <a href="https://oldsixxiaolv.github.io/video-annotator/">
+  <a href="https://github.lvyihang.top/video-annotator/">
     <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/docs/assets/hero-demo.webp" alt="1. 在这一帧直接画框 -> 2. 把像素发给 Claude / Cursor 改 -> 3. 拉帘对比前后两版" width="100%" />
   </a>
 </div>
 
 ---
+
+<a id="quick-start"></a>
 
 ## ⚡ 10 秒上手
 
@@ -48,8 +50,8 @@ npx video-annotator          # 或直接打开空白工作台，再选本机任�
 ### 接入 Claude Code、Cursor 或 Codex
 
 <p>
-  <a href="cursor://anysphere.cursor-deeplink/mcp/install?name=video-annotator&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19"><img src="https://img.shields.io/badge/Cursor-%E4%B8%80%E9%94%AE%E5%AE%89%E8%A3%85_MCP-0f172a?style=for-the-badge&logo=cursor&logoColor=white" alt="一键安装到 Cursor" /></a>
-  <a href="https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%3A%2522video-annotator%2522%2C%2522command%2522%3A%2522npx%2522%2C%2522args%2522%3A%255B%2522-y%2522%2C%2522video-annotator%2522%2C%2522mcp%2522%255D%2C%2522env%2522%3A%257B%2522VIDEO_ANNOTATOR_MODE%2522%3A%2522standalone%2522%257D%257D"><img src="https://img.shields.io/badge/VS_Code-%E4%B8%80%E9%94%AE%E5%AE%89%E8%A3%85_MCP-007ACC?style=for-the-badge&logo=visualstudiocode&logoColor=white" alt="一键安装到 VS Code" /></a>
+  <a href="https://cursor.com/en/install-mcp?name=video-annotator&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19"><img src="https://img.shields.io/badge/Cursor-%E4%B8%80%E9%94%AE%E5%AE%89%E8%A3%85_MCP-0f172a?style=for-the-badge&amp;logo=cursor&amp;logoColor=white" alt="一键安装到 Cursor" /></a>
+  <a href="https://github.lvyihang.top/video-annotator/install.html?client=vscode&amp;lang=zh"><img src="https://img.shields.io/badge/VS_Code-%E4%B8%80%E9%94%AE%E5%AE%89%E8%A3%85_MCP-007ACC?style=for-the-badge&amp;logo=visualstudiocode&amp;logoColor=white" alt="一键安装到 VS Code" /></a>
 </p>
 
 ```bash
@@ -72,6 +74,8 @@ npx video-annotator setup codex           # Codex
 </details>
 
 ---
+
+<a id="how-it-works"></a>
 
 ## 🎯 核心三步
 

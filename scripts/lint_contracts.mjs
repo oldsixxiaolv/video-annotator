@@ -178,6 +178,36 @@ if (typeof codexPlugin.skills === 'string' && codexPlugin.skills.trim()) {
   check(existsSync(join(REPO_ROOT, codexPlugin.skills)), `.codex-plugin/plugin.json points to missing skills dir '${codexPlugin.skills}'`);
 }
 
+// 7. README link hygiene: forbid custom URI schemes (cursor://, vscode://, etc.) that GitHub's HTML sanitizer strips
+for (const readmeRel of ['README.md', 'README.zh-CN.md']) {
+  if (!existsSync(join(REPO_ROOT, readmeRel))) continue;
+  const rText = readFileSync(join(REPO_ROOT, readmeRel), 'utf8');
+  const declaredIds = new Set([...rText.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+  const hrefValues = [
+    ...[...rText.matchAll(/\bhref="([^"]+)"/gi)].map((m) => m[1]),
+    ...[...rText.matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1]),
+  ];
+  for (const href of hrefValues) {
+    if (href.startsWith('#')) {
+      const frag = href.slice(1);
+      check(
+        declaredIds.has(frag),
+        `${readmeRel} fragment link '${href}' must match an explicit id="${frag}" anchor so GitHub, npm, and IDE previews all scroll reliably`
+      );
+      continue;
+    }
+    if (href.startsWith('./') || href.startsWith('../') || href.startsWith('/')) continue;
+    check(
+      /^https?:\/\/|^mailto:/i.test(href),
+      `${readmeRel} contains non-HTTPS link '${href.slice(0, 60)}' (GitHub sanitizer strips custom URI schemes like cursor:// or vscode://)`
+    );
+  }
+  check(
+    !rText.includes('oldsixxiaolv.github.io/video-annotator'),
+    `${readmeRel} should use canonical HTTPS Pages URL https://github.lvyihang.top/video-annotator/ instead of HTTP-redirecting oldsixxiaolv.github.io`
+  );
+}
+
 if (errors.length > 0) {
   for (const e of errors) console.error(`LINT FAIL: ${e}`);
   process.exit(1);

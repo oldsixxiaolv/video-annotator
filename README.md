@@ -1,5 +1,5 @@
 <div align="center">
-  <a href="https://oldsixxiaolv.github.io/video-annotator/">
+  <a href="https://github.lvyihang.top/video-annotator/">
     <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/logo.svg" width="76" alt="Video Annotator Logo" />
   </a>
 
@@ -21,20 +21,22 @@
   </p>
 
   <h4>
-    <a href="https://oldsixxiaolv.github.io/video-annotator/">▶ Try Online (No Install)</a> ·
-    <a href="#-try-it-in-10-seconds">Try Locally</a> ·
-    <a href="#-the-3-step-loop">How It Works</a> ·
+    <a href="https://github.lvyihang.top/video-annotator/">▶ Try Online (No Install)</a> ·
+    <a href="#quick-start">Try Locally</a> ·
+    <a href="#how-it-works">How It Works</a> ·
     <a href="./README.zh-CN.md">简体中文</a>
   </h4>
 
   <br />
 
-  <a href="https://oldsixxiaolv.github.io/video-annotator/">
+  <a href="https://github.lvyihang.top/video-annotator/">
     <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/docs/assets/hero-demo.webp" alt="1. Draw right on the exact frame -> 2. Send real pixels to Claude / Cursor -> 3. Compare v1 vs v2 side by side" width="100%" />
   </a>
 </div>
 
 ---
+
+<a id="quick-start"></a>
 
 ## ⚡ Try It in 10 Seconds
 
@@ -48,8 +50,8 @@ npx video-annotator          # Or open empty and pick any local video
 ### Connect to Claude Code, Cursor, or Codex
 
 <p>
-  <a href="cursor://anysphere.cursor-deeplink/mcp/install?name=video-annotator&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19"><img src="https://img.shields.io/badge/Install_in-Cursor-0f172a?style=for-the-badge&logo=cursor&logoColor=white" alt="Install in Cursor" /></a>
-  <a href="https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%3A%2522video-annotator%2522%2C%2522command%2522%3A%2522npx%2522%2C%2522args%2522%3A%255B%2522-y%2522%2C%2522video-annotator%2522%2C%2522mcp%2522%255D%2C%2522env%2522%3A%257B%2522VIDEO_ANNOTATOR_MODE%2522%3A%2522standalone%2522%257D%257D"><img src="https://img.shields.io/badge/Install_in-VS_Code-007ACC?style=for-the-badge&logo=visualstudiocode&logoColor=white" alt="Install in VS Code" /></a>
+  <a href="https://cursor.com/en/install-mcp?name=video-annotator&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19"><img src="https://img.shields.io/badge/Install_in-Cursor-0f172a?style=for-the-badge&amp;logo=cursor&amp;logoColor=white" alt="Install in Cursor" /></a>
+  <a href="https://github.lvyihang.top/video-annotator/install.html?client=vscode"><img src="https://img.shields.io/badge/Install_in-VS_Code-007ACC?style=for-the-badge&amp;logo=visualstudiocode&amp;logoColor=white" alt="Install in VS Code" /></a>
 </p>
 
 ```bash
@@ -72,6 +74,8 @@ Restart once after setup (pass `--uninstall` anytime to remove cleanly).
 </details>
 
 ---
+
+<a id="how-it-works"></a>
 
 ## 🎯 The 3-Step Loop
 
