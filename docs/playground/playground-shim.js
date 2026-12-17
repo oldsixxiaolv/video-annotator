@@ -997,6 +997,7 @@
       if (!entry) return jsonResponse({ error: 'Session not found' }, 404);
       return jsonResponse({
         session_id: entry.session_id,
+        annotations: structuredClone(entry.annotations_doc.annotations || []),
         annotations_doc: entry.annotations_doc,
         parent_review: buildParentReviewFor(entry),
         rev: `pg-rev-${revCounter}`,

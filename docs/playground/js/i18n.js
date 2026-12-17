@@ -1,6 +1,8 @@
 /**
  * Bilingual (ZH/EN) UI strings and translator for Video Annotator Workbench.
  */
+import { formatZoomLabel } from './timeline_math.js';
+
 export const I18N = {
   zh: {
     open: '打开',

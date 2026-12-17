@@ -302,6 +302,7 @@ export function createAnnotationsController({
       });
       if (!res.ok) return;
       const body = await res.json();
+      if (body.rev) state.lastKnownRev = body.rev;
       state.parentReview = body.parent_review || null;
       if (carryToCurrent && state.sessionId) {
         pushUndo();
@@ -395,7 +396,12 @@ export function createAnnotationsController({
             apiFetch('/api/link-parent', {
               method: 'POST',
               body: JSON.stringify({ sid: state.sessionId, parent_video_path: null }),
-            }).catch(() => {});
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((b) => {
+                if (b?.rev) state.lastKnownRev = b.rev;
+              })
+              .catch(() => {});
           }
         },
       })
