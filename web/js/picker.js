@@ -305,6 +305,17 @@ export function createPickerController({
     const hadOverlay = dropOverlay.classList.contains('visible');
     dropDepth = 0;
     dropOverlay.classList.remove('visible');
+    if (typeof window !== 'undefined' && typeof window.__VA_HANDLE_BROWSER_DROP__ === 'function') {
+      const files = Array.from(e.dataTransfer?.files || []);
+      const videoFile = files.find((f) => /\.(mp4|mov|webm|m4v|mkv|avi)$/i.test(f.name) || /^video\//i.test(f.type || ''));
+      if (videoFile) {
+        e.preventDefault();
+        closePicker();
+        const virtualPath = await window.__VA_HANDLE_BROWSER_DROP__(videoFile);
+        if (virtualPath) await activateSession({ videoPath: virtualPath });
+        return;
+      }
+    }
     const candidate = extractDroppedVideoPath(e.dataTransfer);
     if (!candidate) {
       if (hadOverlay) {

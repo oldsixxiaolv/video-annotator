@@ -106,6 +106,17 @@ export function createMediaStreamController({
     };
     videoControllers.set(el, state);
 
+    // Optional browser-only static playground hook (0 upload direct Blob URL playback)
+    const browserBlobUrl =
+      typeof window !== 'undefined' && typeof window.__VA_GET_BROWSER_BLOB_URL__ === 'function'
+        ? window.__VA_GET_BROWSER_BLOB_URL__(sid)
+        : '';
+    if (browserBlobUrl) {
+      seekOnMetadata(el, state, restoreTime);
+      el.src = browserBlobUrl;
+      return;
+    }
+
     // Path A: Browser-native <= 16 MiB -> fast sequential 2 MiB chunk fetch into RAM Blob URL
     if (!useTranscode && totalBytes > 0 && totalBytes <= BLOB_VIDEO_MAX_BYTES) {
       try {

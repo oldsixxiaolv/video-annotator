@@ -848,6 +848,131 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
       killChildTree(authedSidecar.child);
     }
 
+    // 10. Static GitHub Pages Zero-Install Playground (`docs/index.html` + `docs/playground/index.html`) E2E:
+    //     Serves `docs/` under `/video-annotator/` (exact mirror of https://github.lvyihang.top/video-annotator/)
+    //     with zero Node backend APIs, proving embedded real workbench boots, plays demo-v2.mp4, computes
+    //     client-side A/B pixel diff boxes, draws a box + syncs live MCP JSON/prompt, runs Auto-QC, and has zero 404s.
+    const docsDir = join(REPO_ROOT, 'docs');
+    const docsNotFound = [];
+    const docsMime = {
+      '.html': 'text/html; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.js': 'text/javascript; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.mp4': 'video/mp4',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.svg': 'image/svg+xml',
+    };
+    const docsSrv = http.createServer((req, res) => {
+      const u = new URL(req.url || '/', 'http://127.0.0.1');
+      let p = u.pathname;
+      if (p.startsWith('/video-annotator/')) p = p.slice('/video-annotator'.length);
+      else if (p === '/video-annotator') p = '/';
+      if (p.endsWith('/')) p += 'index.html';
+      const abs = resolve(docsDir, `.${decodeURIComponent(p)}`);
+      if (!abs.startsWith(docsDir) || !existsSync(abs)) {
+        docsNotFound.push(`${req.method} ${u.pathname}`);
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      const buf = readFileSync(abs);
+      const ext = abs.slice(abs.lastIndexOf('.')).toLowerCase();
+      const mime = docsMime[ext] || 'application/octet-stream';
+      const range = req.headers.range;
+      if (range) {
+        const m = /^bytes=(\d+)-(\d*)$/.exec(range);
+        if (m) {
+          const s = Number(m[1]);
+          const e = m[2] ? Math.min(buf.length - 1, Number(m[2])) : buf.length - 1;
+          const chunk = buf.subarray(s, e + 1);
+          res.writeHead(206, {
+            'Content-Type': mime,
+            'Accept-Ranges': 'bytes',
+            'Content-Range': `bytes ${s}-${e}/${buf.length}`,
+            'Content-Length': chunk.length,
+          });
+          res.end(chunk);
+          return;
+        }
+      }
+      res.writeHead(200, { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Content-Length': buf.length });
+      res.end(buf);
+    });
+    try {
+      await new Promise((r) => docsSrv.listen(0, '127.0.0.1', r));
+      const docsPort = docsSrv.address().port;
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await cdp.send('Page.navigate', { url: `http://127.0.0.1:${docsPort}/video-annotator/` }, sessionId);
+
+      const pgReady = await waitUntil(
+        () =>
+          cdp.eval(
+            `(() => {
+              const f = document.getElementById('realWorkbenchFrame');
+              const doc = f?.contentDocument;
+              const win = f?.contentWindow;
+              const v = doc?.getElementById('player');
+              const hud = doc?.getElementById('compareHud');
+              const diff = win?.__va?.cmp?.autoDiff;
+              const marks = doc?.querySelectorAll('#pinsLayer .diff-tl-mark');
+              const ffVisible = doc?.getElementById('ffmpegBanner')?.classList.contains('visible');
+              if (!v || v.readyState < 2 || v.videoWidth <= 0 || !hud?.classList.contains('active') || !diff || !marks?.length) return null;
+              return {
+                videoWidth: v.videoWidth,
+                cmpName: win.__va.cmp.name,
+                regionCount: diff.key_frames?.[0]?.regions?.length || 0,
+                ffVisible: Boolean(ffVisible),
+                parentCards: doc.querySelectorAll('.parent-card').length,
+              };
+            })()`,
+            sessionId
+          ),
+        20000,
+        'static docs/ zero-install playground boot + client-side A/B diff'
+      );
+      assert.equal(pgReady.videoWidth, 1280);
+      assert.equal(pgReady.cmpName, 'demo-v1.mp4');
+      assert.ok(pgReady.regionCount >= 2, `expected >= 2 browser pixel diff regions, got ${JSON.stringify(pgReady)}`);
+      assert.equal(pgReady.ffVisible, false, 'FFmpeg install banner must stay hidden in zero-install browser playground');
+      assert.equal(pgReady.parentCards, 2);
+
+      // Submit a note + approve 1 parent card + run Auto-QC inside static playground
+      await cdp.eval(
+        `(() => {
+          const doc = document.getElementById('realWorkbenchFrame').contentDocument;
+          const inp = doc.getElementById('commentInput');
+          inp.value = 'Docs playground E2E note';
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          doc.getElementById('btnSubmit').click();
+          doc.querySelector('.parent-card .approve')?.click();
+          document.getElementById('pgRunQcBtn').click();
+        })()`,
+        sessionId
+      );
+      const pgAfter = await waitUntil(
+        () =>
+          cdp.eval(
+            `(() => {
+              const out = document.getElementById('pgLiveOutput')?.textContent || '';
+              const doc = document.getElementById('realWorkbenchFrame').contentDocument;
+              const qcOpen = doc.getElementById('qcPanel')?.classList.contains('visible');
+              const pCards = doc.querySelectorAll('.parent-card').length;
+              if (!out.includes('Docs playground E2E note') || !qcOpen || pCards !== 1) return null;
+              return { ok: true, pCards, qcOpen };
+            })()`,
+            sessionId
+          ),
+        10000,
+        'static docs playground live MCP sync + parent approve + Auto-QC'
+      );
+      assert.deepEqual(pgAfter, { ok: true, pCards: 1, qcOpen: true });
+      assert.deepEqual(docsNotFound, [], `Static docs/ playground had 404s: ${JSON.stringify(docsNotFound)}`);
+    } finally {
+      try { docsSrv.close(); } catch {}
+    }
+
     assert.deepEqual(uncaught, [], `Uncaught browser JS exceptions: ${JSON.stringify(uncaught)}`);
   } finally {
     if (cdp) cdp.close();

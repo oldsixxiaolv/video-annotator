@@ -27,6 +27,8 @@ const entrypoints = [
   'mcp_server/server.mjs',
   'scripts/pre_invocation_hook.mjs',
   'scripts/lint_contracts.mjs',
+  'scripts/sync_docs_playground.mjs',
+  'docs/playground/playground-shim.js',
   'bin/video-annotator.mjs',
 ];
 for (const rel of entrypoints) {
@@ -67,6 +69,31 @@ try {
   check(sidecarHtml.includes('<script src="/preload.js"></script>'), 'Sidecar HTML must load /preload.js');
   check(!sidecarHtml.includes('href="./styles.css"'), 'Sidecar HTML must inline styles.css for gateway compatibility');
   check(!sidecarHtml.includes('src="./js/app.js"'), 'Sidecar HTML must inline web/js/*.js for gateway compatibility');
+
+  // Verify docs/playground/ stays 100% synced with web/ (run `node scripts/sync_docs_playground.mjs` after editing web/)
+  const { renderPlaygroundHtml } = await import(
+    pathToFileURL(join(REPO_ROOT, 'scripts/sync_docs_playground.mjs')).href
+  );
+  const pgDir = join(REPO_ROOT, 'docs/playground');
+  check(existsSync(join(pgDir, 'index.html')), 'docs/playground/index.html missing (run node scripts/sync_docs_playground.mjs)');
+  if (existsSync(join(pgDir, 'index.html'))) {
+    const normNl = (s) => s.replace(/\r\n/g, '\n');
+    check(
+      normNl(readFileSync(join(pgDir, 'index.html'), 'utf8')) === normNl(renderPlaygroundHtml(html)),
+      'docs/playground/index.html is out of sync with web/index.html — run: node scripts/sync_docs_playground.mjs'
+    );
+    check(
+      normNl(readFileSync(join(pgDir, 'styles.css'), 'utf8')) === normNl(readFileSync(join(REPO_ROOT, 'web/styles.css'), 'utf8')),
+      'docs/playground/styles.css is out of sync with web/styles.css — run: node scripts/sync_docs_playground.mjs'
+    );
+    for (const f of webJsFiles) {
+      const dst = join(pgDir, 'js', f);
+      check(
+        existsSync(dst) && normNl(readFileSync(dst, 'utf8')) === normNl(readFileSync(join(REPO_ROOT, 'web/js', f), 'utf8')),
+        `docs/playground/js/${f} is out of sync with web/js/${f} — run: node scripts/sync_docs_playground.mjs`
+      );
+    }
+  }
 } catch (err) {
   errors.push(`Web asset contract check failed: ${err?.message || err}`);
 }

@@ -200,7 +200,7 @@
     .hero-meta a { color: #93c5fd; text-decoration: underline; text-underline-offset: 3px; }
 
     /* Interactive Workbench Playground */
-    .section { padding: 48px 0; }
+    .section { padding: 48px 0; scroll-margin-top: 76px; }
     .sec-head {
       display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px;
       margin-bottom: 18px;
@@ -258,9 +258,68 @@
     .mode-btn[data-mode="diff"].active { background: #d97706; box-shadow: 0 2px 10px rgba(245, 158, 11, 0.35); }
     .mode-btn[data-mode="compare"].active { background: #059669; box-shadow: 0 2px 10px rgba(16, 185, 129, 0.35); }
 
-    .wb-body {
-      display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
-      min-height: 510px;
+    .wb-frame-wrap {
+      position: relative;
+      width: 100%;
+      height: 700px;
+      background: #0d0f13;
+      border-bottom: 1px solid var(--border);
+    }
+    .wb-frame {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      background: #0d0f13;
+    }
+    .wb-mcp-drawer {
+      background: #0b0e16;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .wb-mcp-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .wb-mcp-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-2);
+    }
+    .wb-mcp-badge {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.16);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #93c5fd;
+    }
+    .wb-mcp-pre {
+      margin: 0;
+      max-height: 190px;
+      overflow: auto;
+      background: #07090f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    @media (max-width: 820px) {
+      .wb-frame-wrap { height: 780px; }
     }
     .wb-stage-col {
       display: flex; flex-direction: column; min-width: 0;
@@ -658,6 +717,8 @@
         <div class="cmd-tabs" id="heroCmdTabs">
           <button class="cmd-tab active" data-cmd="npx video-annotator demo">Try Demo</button>
           <button class="cmd-tab" data-cmd="npx video-annotator">Open Local</button>
+          <button class="cmd-tab" data-cmd="npx video-annotator frames ./video.mp4">AI Frames</button>
+          <button class="cmd-tab" data-cmd="npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread_change">Visual Diff</button>
           <button class="cmd-tab" data-cmd="npx video-annotator setup claude">Claude Code</button>
           <button class="cmd-tab" data-cmd="npx video-annotator setup cursor">Cursor</button>
           <button class="cmd-tab" data-cmd="npx video-annotator setup codex">Codex</button>
@@ -672,19 +733,19 @@
       <div class="hero-meta">
         <span data-i18n="meta_local">● 100% Local (127.0.0.1)</span>
         <span data-i18n="meta_deps">● Zero Runtime Dependencies</span>
-        <span data-i18n="meta_mcp">● 6 Native MCP Tools</span>
+        <span data-i18n="meta_mcp">● 8 Native MCP Tools</span>
         <span>● <a href="https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/video-annotator" target="_blank" rel="noreferrer" data-i18n="meta_aas">Featured in Agentic Awesome Skills</a></span>
       </div>
     </section>
 
-    <!-- Interactive Live Playground -->
+    <!-- Interactive Live Playground (Exact Same Real Workbench UI!) -->
     <section class="section" id="playground">
       <div class="sec-head">
         <div>
-          <div class="sec-kicker" data-i18n="pg_kicker">INTERACTIVE LIVE PLAYGROUND · ZERO INSTALL</div>
-          <h2 class="sec-title" data-i18n="pg_title">Try marking a frame &amp; dragging v1 vs v2 right here</h2>
+          <div class="sec-kicker" data-i18n="pg_kicker">REAL WORKBENCH · ZERO INSTALL · 100% LOCAL IN BROWSER</div>
+          <h2 class="sec-title" data-i18n="pg_title">Experience the exact real Video Annotator workbench right here</h2>
           <p class="sec-desc" data-i18n="pg_desc">
-            Draw directly on the canvas below (or load your own local MP4/WebM — never uploaded). Watch the MCP payload, 1:1 ROI crop, and pixel move delta update live.
+            Not a mockup — this runs the exact same workbench UI shipped in npm &amp; Antigravity Sidecar (Box, Move-To, Arrow, Pen, Eyedropper, Ref Image, 12×12 Grid, A/B Split + AI Pixel Diff, Auto-QC, and real Markdown/SRT/EDL/FCPXML export). Load any local MP4/WebM — nothing is ever uploaded.
           </p>
         </div>
       </div>
@@ -697,107 +758,42 @@
               <i style="background:#f59e0b"></i>
               <i style="background:#22c55e"></i>
             </div>
-            <button class="scene-pill active" data-scene="remotion" type="button">01 · Product Demo (F372)</button>
-            <button class="scene-pill" data-scene="room" type="button">02 · Control Room (F147)</button>
-            <label class="scene-pill" style="cursor:pointer" for="localFileInput" data-i18n="pg_load_local">+ Drop Local Video</label>
-            <input id="localFileInput" type="file" accept="video/*" style="display:none" />
+            <button class="scene-pill active" id="pgResetDemoBtn" type="button" data-i18n="pg_demo_btn">▶ Built-in v1/v2 Demo</button>
+            <button class="scene-pill" id="pgPickLocalBtn" type="button" data-i18n="pg_load_local">+ Open Local Video (0 Upload)</button>
+            <input type="file" id="pgLocalFileInput" accept="video/*,.mp4,.webm,.mov,.m4v,.mkv" hidden />
+            <button class="scene-pill" id="pgToggleCmpBtn" type="button" data-i18n="pg_toggle_cmp">◫ A/B Split + AI Diff</button>
+            <button class="scene-pill" id="pgRunQcBtn" type="button" data-i18n="pg_run_qc">✦ Auto-QC</button>
           </div>
           <div class="wb-right-bar">
-            <div class="mode-group">
-              <button class="mode-btn active" data-mode="annotate" type="button" data-i18n="mode_annotate">Annotate (v1)</button>
-              <button class="mode-btn" data-mode="compare" type="button" data-i18n="mode_compare">A/B Split (v1↔v2)</button>
-              <button class="mode-btn" data-mode="diff" type="button" data-i18n="mode_diff">4× Pixel Diff</button>
-            </div>
+            <a class="scene-pill active" id="pgFullscreenLink" href="./playground/index.html?sid=demo-v2&amp;compare=1" target="_blank" rel="noreferrer" data-i18n="pg_fullscreen">⛶ Fullscreen Workbench</a>
           </div>
         </div>
 
-        <div class="wb-body">
-          <!-- Left Canvas Stage -->
-          <div class="wb-stage-col">
-            <div class="wb-toolstrip">
-              <div class="tool-group" id="toolGroup">
-                <button class="tbtn active" data-tool="box" type="button"><span data-i18n="tool_box">Box</span> <span class="k">B</span></button>
-                <button class="tbtn" data-tool="target" type="button"><span data-i18n="tool_target">Move-To</span> <span class="k">G</span></button>
-                <button class="tbtn" data-tool="arrow" type="button"><span data-i18n="tool_arrow">Arrow</span> <span class="k">A</span></button>
-                <button class="tbtn" id="resetSceneBtn" type="button" data-i18n="tool_reset">Reset Demo</button>
-              </div>
-              <button class="sim-btn" id="simFixBtn" type="button" data-i18n="sim_fix">✨ Simulate Agent Fix → Compare v1/v2</button>
-            </div>
+        <div class="wb-frame-wrap">
+          <iframe
+            id="realWorkbenchFrame"
+            class="wb-frame"
+            title="Video Annotator Live Workbench"
+            src="about:blank"
+            allow="clipboard-write"
+          ></iframe>
+        </div>
 
-            <div class="stage-wrap" id="stageWrap">
-              <video id="customVideo" muted playsinline></video>
-              <canvas id="stageCanvas" width="1280" height="720"></canvas>
-              <div class="stage-hud">
-                <span class="hud-pill" id="hudLeft">v1 · Draw Box / Move-To / Arrow on canvas</span>
-                <span class="hud-pill ok" id="hudRight">00:12.400 · Frame 372</span>
-              </div>
-              <div class="ab-handle" id="abHandle" style="left:50%">
-                <div class="ab-knob">↔</div>
-              </div>
+        <div class="wb-mcp-drawer">
+          <div class="wb-mcp-head">
+            <div class="wb-mcp-title">
+              <span data-i18n="pg_live_mcp">LIVE MCP OUTPUT SENT TO CLAUDE / CURSOR / CODEX</span>
+              <span class="wb-mcp-badge" id="pgSyncBadge">demo-v2.mp4</span>
             </div>
-
-            <div class="wb-footer-bar">
-              <div class="timeline-row">
-                <span class="tc-readout" id="tcReadout">00:12.400 · F372</span>
-                <div class="video-controls" id="videoControls">
-                  <button class="tbtn" id="btnPrevFrame" type="button">-1f</button>
-                  <button class="tbtn" id="btnPlayPause" type="button">Play</button>
-                  <button class="tbtn" id="btnNextFrame" type="button">+1f</button>
-                </div>
-                <div class="waveform-bar" id="waveformBar"></div>
-              </div>
-              <div class="compose-row">
-                <input class="note-input" id="noteInput" type="text" placeholder="Draw on the frame above, type what to fix, and press Enter..." />
-                <button class="add-note-btn" id="addNoteBtn" type="button" data-i18n="add_note">Add Note</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Right MCP Inspector -->
-          <div class="wb-inspector">
-            <div class="insp-tabs">
+            <div class="wb-left-bar">
               <div class="insp-tab-list">
-                <button class="itab active" data-itab="evidence" type="button" data-i18n="tab_ev">Visual Evidence</button>
+                <button class="itab active" data-itab="prompt" type="button" data-i18n="tab_prompt">Agent Prompt</button>
                 <button class="itab" data-itab="json" type="button">MCP JSON</button>
-                <button class="itab" data-itab="prompt" type="button" data-i18n="tab_prompt">Agent Prompt</button>
               </div>
               <button class="mini-btn" id="copyPayloadBtn" type="button" data-i18n="copy">Copy</button>
             </div>
-
-            <div class="insp-body" id="inspEvidence">
-              <div class="ev-grid">
-                <div class="ev-card">
-                  <div class="ev-card-h">
-                    <span data-i18n="ev_crop">1:1 ROI CROP</span>
-                    <span id="cropMeta" style="color:#7dd3fc">box</span>
-                  </div>
-                  <canvas id="cropCanvas" width="320" height="180"></canvas>
-                </div>
-                <div class="ev-card">
-                  <div class="ev-card-h">
-                    <span data-i18n="ev_diff">4× DIFF CHECK</span>
-                    <span id="diffBadge" style="color:#86efac">0.0% spill</span>
-                  </div>
-                  <canvas id="miniDiffCanvas" width="320" height="180"></canvas>
-                </div>
-              </div>
-
-              <div class="delta-banner" id="deltaBanner">
-                <span>move_delta: dx -56px, dy -18px</span>
-                <span>scale: 1.00×</span>
-              </div>
-
-              <div class="notes-list" id="notesList"></div>
-            </div>
-
-            <div class="insp-body" id="inspJson" style="display:none">
-              <pre class="code-box" id="jsonPre"></pre>
-            </div>
-
-            <div class="insp-body" id="inspPrompt" style="display:none">
-              <pre class="code-box" id="promptPre"></pre>
-            </div>
           </div>
+          <pre class="wb-mcp-pre" id="pgLiveOutput">Loading real workbench…</pre>
         </div>
       </div>
     </section>
@@ -878,17 +874,25 @@
       </div>
     </section>
 
-    <!-- 6 MCP Tools + Power Bento -->
+    <!-- 8 MCP Tools + Power Bento -->
     <section class="section" id="mcp">
       <div class="sec-head">
         <div>
           <div class="sec-kicker" data-i18n="mcp_kicker">MACHINE-READABLE MCP CONTRACT</div>
-          <h2 class="sec-title" data-i18n="mcp_title">6 focused MCP tools. Zero dependencies.</h2>
-          <p class="sec-desc" data-i18n="mcp_desc">Pure Node.js 20+ stdio MCP server with strict JSON schemas, zero runtime npm dependencies, and 100% local loopback execution.</p>
+          <h2 class="sec-title" data-i18n="mcp_title">8 focused MCP tools. Zero dependencies.</h2>
+          <p class="sec-desc" data-i18n="mcp_desc">Pure Node.js 20+ stdio MCP server with strict JSON schemas, zero runtime npm dependencies, and 100% local loopback execution (plus lean 5-tool mode).</p>
         </div>
       </div>
 
       <div class="tools-grid">
+        <div class="tool-card">
+          <div class="tool-name"><span>inspect_video_frames</span></div>
+          <p data-i18n="t_frames">Zero-annotation visual inspection: builds 1 smart contact sheet (mpdecimate + flash peaks + timestamps + subtitles) or 1:1 ROI zoom crop returned inline over MCP.</p>
+        </div>
+        <div class="tool-card">
+          <div class="tool-name"><span>compare_videos</span></div>
+          <p data-i18n="t_diff">Typo-sensitive, re-encode-safe visual diff between two videos: catches 14×10px edits, auto-detects trim shifts (<code>retime_only</code>), and renders <code>BEFORE|AFTER|4× DIFF</code>.</p>
+        </div>
         <div class="tool-card">
           <div class="tool-name"><span>open_video_annotator</span></div>
           <p data-i18n="t_open">Launch or refresh the local workbench, optionally pass <code>parent_video_path</code> for automatic v1/v2 A/B compare, and wait for submit over stdio.</p>
@@ -983,11 +987,15 @@
         <div class="inst-card">
           <div class="inst-head">
             <strong>OpenAI Codex</strong>
-            <span class="inst-tag">Plugin Marketplace or CLI</span>
+            <span class="inst-tag">CLI Setup or Plugin Marketplace</span>
           </div>
           <div class="inst-cmd-row">
             <code>npx video-annotator setup codex</code>
             <button class="copy-btn" data-copy="npx video-annotator setup codex" type="button" data-i18n="copy">Copy</button>
+          </div>
+          <div class="inst-cmd-row">
+            <code>codex plugin marketplace add oldsixxiaolv/video-annotator &amp;&amp; codex plugin add video-annotator@video-annotator</code>
+            <button class="copy-btn" data-copy="codex plugin marketplace add oldsixxiaolv/video-annotator && codex plugin add video-annotator@video-annotator" type="button" data-i18n="copy">Copy</button>
           </div>
         </div>
 
@@ -1026,42 +1034,44 @@
 
   <script>
     (() => {
-      // ── Bilingual Copy Dictionary ──
       const I18N = {
         en: {
-          nav_play: "Live Playground", nav_compare: "Without vs With", nav_proof: "Real Proof", nav_mcp: "MCP Tools", nav_install: "Install",
-          hero_eyebrow: "DRAW ON FRAME · SEND TO AI · COMPARE v1 vs v2",
-          hero_h1_a: "Point at what's wrong.", hero_h1_b: "Let your AI fix the frame.",
-          hero_sub: "Built for anyone editing videos with Claude Code, Cursor, or Codex — screen recordings, product demos, AI clips, Manim, or Remotion. Mark the exact frame, send pixels over MCP, and compare before & after side by side.",
+          nav_play: "Live Workbench", nav_compare: "Without vs With", nav_proof: "Real Proof", nav_mcp: "MCP Tools", nav_install: "Install",
+          hero_eyebrow: "DRAW ON FRAME · AI SELF-INSPECT · COMPARE v1 vs v2",
+          hero_h1_a: "Give coding agents", hero_h1_b: "eyes on every video frame.",
+          hero_sub: "Built for Claude Code, Cursor, Codex, VS Code, Windsurf, and Antigravity — screen recordings, Playwright tests, product demos, Manim, or Remotion. Draw directly on any frame, let AI inspect & diff renders on its own, and verify before vs after side by side.",
           copy: "Copy", copied: "Copied!",
-          meta_local: "● 100% Local (127.0.0.1)", meta_deps: "● Zero Runtime Dependencies", meta_mcp: "● 6 Native MCP Tools", meta_aas: "Featured in Agentic Awesome Skills",
-          pg_kicker: "INTERACTIVE LIVE PLAYGROUND · ZERO INSTALL",
-          pg_title: "Try marking a frame & dragging v1 vs v2 right here",
-          pg_desc: "Draw directly on the canvas below (or load your own local MP4/WebM — never uploaded). Watch the MCP payload, 1:1 ROI crop, and pixel move delta update live.",
-          pg_load_local: "+ Drop Local Video",
-          mode_annotate: "Annotate (v1)", mode_compare: "A/B Split (v1↔v2)", mode_diff: "4× Pixel Diff",
-          tool_box: "Box", tool_target: "Move-To", tool_arrow: "Arrow", tool_reset: "Reset Demo",
-          sim_fix: "✨ Simulate Agent Fix → Compare v1/v2",
-          add_note: "Add Note", tab_ev: "Visual Evidence", tab_prompt: "Agent Prompt",
-          ev_crop: "1:1 ROI CROP", ev_diff: "4× DIFF",
+          meta_local: "● 100% Local (127.0.0.1)", meta_deps: "● Zero Runtime Dependencies", meta_mcp: "● 8 Native MCP Tools", meta_aas: "Featured in Agentic Awesome Skills",
+          pg_kicker: "REAL WORKBENCH · ZERO INSTALL · 100% LOCAL IN BROWSER",
+          pg_title: "Experience the exact real Video Annotator workbench right here",
+          pg_desc: "Not a mockup — this runs the exact same workbench UI shipped in npm & Antigravity Sidecar (Box, Move-To, Arrow, Pen, Eyedropper, Ref Image, 12×12 Grid, A/B Split + AI Pixel Diff, Auto-QC, and real Markdown/SRT/EDL/FCPXML export). Load any local MP4/WebM — nothing is ever uploaded.",
+          pg_demo_btn: "▶ Built-in v1/v2 Demo",
+          pg_load_local: "+ Open Local Video (0 Upload)",
+          pg_toggle_cmp: "◫ A/B Split + AI Diff",
+          pg_run_qc: "✦ Auto-QC",
+          pg_fullscreen: "⛶ Fullscreen Workbench",
+          pg_live_mcp: "LIVE MCP OUTPUT SENT TO CLAUDE / CURSOR / CODEX",
+          tab_prompt: "Agent Prompt",
           cmp_kicker: "WHY DEVELOPERS SWITCH", cmp_title: "Stop describing pixels in prose",
           bad_badge: "✕ WITHOUT VIDEO ANNOTATOR", bad_title: "The screenshot-and-guess loop",
           bad_1: "<strong>Pause, screenshot, paste, pray:</strong> you type \"around 0:12, move that pill a little left and brighten the card.\"",
           bad_2: "<strong>Agents guess coordinates blindly:</strong> 5–10 re-renders burned nudging CSS/Remotion props 10px at a time.",
           bad_3: "<strong>Zero regression proof:</strong> you scrub back and forth between QuickTime tabs hoping nothing else shifted.",
           bad_4: "<strong>Hidden technical glitches:</strong> single-frame black flashes, silent gaps, or loudness spikes slip into final exports.",
-          good_badge: "✓ WITH VIDEO ANNOTATOR", good_title: "Frame-accurate visual feedback over MCP",
-          good_1: "<strong>Draw right on the exact frame:</strong> box regions, green target move-to boxes with exact <code>Δx / Δy</code> pixels, arrows, or <code>[In, Out]</code> spans.",
-          good_2: "<strong>Real visual evidence sent to AI:</strong> MCP extracts the marked frame, an un-tinted 1:1 ROI crop, and 4-frame range strips.",
-          good_3: "<strong>Self-verified v1 vs v2 diff:</strong> the agent generates a <code>BEFORE | AFTER | 4× DIFF</code> triptych before you drag the split curtain and click Approve.",
+          good_badge: "✓ WITH VIDEO ANNOTATOR", good_title: "Frame-accurate visual feedback & autonomous AI diff over MCP",
+          good_1: "<strong>Draw right on the exact frame:</strong> box regions, green target move-to boxes with exact <code>Δx / Δy</code> pixels, arrows, pen strokes, eyedropper, or <code>[In, Out]</code> spans.",
+          good_2: "<strong>Real visual evidence sent to AI:</strong> MCP extracts the marked frame, an un-tinted 1:1 ROI crop, and smart 1-image contact sheets.",
+          good_3: "<strong>Self-verified v1 vs v2 diff:</strong> typo-sensitive <code>compare_videos</code> generates a <code>BEFORE | AFTER | 4× DIFF</code> sheet and overlays red diff boxes in A/B compare.",
           good_4: "<strong>Built-in FFmpeg QC &amp; NLE export:</strong> auto-flags black frames, freezes, silence &amp; LUFS, and exports EDL / FCPXML / SRT / burned MP4.",
           pf_kicker: "REAL CAPTURED WORKFLOW", pf_title: "What an actual edit loop looks like",
           pf_desc: "Unedited captures from Video Annotator connected over stdio MCP — from drawing an arrow on frame 696 to agent self-verification and split-screen approval.",
           pf_1_t: "Pin boxes & arrows in seconds", pf_1_d: "Step frame-by-frame, draw a box or arrow directly on the video, add a 1-line note, and click Send.",
           pf_2_t: "Exact coordinates + 4× diff self-check", pf_2_d: "Your coding agent reads the marked frame, 1:1 crop, and BEFORE|AFTER|DIFF strip, then marks notes ready for review.",
           pf_3_t: "Drag the curtain & ship with confidence", pf_3_d: "Swipe across v1 and v2 frame-locked side by side, confirm the exact change landed, and click Approve.",
-          mcp_kicker: "MACHINE-READABLE MCP CONTRACT", mcp_title: "6 focused MCP tools. Zero dependencies.",
-          mcp_desc: "Pure Node.js 20+ stdio MCP server with strict JSON schemas, zero runtime npm dependencies, and 100% local loopback execution.",
+          mcp_kicker: "MACHINE-READABLE MCP CONTRACT", mcp_title: "8 focused MCP tools. Zero dependencies.",
+          mcp_desc: "Pure Node.js 20+ stdio MCP server with strict JSON schemas, zero runtime npm dependencies, and 100% local loopback execution (plus lean 5-tool mode).",
+          t_frames: "Zero-annotation visual inspection: builds 1 smart contact sheet (mpdecimate + flash peaks + timestamps + subtitles) or 1:1 ROI zoom crop returned inline over MCP.",
+          t_diff: "Typo-sensitive, re-encode-safe visual diff between two videos: catches 14×10px edits, auto-detects trim shifts (<code>retime_only</code>), and renders <code>BEFORE|AFTER|4× DIFF</code>.",
           t_open: "Launch or refresh the local workbench, optionally pass <code>parent_video_path</code> for automatic v1/v2 A/B compare, and wait for submit over stdio.",
           t_list: "Fetch structured frame-accurate notes with normalized geometry, pixel move deltas, and status filters (<code>open</code>, <code>needs_review</code>, <code>resolved</code>).",
           t_extract: "Render marked PNGs, 1:1 un-tinted ROI crops, 4-frame time-range strips, and <code>BEFORE|AFTER|4× DIFF</code> verification triptychs.",
@@ -1074,47 +1084,45 @@
           b4_t: "Local-Only Privacy", b4_d: "Binds strictly to <code>127.0.0.1</code>. Zero uploads, zero telemetry, zero silent downloads or self-updates.",
           inst_kicker: "30-SECOND SETUP", inst_title: "Works with every major coding agent",
           inst_desc: "Pass <code>--uninstall</code> anytime to remove cleanly. Restart your editor once after setup.",
-          dl_cursor: "⚡ One-Click Install in Cursor", dl_vscode: "⚡ One-Click Install in VS Code", dl_gh: "★ Star on GitHub",
-          note_ph: "Draw on the frame above, type what to fix, and press Enter...",
-          approve: "✓ Approve", approved: "✓ Resolved", delete: "Del",
-          hud_draw: "v1 · Drag directly on canvas to draw",
-          hud_cmp: "Drag slider ↔ · Left: v2 (After) | Right: v1 (Before)",
-          hud_diff: "4× Amplified Pixel Diff · Bright = Changed · Black = 0% Spill"
+          dl_cursor: "⚡ One-Click Install in Cursor", dl_vscode: "⚡ One-Click Install in VS Code", dl_gh: "★ Star on GitHub"
         },
         zh: {
-          nav_play: "在线试玩", nav_compare: "痛点对比", nav_proof: "实拍闭环", nav_mcp: "MCP 工具", nav_install: "快速接入",
-          hero_eyebrow: "在这一帧画框 · 发给 AI 改 · 对比前后两版",
-          hero_h1_a: "在画面上直接指出哪里不对，", hero_h1_b: "发给 AI 改完拉帘对比。",
-          hero_sub: "专为用 Claude Code、Cursor、Codex 改视频的人打造 —— 录屏、产品演示、AI 生成片段、Manim、Remotion 都适用。停在精确帧画框标注，通过 MCP 发送像素，改完分屏对比前后两版。",
+          nav_play: "真实工作台试玩", nav_compare: "痛点对比", nav_proof: "实拍闭环", nav_mcp: "8 个 MCP 工具", nav_install: "快速接入",
+          hero_eyebrow: "画框指改 · AI 自主看片找茬 · 前后拉帘验收",
+          hero_h1_a: "让 AI 编程工具", hero_h1_b: "真正“看见”每一帧视频。",
+          hero_sub: "支持 Claude Code、Cursor、Codex、VS Code、Windsurf 与 Antigravity —— 录屏、Playwright 测试、产品演示、Manim、Remotion 都适用。停在精确帧画框标注、让 AI 自主看片和视觉找茬，改完分屏对比前后两版。",
           copy: "复制", copied: "已复制",
-          meta_local: "● 纯本地运行 (127.0.0.1)", meta_deps: "● 零运行时依赖", meta_mcp: "● 6 个原生 MCP 工具", meta_aas: "已被 Agentic Awesome Skills 收录",
-          pg_kicker: "零安装在线交互体验 · LIVE PLAYGROUND",
-          pg_title: "直接在页面上画框批注、拖动 v1 vs v2 分屏对比",
-          pg_desc: "在下方画布直接拖拽画框 / 目标位 / 箭头（或拖入你自己的本地 MP4/WebM，纯前端零上传），右侧实时生成 MCP JSON、1:1 区域裁切与 4× 像素差异图。",
-          pg_load_local: "+ 加载本地视频",
-          mode_annotate: "帧级标注 (v1)", mode_compare: "A/B 分屏对比 (v1↔v2)", mode_diff: "4× 像素差异",
-          tool_box: "框选", tool_target: "目标位", tool_arrow: "箭头", tool_reset: "重置示例",
-          sim_fix: "✨ 模拟 AI 改完 → 分屏验收 v1/v2",
-          add_note: "添加批注", tab_ev: "视觉证据包", tab_prompt: "AI 提示词",
-          ev_crop: "1:1 裁切", ev_diff: "4× 差异",
+          meta_local: "● 纯本地运行 (127.0.0.1)", meta_deps: "● 零运行时依赖", meta_mcp: "● 8 个原生 MCP 工具", meta_aas: "已被 Agentic Awesome Skills 收录",
+          pg_kicker: "完整真实工作台 · 零安装 · 100% 浏览器本地运行",
+          pg_title: "免安装直接体验与本地版 1:1 相同的真实工作台",
+          pg_desc: "不是静态假演示 —— 下方直接运行与本地 npm / Antigravity Sidecar 同一套完整前端代码（框选、目标位、箭头、画笔、#HEX 吸管、参考图、12×12 网格、A/B 分屏 + AI 像素差异红框、Auto-QC 体检、真实 Markdown/SRT/EDL/FCPXML 导出）。支持直接打开或拖入你本机的 MP4/WebM，全程零上传。",
+          pg_demo_btn: "▶ 内置 v1/v2 示例片",
+          pg_load_local: "+ 打开本机视频（零上传）",
+          pg_toggle_cmp: "◫ A/B 分屏 + AI 找茬",
+          pg_run_qc: "✦ 自动体检 QC",
+          pg_fullscreen: "⛶ 全屏打开工作台",
+          pg_live_mcp: "实时同步：发送给 Claude / Cursor / Codex 的真实内容",
+          tab_prompt: "AI 提示词",
           cmp_kicker: "为什么效率差一个量级", cmp_title: "别再用文字向 AI 描述像素了",
           bad_badge: "✕ 传统截图打字工作流", bad_title: "靠嘴猜坐标、反复盲改",
           bad_1: "<strong>暂停、截屏、打一长段字：</strong>“第 12 秒左上角那个标签往左移一点，右边卡片调亮一点。”",
           bad_2: "<strong>AI 只能蒙着改坐标：</strong>每次挪 10px 都要重新渲染一整遍，5–10 轮下来时间和 token 烧光。",
           bad_3: "<strong>没有回归验收手段：</strong>切来切去用播放器肉眼找茬，根本不知道画面别处有没有被改歪。",
           bad_4: "<strong>技术硬伤难发现：</strong>1 帧黑闪、冻帧、异常静音或响度爆表常常发出去后才发现。",
-          good_badge: "✓ 使用 VIDEO ANNOTATOR", good_title: "帧级画框 + MCP 视觉证据 + 分屏验收闭环",
-          good_1: "<strong>直接在精确那一帧下笔：</strong>框选区域、绿色虚线目标位（自动算精确 <code>Δx / Δy</code> 像素偏移）、箭头或 <code>[In, Out]</code> 时间段。",
-          good_2: "<strong>给 AI 真实视觉上下文：</strong>MCP 自动导出带标注原帧、无遮罩 1:1 放大裁切图和 4 帧胶片条。",
-          good_3: "<strong>AI 先自检再交给你验收：</strong>自动生成 <code>BEFORE | AFTER | 4× DIFF</code> 差异三联图，你拉动分屏滑块一眼确认后点通过。",
+          good_badge: "✓ 使用 VIDEO ANNOTATOR", good_title: "帧级画框 + AI 自主看片找茬 + 分屏验收闭环",
+          good_1: "<strong>直接在精确那一帧下笔：</strong>框选区域、绿色虚线目标位（自动算精确 <code>Δx / Δy</code> 像素偏移）、箭头、画笔、吸管或 <code>[In, Out]</code> 时间段。",
+          good_2: "<strong>给 AI 真实视觉上下文：</strong>MCP 自动导出带标注原帧、无遮罩 1:1 放大裁切图和单图智能网格拼图。",
+          good_3: "<strong>AI 自动找茬再交给你验收：</strong>错别字级灵敏的 <code>compare_videos</code> 生成 <code>BEFORE | AFTER | 4× DIFF</code> 差异图并在 A/B 分屏标出红框。",
           good_4: "<strong>内置 FFmpeg 自动体检与剪辑导出：</strong>检出黑帧/冻帧/静音/LUFS，一键导出达芬奇 EDL / FCPXML / SRT / 烧录 MP4。",
           pf_kicker: "真实工作流实拍", pf_title: "一次完整的 AI 改片闭环长这样",
           pf_desc: "真实 stdio MCP 接入实录：从在第 696 帧画箭头提意见，到 Agent 读图自检 4× Diff，再到浏览器分屏验收通过。",
           pf_1_t: "秒级定位，直接画框画箭头", pf_1_d: "逐帧停顿，直接在画面上画框或箭头写下一句话意见，点击一键发送给 AI。",
           pf_2_t: "像素坐标 + 4× 差异图自动自检", pf_2_d: "Coding Agent 读取标注帧、1:1 裁切与三联差异图，改完自动标记为待验收。",
           pf_3_t: "拉帘对比 v1 vs v2，确认即通过", pf_3_d: "帧锁定分屏滑动对比修改前后，确认精确命中且无外溢后一键点击通过。",
-          mcp_kicker: "标准化 MCP 工具契约", mcp_title: "6 个精炼 MCP 工具，零外部依赖",
-          mcp_desc: "纯 Node.js 20+ stdio MCP 服务，严格 JSON Schema 校验，零 npm 运行时依赖，100% 本地回环运行。",
+          mcp_kicker: "标准化 MCP 工具契约", mcp_title: "8 个精炼 MCP 工具，零外部依赖",
+          mcp_desc: "纯 Node.js 20+ stdio MCP 服务，严格 JSON Schema 校验，零 npm 运行时依赖，100% 本地回环运行（另支持 5 工具精简模式）。",
+          t_frames: "零批注 AI 看片：1 张智能网格拼图（mpdecimate 去重 + 闪烁峰值置顶 + 时间帧号角标 + 字幕提取）或 1:1 区域放大，经 MCP 内嵌 image 直接返回。",
+          t_diff: "错别字级灵敏、抗重编码噪点的自动找茬：检出 14×10px 改动、自动识别片头裁切重对齐（<code>retime_only</code>）并输出 <code>BEFORE|AFTER|4× DIFF</code>。",
           t_open: "打开或刷新本地工作台；传入 <code>parent_video_path</code> 自动关联上一版开启 v1/v2 分屏对比，支持 stdio 等待提交。",
           t_list: "读取结构化帧级批注，含归一化几何坐标、像素位移量，并支持按 <code>open</code> / <code>needs_review</code> / <code>resolved</code> 筛选。",
           t_extract: "导出带标注 PNG、1:1 无遮罩区域裁切、时间段 4 帧胶片条，以及 <code>BEFORE|AFTER|4× DIFF</code> 验收三联图。",
@@ -1127,18 +1135,36 @@
           b4_t: "纯本地零上传隐私", b4_d: "严格监听 <code>127.0.0.1</code>，零云端上传、零遥测、无静默下载和静默自更新。",
           inst_kicker: "30 秒完成接入", inst_title: "原生适配所有主流 AI 编程客户端",
           inst_desc: "随时传入 <code>--uninstall</code> 干净卸载；配置完成后重启一次客户端即可生效。",
-          dl_cursor: "⚡ 一键安装到 Cursor", dl_vscode: "⚡ 一键安装到 VS Code", dl_gh: "★ 前往 GitHub 点 Star",
-          note_ph: "在上方画面拖拽画框/箭头，输入修改意见后回车...",
-          approve: "✓ 通过", approved: "✓ 已验收", delete: "删",
-          hud_draw: "v1 · 直接在画面上拖拽画框 / 目标位 / 箭头",
-          hud_cmp: "左右拖动拉帘 ↔ · 左侧: v2 (改后) | 右侧: v1 (改前)",
-          hud_diff: "4× 放大像素差异图 · 亮色 = 变动区域 · 纯黑 = 0% 外溢"
+          dl_cursor: "⚡ 一键安装到 Cursor", dl_vscode: "⚡ 一键安装到 VS Code", dl_gh: "★ 前往 GitHub 点 Star"
         }
       };
 
       let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+      const wbFrame = document.getElementById("realWorkbenchFrame");
+      const pgFullscreenLink = document.getElementById("pgFullscreenLink");
+      const pgSyncBadge = document.getElementById("pgSyncBadge");
+      const pgLiveOutput = document.getElementById("pgLiveOutput");
+      let activeInspTab = "prompt";
+      let latestSnapshot = null;
 
       function t(key) { return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key; }
+
+      function postToWorkbench(action, extra = {}) {
+        try {
+          wbFrame.contentWindow?.postMessage({ type: "va-host-cmd", action, ...extra }, "*");
+        } catch {}
+      }
+
+      function renderLiveOutput() {
+        if (!latestSnapshot) return;
+        const countTag = latestSnapshot.open_count > 0
+          ? (lang === "zh" ? latestSnapshot.open_count + " 条待改" : latestSnapshot.open_count + " open")
+          : (lang === "zh" ? latestSnapshot.total_count + " 条记录" : latestSnapshot.total_count + " item(s)");
+        pgSyncBadge.textContent = latestSnapshot.video_name + " · " + countTag;
+        pgLiveOutput.textContent = activeInspTab === "json"
+          ? JSON.stringify(latestSnapshot.mcp_json, null, 2)
+          : latestSnapshot.prompt;
+      }
 
       function applyI18n() {
         document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
@@ -1149,15 +1175,70 @@
           if (val.includes("<")) el.innerHTML = val;
           else el.textContent = val;
         });
-        document.getElementById("noteInput").placeholder = t("note_ph");
-        renderAll();
+        pgFullscreenLink.href = "./playground/index.html?sid=demo-v2&compare=1&lang=" + lang;
+        postToWorkbench("set-lang", { lang });
+        renderLiveOutput();
       }
+
       document.getElementById("langToggle").addEventListener("click", () => {
         lang = lang === "en" ? "zh" : "en";
         applyI18n();
       });
 
-      // ── Hero Command Switcher & Copy ──
+      // Sync initial language once real workbench iframe loads
+      wbFrame.src = "./playground/index.html?sid=demo-v2&compare=1&lang=" + lang;
+      wbFrame.addEventListener("load", () => postToWorkbench("set-lang", { lang }));
+
+      // Quick toolbar buttons forwarding to the real embedded workbench
+      const pgLocalFileInput = document.getElementById("pgLocalFileInput");
+      document.getElementById("pgResetDemoBtn").addEventListener("click", () => postToWorkbench("load-demo"));
+      document.getElementById("pgPickLocalBtn").addEventListener("click", () => pgLocalFileInput.click());
+      pgLocalFileInput.addEventListener("change", () => {
+        const file = pgLocalFileInput.files && pgLocalFileInput.files[0];
+        pgLocalFileInput.value = "";
+        if (file) postToWorkbench("load-local-file", { file });
+      });
+      document.getElementById("pgToggleCmpBtn").addEventListener("click", () => postToWorkbench("toggle-compare"));
+      document.getElementById("pgRunQcBtn").addEventListener("click", () => postToWorkbench("run-qc"));
+
+      // Receive live annotation & submit updates from the real workbench
+      window.addEventListener("message", (ev) => {
+        if (!ev.data || ev.data.type !== "va-playground-sync") return;
+        if (ev.data.snapshot) {
+          latestSnapshot = ev.data.snapshot;
+          if (ev.data.event === "submitted") {
+            activeInspTab = "prompt";
+            document.querySelectorAll(".itab").forEach((x) => x.classList.toggle("active", x.dataset.itab === "prompt"));
+          }
+          renderLiveOutput();
+        }
+      });
+
+      // Inspector Tabs + Copy
+      document.querySelectorAll(".itab").forEach((b) => {
+        b.addEventListener("click", () => {
+          activeInspTab = b.dataset.itab;
+          document.querySelectorAll(".itab").forEach((x) => x.classList.toggle("active", x === b));
+          renderLiveOutput();
+        });
+      });
+
+      async function copyText(str, btn) {
+        try { await navigator.clipboard.writeText(str); } catch (_) {
+          const ta = document.createElement("textarea");
+          ta.value = str; document.body.appendChild(ta); ta.select();
+          document.execCommand("copy"); document.body.removeChild(ta);
+        }
+        btn.classList.add("copied");
+        btn.textContent = t("copied");
+        setTimeout(() => { btn.classList.remove("copied"); btn.textContent = t("copy"); }, 1400);
+      }
+
+      document.getElementById("copyPayloadBtn").addEventListener("click", (e) => {
+        copyText(pgLiveOutput.textContent || "", e.currentTarget);
+      });
+
+      // Hero Command Switcher & Copy
       const heroCmdText = document.getElementById("heroCmdText");
       const heroCopyBtn = document.getElementById("heroCopyBtn");
       document.querySelectorAll("#heroCmdTabs .cmd-tab").forEach((btn) => {
@@ -1167,753 +1248,12 @@
           heroCmdText.textContent = btn.dataset.cmd;
         });
       });
-      async function copyText(str, btn) {
-        try { await navigator.clipboard.writeText(str); } catch (_) {
-          const ta = document.createElement("textarea");
-          ta.value = str; document.body.appendChild(ta); ta.select();
-          document.execCommand("copy"); document.body.removeChild(ta);
-        }
-        const orig = btn.textContent;
-        btn.classList.add("copied");
-        btn.textContent = t("copied");
-        setTimeout(() => { btn.classList.remove("copied"); btn.textContent = t("copy"); }, 1400);
-      }
       heroCopyBtn.addEventListener("click", () => copyText(heroCmdText.textContent, heroCopyBtn));
       document.querySelectorAll(".inst-card .copy-btn").forEach((btn) => {
         btn.addEventListener("click", () => copyText(btn.dataset.copy, btn));
       });
 
-      // ── Playground State & Presets ──
-      const SCENES = {
-        remotion: {
-          name: "ProductLaunch.mp4",
-          fps: 30,
-          timecode: "00:12.400",
-          frame: 372,
-          v1Src: "./assets/scene-remotion-v1.jpg",
-          v2Src: "./assets/scene-remotion-v2.jpg",
-          presets: [
-            {
-              id: "ann-372-badge",
-              timecode: "00:12.400",
-              frame: 372,
-              type: "move",
-              box: { x: 0.105, y: 0.125, w: 0.270, h: 0.088 },
-              target_box: { x: 0.061, y: 0.100, w: 0.270, h: 0.088 },
-              note_en: "Align badge flush left with headline (-56px X, -18px Y)",
-              note_zh: "把顶部标签左对齐到主标题网格（左移 56px，上移 18px）",
-              status: "open"
-            },
-            {
-              id: "ann-372-card",
-              timecode: "00:12.400",
-              frame: 372,
-              type: "box",
-              box: { x: 0.602, y: 0.468, w: 0.342, h: 0.258 },
-              note_en: "Boost dimmed latency card contrast & unclip '34 edge regions'",
-              note_zh: "提亮右侧发暗的延迟卡片，并修复底部截断文案",
-              status: "open"
-            }
-          ]
-        },
-        room: {
-          name: "signal-from-tomorrow-demo.mp4",
-          fps: 30,
-          timecode: "00:04.920",
-          frame: 147,
-          v1Src: "./assets/scene-room-v1.jpg",
-          v2Src: "./assets/scene-room-v2.jpg",
-          presets: [
-            {
-              id: "ann-147-room",
-              timecode: "00:04.920",
-              frame: 147,
-              type: "box",
-              box: { x: 0.06, y: 0.05, w: 0.88, h: 0.80 },
-              note_en: "Brighten the boxed control room displays & console (filmic lift)",
-              note_zh: "提亮框选区域内的中控大屏与控制台（保留暗部层次）",
-              status: "open"
-            }
-          ]
-        }
-      };
-
-      let activeSceneKey = "remotion";
-      let isCustomVideo = false;
-      let mode = "annotate"; // annotate | compare | diff
-      let tool = "box";      // box | target | arrow
-      let splitX = 0.52;
-      let draggingSplit = false;
-      let drawing = null;
-      let draftGeom = null;
-      let annotations = [];
-      let selectedId = null;
-      let activeInspTab = "evidence";
-
-      const imgs = {};
-      const diffCache = {};
-      const stageWrap = document.getElementById("stageWrap");
-      const stageCanvas = document.getElementById("stageCanvas");
-      const ctx = stageCanvas.getContext("2d");
-      const cropCanvas = document.getElementById("cropCanvas");
-      const cropCtx = cropCanvas.getContext("2d");
-      const miniDiffCanvas = document.getElementById("miniDiffCanvas");
-      const miniDiffCtx = miniDiffCanvas.getContext("2d");
-      const abHandle = document.getElementById("abHandle");
-      const customVideo = document.getElementById("customVideo");
-      const videoControls = document.getElementById("videoControls");
-
-      // Build decorative waveform sticks
-      const wfBar = document.getElementById("waveformBar");
-      const wfHeights = [26,42,58,34,74,88,62,40,30,68,92,80,48,36,64,84,96,70,45,38,52,78,60,44,32,72,88,54,40,66,82,58,42,35,62,76,50,36,48,68];
-      wfHeights.forEach((h) => {
-        const s = document.createElement("div");
-        s.className = "wf-stick";
-        s.style.height = h + "%";
-        wfBar.appendChild(s);
-      });
-      const wfPin = document.createElement("div");
-      wfPin.className = "wf-pin";
-      wfPin.style.left = "41%";
-      wfBar.appendChild(wfPin);
-
-      function loadImage(src) {
-        return new Promise((res) => {
-          const im = new Image();
-          im.onload = () => res(im);
-          im.src = src;
-        });
-      }
-
-      function computeDiffCanvas(key) {
-        if (diffCache[key]) return diffCache[key];
-        const pair = imgs[key];
-        if (!pair || !pair.v1 || !pair.v2) return null;
-        const w = 640, h = 360;
-        const c1 = document.createElement("canvas"); c1.width = w; c1.height = h;
-        const c2 = document.createElement("canvas"); c2.width = w; c2.height = h;
-        const out = document.createElement("canvas"); out.width = w; out.height = h;
-        const x1 = c1.getContext("2d"), x2 = c2.getContext("2d"), xo = out.getContext("2d");
-        x1.drawImage(pair.v1, 0, 0, w, h);
-        x2.drawImage(pair.v2, 0, 0, w, h);
-        try {
-          const d1 = x1.getImageData(0, 0, w, h).data;
-          const d2 = x2.getImageData(0, 0, w, h).data;
-          const oImg = xo.createImageData(w, h);
-          const od = oImg.data;
-          let changedTotal = 0;
-          for (let i = 0; i < d1.length; i += 4) {
-            const dr = Math.abs(d2[i] - d1[i]);
-            const dg = Math.abs(d2[i + 1] - d1[i + 1]);
-            const db = Math.abs(d2[i + 2] - d1[i + 2]);
-            const mag = Math.max(dr, dg, db);
-            if (mag >= 10) changedTotal++;
-            od[i] = Math.min(255, mag * 4.5);
-            od[i + 1] = Math.min(255, Math.max(0, (mag - 18) * 3.0));
-            od[i + 2] = Math.min(255, Math.max(0, (mag - 52) * 2.2));
-            od[i + 3] = 255;
-          }
-          xo.putImageData(oImg, 0, 0);
-          const res = { canvas: out, changedPct: (changedTotal / (w * h)) * 100 };
-          diffCache[key] = res;
-          return res;
-        } catch (_) {
-          xo.drawImage(pair.v2, 0, 0, w, h);
-          return { canvas: out, changedPct: 18.4 };
-        }
-      }
-
-      function clonePresets(key) {
-        return SCENES[key].presets.map((p) => JSON.parse(JSON.stringify(p)));
-      }
-
-      function getNoteText(a) {
-        if (a.customNote) return a.customNote;
-        return lang === "zh" ? (a.note_zh || a.note_en) : (a.note_en || a.note_zh);
-      }
-
-      function computeMoveDelta(a) {
-        if (!a || !a.box || !a.target_box) return null;
-        const dx = Math.round((a.target_box.x - a.box.x) * 1280);
-        const dy = Math.round((a.target_box.y - a.box.y) * 720);
-        const sx = +(a.target_box.w / Math.max(0.001, a.box.w)).toFixed(2);
-        const sy = +(a.target_box.h / Math.max(0.001, a.box.h)).toFixed(2);
-        return { dx_px: dx, dy_px: dy, scale_x: sx, scale_y: sy };
-      }
-
-      function setScene(key) {
-        isCustomVideo = false;
-        customVideo.pause();
-        customVideo.style.display = "none";
-        videoControls.classList.remove("show");
-        activeSceneKey = key;
-        annotations = clonePresets(key);
-        selectedId = annotations[0]?.id || null;
-        draftGeom = null;
-        document.querySelectorAll(".scene-pill[data-scene]").forEach((b) => {
-          b.classList.toggle("active", b.dataset.scene === key);
-        });
-        wfPin.style.left = key === "remotion" ? "41%" : "18%";
-        renderAll();
-      }
-
-      function setMode(nextMode) {
-        if (isCustomVideo && nextMode !== "annotate") nextMode = "annotate";
-        mode = nextMode;
-        document.querySelectorAll(".mode-btn").forEach((b) => {
-          b.classList.toggle("active", b.dataset.mode === mode);
-        });
-        abHandle.style.display = mode === "compare" ? "block" : "none";
-        stageCanvas.style.cursor = mode === "compare" ? "ew-resize" : (mode === "annotate" ? "crosshair" : "default");
-        renderAll();
-      }
-
-      function setTool(nextTool) {
-        tool = nextTool;
-        if (mode !== "annotate") setMode("annotate");
-        document.querySelectorAll(".tbtn[data-tool]").forEach((b) => {
-          b.classList.toggle("active", b.dataset.tool === tool);
-        });
-      }
-
-      function drawArrow(c, x1, y1, x2, y2, color, lw) {
-        const angle = Math.atan2(y2 - y1, x2 - x1);
-        const head = 18;
-        c.save();
-        c.strokeStyle = color; c.fillStyle = color; c.lineWidth = lw; c.lineCap = "round";
-        c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
-        c.beginPath();
-        c.moveTo(x2, y2);
-        c.lineTo(x2 - head * Math.cos(angle - 0.42), y2 - head * Math.sin(angle - 0.42));
-        c.lineTo(x2 - head * Math.cos(angle + 0.42), y2 - head * Math.sin(angle + 0.42));
-        c.closePath(); c.fill();
-        c.restore();
-      }
-
-      function drawGeom(c, a, isDraft, isSelected) {
-        const W = stageCanvas.width, H = stageCanvas.height;
-        const boxColor = isDraft ? "#3b82f6" : (a.status === "resolved" ? "#22c55e" : "#f43f5e");
-        if (a.box) {
-          const x = a.box.x * W, y = a.box.y * H, w = a.box.w * W, h = a.box.h * H;
-          c.save();
-          c.fillStyle = isDraft ? "rgba(59,130,246,0.14)" : (isSelected ? "rgba(244,63,94,0.12)" : "rgba(244,63,94,0.06)");
-          c.strokeStyle = boxColor;
-          c.lineWidth = isSelected || isDraft ? 4 : 2.5;
-          c.fillRect(x, y, w, h);
-          c.strokeRect(x, y, w, h);
-          // Tag pill
-          const label = isDraft ? "Draft" : a.timecode;
-          c.font = "700 16px ui-monospace, SF Mono, Menlo, monospace";
-          const tw = c.measureText(label).width;
-          c.fillStyle = boxColor;
-          c.beginPath();
-          c.roundRect(x, Math.max(4, y - 26), tw + 16, 22, 5);
-          c.fill();
-          c.fillStyle = "#fff";
-          c.fillText(label, x + 8, Math.max(20, y - 10));
-          c.restore();
-        }
-        if (a.target_box) {
-          const tx = a.target_box.x * W, ty = a.target_box.y * H, tw = a.target_box.w * W, th = a.target_box.h * H;
-          c.save();
-          c.setLineDash([10, 6]);
-          c.strokeStyle = "#22c55e"; c.fillStyle = "rgba(34,197,94,0.10)"; c.lineWidth = 3.5;
-          c.fillRect(tx, ty, tw, th);
-          c.strokeRect(tx, ty, tw, th);
-          c.setLineDash([]);
-          if (a.box) {
-            const cx1 = (a.box.x + a.box.w / 2) * W, cy1 = (a.box.y + a.box.h / 2) * H;
-            const cx2 = (a.target_box.x + a.target_box.w / 2) * W, cy2 = (a.target_box.y + a.target_box.h / 2) * H;
-            drawArrow(c, cx1, cy1, cx2, cy2, "#22c55e", 3.5);
-          }
-          const delta = computeMoveDelta(a);
-          if (delta) {
-            const dl = `MOVE Δx:${delta.dx_px}px Δy:${delta.dy_px}px`;
-            c.font = "700 14px ui-monospace, SF Mono, Menlo, monospace";
-            const dw = c.measureText(dl).width;
-            c.fillStyle = "#15803d";
-            c.beginPath(); c.roundRect(tx, Math.min(H - 26, ty + th + 6), dw + 14, 22, 5); c.fill();
-            c.fillStyle = "#dcfce7";
-            c.fillText(dl, tx + 7, Math.min(H - 10, ty + th + 22));
-          }
-          c.restore();
-        }
-        if (a.arrow) {
-          drawArrow(c, a.arrow.x1 * W, a.arrow.y1 * H, a.arrow.x2 * W, a.arrow.y2 * H, isDraft ? "#3b82f6" : "#f43f5e", 4.5);
-        }
-      }
-
-      function renderStage() {
-        const W = stageCanvas.width, H = stageCanvas.height;
-        ctx.clearRect(0, 0, W, H);
-        const pair = imgs[activeSceneKey];
-
-        if (isCustomVideo) {
-          if (customVideo.readyState >= 2) {
-            ctx.drawImage(customVideo, 0, 0, W, H);
-          }
-          annotations.forEach((a) => drawGeom(ctx, a, false, a.id === selectedId));
-          if (draftGeom) drawGeom(ctx, draftGeom, true, true);
-        } else if (pair && pair.v1 && pair.v2) {
-          if (mode === "annotate") {
-            ctx.drawImage(pair.v1, 0, 0, W, H);
-            annotations.forEach((a) => drawGeom(ctx, a, false, a.id === selectedId));
-            if (draftGeom) drawGeom(ctx, draftGeom, true, true);
-          } else if (mode === "compare") {
-            const cutX = Math.round(splitX * W);
-            // Right = v1 (Before), Left = v2 (After)
-            ctx.drawImage(pair.v1, 0, 0, W, H);
-            ctx.save();
-            ctx.beginPath(); ctx.rect(0, 0, cutX, H); ctx.clip();
-            ctx.drawImage(pair.v2, 0, 0, W, H);
-            ctx.restore();
-            abHandle.style.left = (splitX * 100).toFixed(2) + "%";
-          } else if (mode === "diff") {
-            const d = computeDiffCanvas(activeSceneKey);
-            if (d) ctx.drawImage(d.canvas, 0, 0, W, H);
-            annotations.forEach((a) => {
-              if (a.box) {
-                ctx.save();
-                ctx.strokeStyle = "rgba(255,255,255,0.7)";
-                ctx.setLineDash([8, 6]); ctx.lineWidth = 2.5;
-                ctx.strokeRect(a.box.x * W, a.box.y * H, a.box.w * W, a.box.h * H);
-                ctx.restore();
-              }
-            });
-          }
-        }
-
-        // Update HUDs
-        const hudL = document.getElementById("hudLeft");
-        const hudR = document.getElementById("hudRight");
-        const tcEl = document.getElementById("tcReadout");
-        if (mode === "annotate") {
-          hudL.textContent = t("hud_draw");
-          hudL.className = "hud-pill";
-        } else if (mode === "compare") {
-          hudL.textContent = t("hud_cmp");
-          hudL.className = "hud-pill ok";
-        } else {
-          hudL.textContent = t("hud_diff");
-          hudL.className = "hud-pill diff";
-        }
-
-        if (isCustomVideo) {
-          const cur = customVideo.currentTime || 0;
-          const tc = formatTc(cur);
-          const fr = Math.round(cur * 30);
-          hudR.textContent = `${tc} · Frame ${fr}`;
-          tcEl.textContent = `${tc} · F${fr}`;
-        } else {
-          const sc = SCENES[activeSceneKey];
-          hudR.textContent = `${sc.timecode} · Frame ${sc.frame}`;
-          tcEl.textContent = `${sc.timecode} · F${sc.frame}`;
-        }
-      }
-
-      function formatTc(sec) {
-        const m = Math.floor(sec / 60);
-        const s = Math.floor(sec % 60);
-        const ms = Math.round((sec - Math.floor(sec)) * 1000);
-        return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
-      }
-
-      function renderInspector() {
-        const activeAnn = draftGeom || annotations.find((a) => a.id === selectedId) || annotations[0] || null;
-        const pair = imgs[activeSceneKey];
-
-        // 1:1 ROI Crop Canvas
-        cropCtx.fillStyle = "#05060a";
-        cropCtx.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
-        const srcEl = isCustomVideo ? customVideo : (pair && pair.v1);
-        if (srcEl && activeAnn && activeAnn.box) {
-          const sw = isCustomVideo ? (customVideo.videoWidth || 1280) : srcEl.naturalWidth;
-          const sh = isCustomVideo ? (customVideo.videoHeight || 720) : srcEl.naturalHeight;
-          const b = activeAnn.box;
-          const pad = 0.025;
-          const sx = Math.max(0, (b.x - pad) * sw), sy = Math.max(0, (b.y - pad) * sh);
-          const cw = Math.min(sw - sx, (b.w + pad * 2) * sw), ch = Math.min(sh - sy, (b.h + pad * 2) * sh);
-          const scale = Math.min(cropCanvas.width / cw, cropCanvas.height / ch);
-          const dw = cw * scale, dh = ch * scale;
-          cropCtx.drawImage(srcEl, sx, sy, cw, ch, (cropCanvas.width - dw) / 2, (cropCanvas.height - dh) / 2, dw, dh);
-          document.getElementById("cropMeta").textContent = `${Math.round(b.w * 1280)}×${Math.round(b.h * 720)}px`;
-        } else if (srcEl && activeAnn && activeAnn.arrow) {
-          const sw = isCustomVideo ? (customVideo.videoWidth || 1280) : srcEl.naturalWidth;
-          const sh = isCustomVideo ? (customVideo.videoHeight || 720) : srcEl.naturalHeight;
-          const x = activeAnn.arrow.x2 * sw, y = activeAnn.arrow.y2 * sh;
-          const cw = sw * 0.32, ch = sh * 0.32;
-          const sx = Math.max(0, Math.min(sw - cw, x - cw / 2));
-          const sy = Math.max(0, Math.min(sh - ch, y - ch / 2));
-          cropCtx.drawImage(srcEl, sx, sy, cw, ch, 0, 0, cropCanvas.width, cropCanvas.height);
-          document.getElementById("cropMeta").textContent = "arrow tip";
-        } else {
-          document.getElementById("cropMeta").textContent = "—";
-        }
-
-        // Mini 4x Diff Canvas
-        miniDiffCtx.fillStyle = "#05060a";
-        miniDiffCtx.fillRect(0, 0, miniDiffCanvas.width, miniDiffCanvas.height);
-        if (!isCustomVideo && pair && pair.v1 && pair.v2) {
-          const d = computeDiffCanvas(activeSceneKey);
-          if (d) {
-            miniDiffCtx.drawImage(d.canvas, 0, 0, miniDiffCanvas.width, miniDiffCanvas.height);
-            document.getElementById("diffBadge").textContent = `Δ ${d.changedPct.toFixed(1)}% · 0% spill`;
-          }
-        } else {
-          document.getElementById("diffBadge").textContent = "local v1";
-        }
-
-        // Delta Banner
-        const delta = computeMoveDelta(activeAnn);
-        const db = document.getElementById("deltaBanner");
-        if (delta) {
-          db.style.display = "flex";
-          db.innerHTML = `<span>move_delta: <strong>dx ${delta.dx_px}px, dy ${delta.dy_px}px</strong></span><span>scale: ${delta.scale_x}×</span>`;
-        } else {
-          db.style.display = "none";
-        }
-
-        // Notes List
-        const listEl = document.getElementById("notesList");
-        listEl.innerHTML = "";
-        annotations.forEach((a) => {
-          const div = document.createElement("div");
-          div.className = "note-item" + (a.id === selectedId ? " selected" : "") + (a.status === "resolved" ? " approved" : "");
-          const tagCls = a.target_box ? "move" : (a.arrow ? "arrow" : "");
-          const tagLabel = a.target_box ? "Move-To" : (a.arrow ? "Arrow" : "Box");
-          div.innerHTML = `
-            <div class="note-top">
-              <span class="note-tc">${a.timecode} · F${a.frame}</span>
-              <span class="note-tag ${tagCls}">${tagLabel}</span>
-            </div>
-            <div class="note-txt">${escapeHtml(getNoteText(a))}</div>
-            <div class="note-actions">
-              <span class="status-pill ${a.status === "resolved" ? "resolved" : ""}">${a.status === "resolved" ? t("approved") : a.status}</span>
-              <div style="display:flex;gap:6px">
-                <button class="mini-btn ok" data-act="approve" type="button">${t("approve")}</button>
-                <button class="mini-btn" data-act="del" type="button">${t("delete")}</button>
-              </div>
-            </div>
-          `;
-          div.addEventListener("click", (e) => {
-            const act = e.target?.dataset?.act;
-            if (act === "approve") {
-              a.status = a.status === "resolved" ? "open" : "resolved";
-              renderAll();
-              return;
-            }
-            if (act === "del") {
-              annotations = annotations.filter((x) => x.id !== a.id);
-              if (selectedId === a.id) selectedId = annotations[0]?.id || null;
-              renderAll();
-              return;
-            }
-            selectedId = a.id;
-            renderAll();
-          });
-          listEl.appendChild(div);
-        });
-
-        // Build MCP JSON + Prompt
-        const videoName = isCustomVideo ? (customVideo.dataset.filename || "local-clip.mp4") : SCENES[activeSceneKey].name;
-        const payload = {
-          tool: "extract_annotation_frames",
-          video_path: `./out/${videoName}`,
-          compare_with_previous: !isCustomVideo,
-          annotations: annotations.map((a) => {
-            const obj = {
-              id: a.id,
-              timecode: a.timecode,
-              frame: a.frame,
-              status: a.status,
-              note: getNoteText(a),
-            };
-            if (a.box) obj.box = roundObj(a.box);
-            if (a.target_box) {
-              obj.target_box = roundObj(a.target_box);
-              obj.move_delta = computeMoveDelta(a);
-            }
-            if (a.arrow) obj.arrow = roundObj(a.arrow);
-            obj.artifacts = {
-              annotated_png: `./.va_frames/${a.id}_marked.png`,
-              ...(a.box ? { crop_path: `./.va_frames/${a.id}_crop_1x1.png` } : {}),
-              ...(!isCustomVideo ? { diff_path: `./.va_frames/${a.id}_before_after_diff4x.png` } : {})
-            };
-            return obj;
-          })
-        };
-        document.getElementById("jsonPre").textContent = JSON.stringify(payload, null, 2);
-
-        const promptLines = [
-          `Please address the ${annotations.length} video annotation(s) on ${videoName}:`,
-          ...annotations.map((a) => {
-            let geom = "";
-            if (a.box && a.target_box) {
-              const d = computeMoveDelta(a);
-              geom = `Box(${a.box.x.toFixed(2)},${a.box.y.toFixed(2)},${a.box.w.toFixed(2)}×${a.box.h.toFixed(2)}) -> Target(dx:${d.dx_px}px, dy:${d.dy_px}px)`;
-            } else if (a.box) {
-              geom = `Box(${a.box.x.toFixed(2)},${a.box.y.toFixed(2)},${a.box.w.toFixed(2)}×${a.box.h.toFixed(2)})`;
-            } else if (a.arrow) {
-              geom = `Arrow(${a.arrow.x1.toFixed(2)},${a.arrow.y1.toFixed(2)} -> ${a.arrow.x2.toFixed(2)},${a.arrow.y2.toFixed(2)})`;
-            }
-            return `- [${a.timecode} (Frame ${a.frame}) ${geom}] ${getNoteText(a)}`;
-          }),
-          "",
-          "After re-rendering, call extract_annotation_frames(compare_with_previous=true) to verify the 4x pixel diff, then update_annotation_status(status='needs_review')."
-        ];
-        document.getElementById("promptPre").textContent = promptLines.join("\n");
-      }
-
-      function roundObj(o) {
-        const out = {};
-        for (const k in o) out[k] = +o[k].toFixed(3);
-        return out;
-      }
-      function escapeHtml(s) {
-        return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-      }
-      function renderAll() { renderStage(); renderInspector(); }
-
-      // ── Pointer Interactions on Stage Canvas ──
-      function getNormPos(e) {
-        const rect = stageCanvas.getBoundingClientRect();
-        const cx = e.touches ? e.touches[0].clientX : e.clientX;
-        const cy = e.touches ? e.touches[0].clientY : e.clientY;
-        return {
-          x: Math.max(0, Math.min(1, (cx - rect.left) / rect.width)),
-          y: Math.max(0, Math.min(1, (cy - rect.top) / rect.height))
-        };
-      }
-
-      stageCanvas.addEventListener("pointerdown", (e) => {
-        stageCanvas.setPointerCapture(e.pointerId);
-        const p = getNormPos(e);
-        if (mode === "compare") {
-          draggingSplit = true;
-          splitX = p.x;
-          renderStage();
-          return;
-        }
-        if (mode !== "annotate") return;
-        drawing = { startX: p.x, startY: p.y };
-        if (tool === "target") {
-          const sel = annotations.find((a) => a.id === selectedId);
-          draftGeom = sel ? JSON.parse(JSON.stringify(sel)) : {
-            id: "draft", timecode: SCENES[activeSceneKey].timecode, frame: SCENES[activeSceneKey].frame,
-            box: { x: Math.max(0.05, p.x - 0.14), y: Math.max(0.05, p.y - 0.06), w: 0.22, h: 0.10 }
-          };
-          draftGeom.target_box = { x: p.x, y: p.y, w: 0.01, h: 0.01 };
-        } else if (tool === "arrow") {
-          draftGeom = {
-            id: "draft",
-            timecode: isCustomVideo ? formatTc(customVideo.currentTime || 0) : SCENES[activeSceneKey].timecode,
-            frame: isCustomVideo ? Math.round((customVideo.currentTime || 0) * 30) : SCENES[activeSceneKey].frame,
-            arrow: { x1: p.x, y1: p.y, x2: p.x, y2: p.y }
-          };
-        } else {
-          draftGeom = {
-            id: "draft",
-            timecode: isCustomVideo ? formatTc(customVideo.currentTime || 0) : SCENES[activeSceneKey].timecode,
-            frame: isCustomVideo ? Math.round((customVideo.currentTime || 0) * 30) : SCENES[activeSceneKey].frame,
-            box: { x: p.x, y: p.y, w: 0.01, h: 0.01 }
-          };
-        }
-        renderStage();
-      });
-
-      stageCanvas.addEventListener("pointermove", (e) => {
-        const p = getNormPos(e);
-        if (draggingSplit) {
-          splitX = p.x;
-          renderStage();
-          return;
-        }
-        if (!drawing || !draftGeom) return;
-        if (tool === "arrow") {
-          draftGeom.arrow.x2 = p.x; draftGeom.arrow.y2 = p.y;
-        } else if (tool === "target") {
-          draftGeom.target_box = {
-            x: Math.min(drawing.startX, p.x), y: Math.min(drawing.startY, p.y),
-            w: Math.max(0.02, Math.abs(p.x - drawing.startX)), h: Math.max(0.02, Math.abs(p.y - drawing.startY))
-          };
-        } else {
-          draftGeom.box = {
-            x: Math.min(drawing.startX, p.x), y: Math.min(drawing.startY, p.y),
-            w: Math.max(0.02, Math.abs(p.x - drawing.startX)), h: Math.max(0.02, Math.abs(p.y - drawing.startY))
-          };
-        }
-        renderAll();
-      });
-
-      stageCanvas.addEventListener("pointerup", () => {
-        draggingSplit = false;
-        if (!drawing || !draftGeom) return;
-        drawing = null;
-        if (tool === "target") {
-          const sel = annotations.find((a) => a.id === selectedId);
-          if (sel && sel.box) {
-            sel.target_box = draftGeom.target_box;
-            draftGeom = null;
-            renderAll();
-            return;
-          }
-        }
-        document.getElementById("noteInput").focus();
-        renderAll();
-      });
-
-      function commitDraftNote() {
-        const input = document.getElementById("noteInput");
-        const txt = input.value.trim();
-        if (!txt && !draftGeom) return;
-        const sc = SCENES[activeSceneKey];
-        const tc = isCustomVideo ? formatTc(customVideo.currentTime || 0) : sc.timecode;
-        const fr = isCustomVideo ? Math.round((customVideo.currentTime || 0) * 30) : sc.frame;
-        const next = {
-          id: "ann-" + Date.now().toString(36).slice(-5),
-          timecode: tc,
-          frame: fr,
-          status: "open",
-          customNote: txt || (lang === "zh" ? "调整框选区域" : "Adjust marked region"),
-          ...(draftGeom?.box ? { box: draftGeom.box } : {}),
-          ...(draftGeom?.target_box ? { target_box: draftGeom.target_box } : {}),
-          ...(draftGeom?.arrow ? { arrow: draftGeom.arrow } : {}),
-        };
-        if (!next.box && !next.arrow) {
-          next.box = { x: 0.28, y: 0.28, w: 0.36, h: 0.28 };
-        }
-        annotations.unshift(next);
-        selectedId = next.id;
-        draftGeom = null;
-        input.value = "";
-        renderAll();
-      }
-
-      document.getElementById("addNoteBtn").addEventListener("click", commitDraftNote);
-      document.getElementById("noteInput").addEventListener("keydown", (e) => {
-        if (e.key === "Enter") commitDraftNote();
-      });
-
-      // Buttons & Tabs
-      document.querySelectorAll(".scene-pill[data-scene]").forEach((b) => {
-        b.addEventListener("click", () => setScene(b.dataset.scene));
-      });
-      document.querySelectorAll(".mode-btn").forEach((b) => {
-        b.addEventListener("click", () => setMode(b.dataset.mode));
-      });
-      document.querySelectorAll(".tbtn[data-tool]").forEach((b) => {
-        b.addEventListener("click", () => setTool(b.dataset.tool));
-      });
-      document.getElementById("resetSceneBtn").addEventListener("click", () => {
-        setScene(activeSceneKey);
-        setMode("annotate");
-      });
-
-      // Simulate Agent Fix smooth curtain sweep!
-      let sweepAnim = null;
-      document.getElementById("simFixBtn").addEventListener("click", () => {
-        if (isCustomVideo) setScene("remotion");
-        annotations.forEach((a) => { if (a.status === "open") a.status = "needs_review"; });
-        setMode("compare");
-        if (sweepAnim) cancelAnimationFrame(sweepAnim);
-        const t0 = performance.now();
-        const dur = 1150;
-        splitX = 0.06;
-        function step(now) {
-          const p = Math.min(1, (now - t0) / dur);
-          const ease = 1 - Math.pow(1 - p, 3);
-          splitX = 0.06 + ease * 0.86;
-          renderStage();
-          if (p < 1) sweepAnim = requestAnimationFrame(step);
-          else {
-            setTimeout(() => {
-              const t1 = performance.now();
-              function settle(now2) {
-                const p2 = Math.min(1, (now2 - t1) / 520);
-                splitX = 0.92 - (1 - Math.pow(1 - p2, 3)) * 0.42;
-                renderStage();
-                if (p2 < 1) sweepAnim = requestAnimationFrame(settle);
-              }
-              sweepAnim = requestAnimationFrame(settle);
-            }, 220);
-          }
-        }
-        sweepAnim = requestAnimationFrame(step);
-      });
-
-      // Inspector Tabs + Copy
-      document.querySelectorAll(".itab").forEach((b) => {
-        b.addEventListener("click", () => {
-          activeInspTab = b.dataset.itab;
-          document.querySelectorAll(".itab").forEach((x) => x.classList.toggle("active", x === b));
-          document.getElementById("inspEvidence").style.display = activeInspTab === "evidence" ? "flex" : "none";
-          document.getElementById("inspJson").style.display = activeInspTab === "json" ? "flex" : "none";
-          document.getElementById("inspPrompt").style.display = activeInspTab === "prompt" ? "flex" : "none";
-        });
-      });
-      document.getElementById("copyPayloadBtn").addEventListener("click", (e) => {
-        const str = activeInspTab === "prompt"
-          ? document.getElementById("promptPre").textContent
-          : document.getElementById("jsonPre").textContent;
-        copyText(str, e.currentTarget);
-      });
-
-      // Local Video File Drop / Picker (100% Client-Side, Zero Upload)
-      document.getElementById("localFileInput").addEventListener("change", (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const url = URL.createObjectURL(file);
-        isCustomVideo = true;
-        customVideo.dataset.filename = file.name;
-        customVideo.src = url;
-        customVideo.style.display = "block";
-        videoControls.classList.add("show");
-        document.querySelectorAll(".scene-pill[data-scene]").forEach((b) => b.classList.remove("active"));
-        annotations = [];
-        selectedId = null;
-        draftGeom = null;
-        setMode("annotate");
-        customVideo.onloadeddata = () => {
-          customVideo.currentTime = Math.min(1, customVideo.duration * 0.25);
-          renderAll();
-        };
-        customVideo.onseeked = () => renderAll();
-        customVideo.ontimeupdate = () => { if (!customVideo.paused) renderStage(); };
-      });
-      document.getElementById("btnPlayPause").addEventListener("click", (e) => {
-        if (customVideo.paused) { customVideo.play(); e.currentTarget.textContent = "Pause"; }
-        else { customVideo.pause(); e.currentTarget.textContent = "Play"; renderAll(); }
-      });
-      document.getElementById("btnPrevFrame").addEventListener("click", () => {
-        customVideo.pause(); customVideo.currentTime = Math.max(0, customVideo.currentTime - 1 / 30);
-      });
-      document.getElementById("btnNextFrame").addEventListener("click", () => {
-        customVideo.pause(); customVideo.currentTime = Math.min(customVideo.duration || 999, customVideo.currentTime + 1 / 30);
-      });
-
-      // Keyboard Shortcuts when not typing
-      window.addEventListener("keydown", (e) => {
-        if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
-        const k = e.key.toLowerCase();
-        if (k === "b") setTool("box");
-        else if (k === "g") setTool("target");
-        else if (k === "a") setTool("arrow");
-        else if (k === "c") setMode(mode === "compare" ? "annotate" : "compare");
-        else if (k === "escape") { draftGeom = null; renderAll(); }
-      });
-
-      // Boot: Load scene images then render
-      Promise.all([
-        loadImage(SCENES.remotion.v1Src),
-        loadImage(SCENES.remotion.v2Src),
-        loadImage(SCENES.room.v1Src),
-        loadImage(SCENES.room.v2Src)
-      ]).then(([rv1, rv2, rm1, rm2]) => {
-        imgs.remotion = { v1: rv1, v2: rv2 };
-        imgs.room = { v1: rm1, v2: rm2 };
-        setScene("remotion");
-        applyI18n();
-      });
+      applyI18n();
     })();
   </script>
 </body>

@@ -139,23 +139,28 @@ export function createAnnotationsController({
     if (state.draftRefPreviewUrl) {
       refPreviewThumb.src = state.draftRefPreviewUrl;
     } else if (state.sessionId) {
-      const rawRefUrl = `/api/ref-image?sid=${encodeURIComponent(state.sessionId)}&file=${encodeURIComponent(fname)}`;
-      if (sidecarMode) {
-        refPreviewThumb.src = '';
-        const expectedImg = state.draftRefImage;
-        apiFetch(rawRefUrl)
-          .then((r) => (r.ok ? r.blob() : null))
-          .then((b) => {
-            if (b && state.draftRefImage === expectedImg) {
-              const objUrl = URL.createObjectURL(b);
-              state.draftRefPreviewUrl = objUrl;
-              if (refPreviewThumb) refPreviewThumb.src = objUrl;
-            }
-          })
-          .catch(() => {});
+      const browserRefUrl = window.__VA_GET_BROWSER_REF_URL__?.(state.sessionId, fname);
+      if (browserRefUrl) {
+        refPreviewThumb.src = browserRefUrl;
       } else {
-        const tok = getSidecarToken();
-        refPreviewThumb.src = resolveApiUrl(`${rawRefUrl}${tok ? `&token=${encodeURIComponent(tok)}` : ''}`);
+        const rawRefUrl = `/api/ref-image?sid=${encodeURIComponent(state.sessionId)}&file=${encodeURIComponent(fname)}`;
+        if (sidecarMode) {
+          refPreviewThumb.src = '';
+          const expectedImg = state.draftRefImage;
+          apiFetch(rawRefUrl)
+            .then((r) => (r.ok ? r.blob() : null))
+            .then((b) => {
+              if (b && state.draftRefImage === expectedImg) {
+                const objUrl = URL.createObjectURL(b);
+                state.draftRefPreviewUrl = objUrl;
+                if (refPreviewThumb) refPreviewThumb.src = objUrl;
+              }
+            })
+            .catch(() => {});
+        } else {
+          const tok = getSidecarToken();
+          refPreviewThumb.src = resolveApiUrl(`${rawRefUrl}${tok ? `&token=${encodeURIComponent(tok)}` : ''}`);
+        }
       }
     } else {
       refPreviewThumb.src = '';

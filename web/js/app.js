@@ -1108,10 +1108,24 @@ async function boot() {
   timelineUi.refreshLayoutCache();
   const qs = getEffectiveSearchParams();
   const requestedSid = qs.get('sid') || qs.get('session') || '';
-  await activateSession({ sid: requestedSid });
+  const autoCompare = qs.get('compare') === '1';
+  await activateSession({ sid: requestedSid, autoCompareParent: autoCompare });
   if (!state.sessionId) openVideoPicker('main');
 }
 
-window.__va = { activateSession, cmp };
+window.__va = {
+  activateSession,
+  cmp,
+  setLang(next) {
+    if (next === 'zh' || next === 'en') {
+      lang = next;
+      try { localStorage.setItem('va_lang', lang); } catch {}
+      applyLanguage();
+    }
+  },
+  openPicker: (target = 'main') => openVideoPicker(target),
+  toggleCompare: () => dom.btnCompare?.click(),
+  runQc: (force = false) => qc.runVideoQc(force),
+};
 
 boot();
