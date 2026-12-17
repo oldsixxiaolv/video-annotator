@@ -2189,6 +2189,7 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
     '[silencedetect @ 0x3] silence_start: 2.000',
     '[silencedetect @ 0x3] silence_end: 3.500',
     '[Parsed_showinfo_3 @ 0x4] n:10 pts:100 pts_time:1.500 pos:1234',
+    'n:  20 pts:    200 pts_time:3.250   duration:10',
     'Summary:',
     '  Integrated loudness:',
     '    I:         -8.5 LUFS',
@@ -2201,7 +2202,7 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
   assert.equal(parsedQc.summary.black_frames, 1);
   assert.equal(parsedQc.summary.freeze_frames, 1);
   assert.equal(parsedQc.summary.silence_gaps, 1);
-  assert.equal(parsedQc.summary.scene_cuts, 1);
+  assert.equal(parsedQc.summary.scene_cuts, 2);
   assert.equal(parsedQc.summary.loudness_lufs, -8.5);
   assert.equal(parsedQc.summary.true_peak_dbtp, -0.2);
   assert.equal(parsedQc.summary.loudness_status, 'too_loud');
@@ -2237,7 +2238,7 @@ test('28. Precision visual markup (Move-To target_box, freehand strokes, eyedrop
           '-y',
           '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=24:d=1.0',
           '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=24:d=0.4',
-          '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24:d=1.0',
+          '-f', 'lavfi', '-i', 'color=c=white:s=320x180:r=24:d=1.0',
           '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=2.4',
           '-filter_complex', '[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]',
           '-map', '[v]', '-map', '3:a',
