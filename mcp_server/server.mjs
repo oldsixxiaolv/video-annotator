@@ -11,6 +11,12 @@ import { safeRegularFileStat } from '../lib/fs_atomic.mjs';
 import { probeVideo } from '../lib/probe.mjs';
 import { analyzeVideoQC, QC_DEFAULTS } from '../lib/qc.mjs';
 import {
+  compareVideos,
+  inspectVideoFrames,
+  SAMPLE_STRATEGIES,
+  VISION_DEFAULTS,
+} from '../lib/vision_core.mjs';
+import {
   capturePreRenderSnapshot,
   clearHookDeliveredForSession,
   resolveDataDir,
@@ -39,6 +45,18 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-0
 const MAX_MESSAGE_BYTES = 1024 * 1024; // 1 MiB cap
 
 const strProp = (description, extra = {}) => ({ type: 'string', ...extra, description });
+const boxProp = (description) => ({
+  type: 'object',
+  description,
+  properties: {
+    x: { type: 'number', description: 'Left [0..1].' },
+    y: { type: 'number', description: 'Top [0..1].' },
+    w: { type: 'number', description: 'Width (0..1].' },
+    h: { type: 'number', description: 'Height (0..1].' },
+  },
+  required: ['x', 'y', 'w', 'h'],
+  additionalProperties: false,
+});
 const objSchema = (properties, required) => ({
   type: 'object',
   properties,
@@ -46,40 +64,42 @@ const objSchema = (properties, required) => ({
   additionalProperties: false,
 });
 
+export const LEAN_TOOL_NAMES = Object.freeze([
+  'open_video_annotator',
+  'list_annotations',
+  'inspect_video_frames',
+  'compare_videos',
+  'update_annotation_status',
+]);
+
 export const TOOLS = [
   {
     name: 'open_video_annotator',
     description:
-      'Open or refresh a local video in the Video Annotator workbench (Antigravity right-pane Sidecar or standalone local loopback UI). For desktop hosts with a built-in browser pane, call with open_browser=false, wait_for_submit=false to get workbench_url (and tab_already_open), open it in-app if !tab_already_open, then call with open_browser=false, wait_for_submit=true. Pass parent_video_path for a new revision file (v2 derived from v1) to enable side-by-side A/B compare.',
+      'Open or refresh a local video in the Video Annotator workbench (Sidecar or loopback browser UI). Pass parent_video_path (v1) when opening a new revision (v2) to enable side-by-side A/B compare.',
     inputSchema: objSchema({
-      video_path: strProp('Absolute path to a local video file (.mp4, .mov, .webm, .mkv, .avi, etc.).'),
-      parent_video_path: strProp(
-        'Optional path to the previous annotated video version (e.g. v1.mp4) when video_path is a newly rendered revision (v2.mp4), enabling automatic side-by-side A/B acceptance review.'
-      ),
+      video_path: strProp('Absolute path to local video (.mp4, .mov, .webm, .mkv, .avi).'),
+      parent_video_path: strProp('Optional previous video version path (v1) for A/B review.'),
       open_browser: {
         type: 'boolean',
-        description:
-          'Standalone / Claude / Codex mode only: whether to automatically open the workbench URL in the default browser (default: true). Ignored in Antigravity Sidecar mode.',
+        description: 'Standalone mode: auto-open browser tab (default: true).',
       },
       wait_for_submit: {
         type: 'boolean',
-        description:
-          'Standalone / Claude / Codex mode only: wait for the user to click "Send to AI" in the browser and return their annotations directly with zero copy-paste (defaults to true when open_browser is true; set false to return immediately). Ignored in Antigravity Sidecar mode.',
+        description: 'Standalone mode: block until user clicks Send to AI and return submitted notes.',
       },
       wait_timeout_sec: {
         type: 'number',
-        description:
-          'Standalone mode only: maximum seconds to wait for user submission when wait_for_submit is active (default: 600, max: 3500).',
+        description: 'Max wait seconds when wait_for_submit is true (default: 600, max: 3500).',
       },
     }),
   },
   {
     name: 'list_annotations',
-    description:
-      "Read structured frame-accurate annotations saved for a local video. Optionally filter by status ('open', 'needs_review', or 'resolved').",
+    description: "Read saved frame-accurate annotations for a local video, optionally filtered by status.",
     inputSchema: objSchema(
       {
-        video_path: strProp('Absolute path to the annotated local video file.'),
+        video_path: strProp('Absolute path to local video.'),
         status: strProp('Optional status filter.', { enum: [...ANNOTATION_STATUSES] }),
       },
       ['video_path']
@@ -88,47 +108,159 @@ export const TOOLS = [
   {
     name: 'extract_annotation_frames',
     description:
-      'Extract exact keyframe PNGs (with red boxes, green dashed target_box + move_delta pixel offsets, directional arrows, freehand strokes, optional reference_image_path, automatic 1:1 un-tinted crop_path for boxes, 4-frame filmstrip_path for time spans, and optional BEFORE|AFTER|DIFF diff_path when compare_with_previous=true) so the agent can visually inspect or self-verify edits via read_file.',
+      'Extract annotated keyframe PNGs (boxes, Move-To deltas, arrows, 1:1 native crop_path, 4-frame filmstrip_path, and optional BEFORE|AFTER|DIFF diff_path).',
     inputSchema: objSchema(
       {
-        video_path: strProp('Absolute path to the local video file.'),
+        video_path: strProp('Absolute path to local video.'),
         annotation_ids: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Optional subset of annotation IDs to extract; omit to extract open annotations.',
+          description: 'Optional subset of annotation IDs (default: all matching status).',
         },
-        status: strProp("Which annotations to extract when annotation_ids is omitted (default: 'open').", {
+        status: strProp("Status filter (default: 'open').", {
           enum: [...ANNOTATION_STATUSES, 'all'],
         }),
-        output_dir: strProp("Optional directory path inside the video's parent directory to save PNG frames."),
+        output_dir: strProp('Optional output folder inside video parent directory.'),
         compare_with_previous: {
           type: 'boolean',
-          description: 'Set true after re-rendering to also generate a BEFORE|AFTER|DIFF strip (diff_path) against parent_video or the pre-render snapshot.',
+          description: 'Also render BEFORE|AFTER|DIFF strip against parent_video or pre-render snapshot.',
         },
-        reference_video_path: strProp('Optional explicit previous video path for diff_path generation.'),
+        reference_video_path: strProp('Optional explicit baseline video path for diff_path.'),
         time_offset_sec: {
           type: 'number',
-          description: 'Optional time shift (new_time - old_time in seconds) when trims shifted timestamps between revisions.',
+          description: 'Optional time shift (new_time - old_time in seconds).',
+        },
+        max_width: {
+          type: 'number',
+          default: VISION_DEFAULTS.maxWidth,
+          description: `Max overview width in px (default: ${VISION_DEFAULTS.maxWidth}; 0 for native; crop_path stays 1:1).`,
         },
       },
       ['video_path']
     ),
   },
   {
-    name: 'update_annotation_status',
+    name: 'inspect_video_frames',
     description:
-      "Update one or multiple video annotations' status ('needs_review' when AI finishes an edit and awaits user verification, 'resolved' when verified/approved, or 'open' to reopen). Pass either annotation_id+status or updates[] for atomic batch update.",
+      'Inspect any local video with ZERO prior annotations in minimal tokens. Default outputs 1 deduplicated contact-sheet image + change_peaks + embedded subtitles; pass timestamps[]/frames[] (+ crop_box) to zoom at 1:1 native pixels.',
     inputSchema: objSchema(
       {
-        video_path: strProp('Absolute path to the local video file.'),
-        annotation_id: strProp('ID of a single annotation to update (omit when using updates[]).'),
-        status: strProp("New status for single update: prefer 'needs_review' after applying an edit.", {
+        video_path: strProp('Absolute path to local video.'),
+        count: {
+          type: 'number',
+          default: VISION_DEFAULTS.sampleCount,
+          description: `Max contact-sheet tiles (1..${VISION_DEFAULTS.maxSampleCount}, default: ${VISION_DEFAULTS.sampleCount}).`,
+        },
+        strategy: strProp("Sampling mode ('auto' uses mpdecimate + motion peaks).", {
+          enum: [...SAMPLE_STRATEGIES],
+          default: VISION_DEFAULTS.strategy,
+        }),
+        start_sec: { type: 'number', description: 'Window start in seconds.' },
+        end_sec: { type: 'number', description: 'Window end in seconds.' },
+        timestamps: {
+          type: 'array',
+          items: { type: 'number' },
+          description: 'Explicit timestamps (sec) to extract as frames.',
+        },
+        frames: {
+          type: 'array',
+          items: { type: 'number' },
+          description: 'Explicit 0-based frame indices to extract.',
+        },
+        mode: strProp("Force 'contact_sheet' or 'frames'.", {
+          enum: ['contact_sheet', 'frames'],
+        }),
+        crop_box: boxProp('Optional 1:1 native-pixel crop region in frames mode.'),
+        max_width: {
+          type: 'number',
+          default: VISION_DEFAULTS.maxWidth,
+          description: `Max output width in px (default: ${VISION_DEFAULTS.maxWidth}; 0 for native).`,
+        },
+        include_subtitles: {
+          type: 'boolean',
+          default: true,
+          description: 'Extract embedded text subtitle track if present (default: true).',
+        },
+        include_transcript: {
+          type: 'boolean',
+          default: false,
+          description: 'Opt-in local whisper-cli transcript when VIDEO_ANNOTATOR_WHISPER_MODEL is configured.',
+        },
+        inline_image: {
+          type: 'boolean',
+          default: true,
+          description: 'Embed contact sheet directly as MCP image content (default: true).',
+        },
+        output_dir: strProp('Optional output folder inside video parent directory.'),
+      },
+      ['video_path']
+    ),
+  },
+  {
+    name: 'compare_videos',
+    description:
+      'Autonomously diff two local videos (before vs after / v1 vs v2) with ZERO prior annotations. Catches typo-scale edits, auto-detects trim retimes, flags outside-ROI side effects, and returns 1 stacked BEFORE|AFTER|4x-DIFF sheet.',
+    inputSchema: objSchema(
+      {
+        before_video_path: strProp('Absolute path to baseline video (v1).'),
+        after_video_path: strProp('Absolute path to candidate video (v2).'),
+        top_k: {
+          type: 'number',
+          default: VISION_DEFAULTS.diffTopK,
+          description: `Max diff rows in sheet (1..${VISION_DEFAULTS.maxDiffTopK}, default: ${VISION_DEFAULTS.diffTopK}).`,
+        },
+        time_offset_sec: {
+          type: 'number',
+          description: 'Optional fixed time shift (after_time - before_time in sec); omit for auto-retime.',
+        },
+        auto_retime: {
+          type: 'boolean',
+          default: true,
+          description: 'Auto-detect ±2.5s trim shifts so unchanged tails are not false-flagged (default: true).',
+        },
+        start_sec: { type: 'number', description: 'After-video window start (sec).' },
+        end_sec: { type: 'number', description: 'After-video window end (sec).' },
+        timestamps: {
+          type: 'array',
+          items: { type: 'number' },
+          description: 'Explicit after-video timestamps (sec) for diff rows.',
+        },
+        roi_box: boxProp('Optional expected edit ROI to detect unintended outside-ROI changes.'),
+        pixel_threshold: {
+          type: 'number',
+          default: VISION_DEFAULTS.pixelThreshold,
+          description: `Per-pixel RGB delta threshold (default: ${VISION_DEFAULTS.pixelThreshold}).`,
+        },
+        max_width: {
+          type: 'number',
+          default: VISION_DEFAULTS.maxWidth,
+          description: `Max diff sheet width in px (default: ${VISION_DEFAULTS.maxWidth}).`,
+        },
+        inline_image: {
+          type: 'boolean',
+          default: true,
+          description: 'Embed diff sheet directly as MCP image content (default: true).',
+        },
+        output_dir: strProp('Optional output folder inside after_video parent directory.'),
+      },
+      ['before_video_path', 'after_video_path']
+    ),
+  },
+  {
+    name: 'update_annotation_status',
+    description:
+      "Update one or batch annotations ('needs_review' after AI edit, 'resolved' when approved, or 'open' to reopen).",
+    inputSchema: objSchema(
+      {
+        video_path: strProp('Absolute path to local video.'),
+        annotation_id: strProp('Single annotation ID (omit when using updates[]).'),
+        status: strProp('New status.', {
           enum: [...ANNOTATION_STATUSES],
         }),
-        resolution_note: strProp('Optional note summarizing what was fixed or decided.'),
+        resolution_note: strProp('Optional summary of fix.'),
         updates: {
           type: 'array',
-          description: 'Optional batch list of { annotation_id, status, resolution_note } updates applied atomically in 1 call.',
+          description: 'Atomic batch list of { annotation_id, status, resolution_note }.',
           items: objSchema(
             {
               annotation_id: strProp('Annotation ID.'),
@@ -145,12 +277,12 @@ export const TOOLS = [
   {
     name: 'export_annotations',
     description:
-      "Export a video's annotations to 'markdown', 'srt', 'edl' (DaVinci Resolve timeline markers), 'fcpxml' (Final Cut Pro / Premiere Pro markers), or 'burned_mp4' (review MP4 with boxes, arrows, and matching SRT).",
+      "Export annotations to 'markdown', 'srt', 'edl' (DaVinci Resolve), 'fcpxml' (Final Cut / Premiere), or 'burned_mp4'.",
     inputSchema: objSchema(
       {
-        video_path: strProp('Absolute path to the local video file.'),
+        video_path: strProp('Absolute path to local video.'),
         format: strProp('Target export format.', { enum: [...EXPORT_FORMATS] }),
-        output_path: strProp("Optional explicit output file path inside the video's parent directory."),
+        output_path: strProp('Optional output file path inside video parent directory.'),
       },
       ['video_path', 'format']
     ),
@@ -158,39 +290,87 @@ export const TOOLS = [
   {
     name: 'inspect_video_qc',
     description:
-      'Run automated zero-dependency FFmpeg quality control on a local video: detects black flashes, frozen/stalled frames, silence gaps, scene cuts, and EBU R128 loudness (LUFS / True Peak dBTP). Call after rendering a new cut to catch technical glitches before handing it to the user.',
+      'Run FFmpeg technical QC: black flashes, frozen frames, silence gaps, scene cuts, and EBU R128 loudness (LUFS / dBTP).',
     inputSchema: objSchema(
       {
-        video_path: strProp('Absolute path to the local video file to inspect.'),
+        video_path: strProp('Absolute path to local video.'),
         force_refresh: {
           type: 'boolean',
-          description: 'Bypass the file-stamp QC cache and force a fresh FFmpeg scan (default: false).',
+          description: 'Bypass QC cache (default: false).',
         },
         scene_threshold: {
           type: 'number',
           default: QC_DEFAULTS.sceneThreshold,
-          description: `Scene-cut sensitivity in [0.1, 0.9] (default: ${QC_DEFAULTS.sceneThreshold}; lower finds more cuts).`,
+          description: `Scene-cut threshold [0.1..0.9] (default: ${QC_DEFAULTS.sceneThreshold}).`,
         },
         black_min_sec: {
           type: 'number',
           default: QC_DEFAULTS.blackMinSec,
-          description: `Minimum black-frame duration in seconds to flag (default: ${QC_DEFAULTS.blackMinSec}).`,
+          description: `Min black duration in sec (default: ${QC_DEFAULTS.blackMinSec}).`,
         },
         freeze_min_sec: {
           type: 'number',
           default: QC_DEFAULTS.freezeMinSec,
-          description: `Minimum static/frozen duration in seconds to flag (default: ${QC_DEFAULTS.freezeMinSec}).`,
+          description: `Min freeze duration in sec (default: ${QC_DEFAULTS.freezeMinSec}).`,
         },
         silence_min_sec: {
           type: 'number',
           default: QC_DEFAULTS.silenceMinSec,
-          description: `Minimum silence gap in seconds to flag (default: ${QC_DEFAULTS.silenceMinSec}).`,
+          description: `Min silence gap in sec (default: ${QC_DEFAULTS.silenceMinSec}).`,
         },
       },
       ['video_path']
     ),
   },
 ];
+
+export function resolveExposedTools(spec = process.env.VIDEO_ANNOTATOR_MCP_TOOLS) {
+  const clean = String(spec || '').trim().toLowerCase();
+  if (!clean || clean === 'all') return TOOLS;
+  const allow = new Set(
+    clean === 'lean'
+      ? LEAN_TOOL_NAMES
+      : clean
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+  );
+  return TOOLS.filter((t) => allow.has(t.name));
+}
+
+const MAX_INLINE_IMAGE_BYTES = 1536 * 1024;
+
+function buildToolContentBlocks(name, args, result) {
+  const blocks = [{ type: 'text', text: JSON.stringify(result) }];
+  if ((name === 'inspect_video_frames' || name === 'compare_videos') && args?.inline_image !== false && result && typeof result === 'object') {
+    let imgPath = null;
+    let mimeType = null;
+    if (result.contact_sheet_path) {
+      imgPath = result.contact_sheet_path;
+      mimeType = result.contact_sheet_mime_type;
+    } else if (result.diff_sheet_path) {
+      imgPath = result.diff_sheet_path;
+      mimeType = result.diff_sheet_mime_type;
+    } else if (result.mode === 'frames' && Array.isArray(result.frames) && result.frames.length === 1) {
+      imgPath = result.frames[0].crop_path || result.frames[0].image_path || null;
+      mimeType = 'image/png';
+    }
+    if (imgPath) {
+      const st = safeRegularFileStat(imgPath);
+      if (st && st.size > 0 && st.size <= MAX_INLINE_IMAGE_BYTES) {
+        try {
+          const resolvedMime = mimeType || (imgPath.toLowerCase().endsWith('.jpg') ? 'image/jpeg' : 'image/png');
+          blocks.push({
+            type: 'image',
+            data: readFileSync(imgPath).toString('base64'),
+            mimeType: resolvedMime,
+          });
+        } catch {}
+      }
+    }
+  }
+  return blocks;
+}
 
 export class VideoAnnotatorMCP {
   constructor({ sendNotification = null } = {}) {
@@ -351,7 +531,7 @@ export class VideoAnnotatorMCP {
     }
 
     if (method === 'ping') return this.ok(reqId, {});
-    if (method === 'tools/list') return this.ok(reqId, { tools: TOOLS });
+    if (method === 'tools/list') return this.ok(reqId, { tools: resolveExposedTools() });
     if (method === 'resources/list') return this.ok(reqId, { resources: [] });
 
     if (method === 'tools/call') {
@@ -382,7 +562,7 @@ export class VideoAnnotatorMCP {
           notifyProgress,
         });
         return this.ok(reqId, {
-          content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+          content: buildToolContentBlocks(name, args, result),
           structuredContent: result,
           isError: false,
         });
@@ -596,6 +776,7 @@ export class VideoAnnotatorMCP {
         allowExternalOutput: false,
         referenceVideoPath: refVideo,
         timeOffsetSec: Number(args.time_offset_sec) || 0,
+        maxWidth: args.max_width !== undefined ? Number(args.max_width) : VISION_DEFAULTS.maxWidth,
       });
       return {
         video: meta.name,
@@ -640,6 +821,46 @@ export class VideoAnnotatorMCP {
       const store = new AnnotationStore(meta.path, meta.fps);
       return await exportAnnotations(meta, store.listSync(), String(args.format), {
         outputPath: args.output_path || null,
+        allowExternalOutput: false,
+      });
+    }
+
+    if (name === 'inspect_video_frames') {
+      if (!args.video_path) {
+        throw new Error('video_path is required');
+      }
+      return await inspectVideoFrames(args.video_path, {
+        count: args.count !== undefined ? Number(args.count) : VISION_DEFAULTS.sampleCount,
+        strategy: args.strategy || VISION_DEFAULTS.strategy,
+        startSec: args.start_sec !== undefined ? Number(args.start_sec) : null,
+        endSec: args.end_sec !== undefined ? Number(args.end_sec) : null,
+        timestamps: Array.isArray(args.timestamps) ? args.timestamps : null,
+        frames: Array.isArray(args.frames) ? args.frames : null,
+        mode: args.mode || null,
+        cropBox: args.crop_box || null,
+        maxWidth: args.max_width !== undefined ? Number(args.max_width) : VISION_DEFAULTS.maxWidth,
+        includeSubtitles: args.include_subtitles !== false,
+        includeTranscript: Boolean(args.include_transcript),
+        outputDir: args.output_dir || null,
+        allowExternalOutput: false,
+      });
+    }
+
+    if (name === 'compare_videos') {
+      if (!args.before_video_path || !args.after_video_path) {
+        throw new Error('before_video_path and after_video_path are required');
+      }
+      return await compareVideos(args.before_video_path, args.after_video_path, {
+        topK: args.top_k !== undefined ? Number(args.top_k) : VISION_DEFAULTS.diffTopK,
+        timeOffsetSec: args.time_offset_sec !== undefined ? Number(args.time_offset_sec) : null,
+        autoRetime: args.auto_retime !== undefined ? Boolean(args.auto_retime) : null,
+        startSec: args.start_sec !== undefined ? Number(args.start_sec) : null,
+        endSec: args.end_sec !== undefined ? Number(args.end_sec) : null,
+        timestamps: Array.isArray(args.timestamps) ? args.timestamps : null,
+        roiBox: args.roi_box || null,
+        pixelThreshold: args.pixel_threshold !== undefined ? Number(args.pixel_threshold) : VISION_DEFAULTS.pixelThreshold,
+        maxWidth: args.max_width !== undefined ? Number(args.max_width) : VISION_DEFAULTS.maxWidth,
+        outputDir: args.output_dir || null,
         allowExternalOutput: false,
       });
     }

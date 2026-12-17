@@ -70,6 +70,8 @@ app.api(
 );
 app.api('/api/link-parent', async (data) => toSidecarResponse(await core.handlers.linkParent(data)), 'POST');
 app.api('/api/qc', async (data) => toSidecarResponse(await core.handlers.runQc(data)), 'POST');
+app.api('/api/load-demo', async (data) => toSidecarResponse(await core.handlers.loadDemo(data)), 'POST');
+app.api('/api/video-diff', async (data) => toSidecarResponse(await core.handlers.videoDiff(data)), 'POST');
 app.api('/api/upload-ref-image', async (data) => toSidecarResponse(await core.handlers.uploadRefImage(data)), 'POST');
 
 const server = await app.run();

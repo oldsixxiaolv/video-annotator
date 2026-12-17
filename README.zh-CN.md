@@ -102,13 +102,27 @@ npx video-annotator setup codex           # Codex
 
 ---
 
+## 👁️ 不画框也能用：让 AI 自己看视频与自动找茬（Playwright 录屏 / CI 门禁）
+
+就算人还没画框——比如排查失败的 **Playwright `.webm` 测试录屏**、让 AI 自检刚渲染出的成片、或在 CI 里拦截画面回归——AI 也能直接调用本地工具看懂视频：
+
+- **单图智能网格拼图（`inspect_video_frames` / `frames`）：** 用 FFmpeg 原生 `mpdecimate` 剔除静止 UI 重复帧、自动置顶闪烁/跳变峰值帧、印上 `#NN MM:SS.ms F<帧号>` 角标、提取内嵌字幕、支持 1:1 原生像素局部放大，并以 MCP 内嵌 `image` 内容块一步返回。
+- **错别字级灵敏、抗重编码噪点的自动找茬（`compare_videos` / `diff`）：** 能检出 `1280×720` 画面里 `14×10 px` 的字符级改动（`gblur` + 重叠 `8×8` 分块差异），同时对 H.264 重编码噪点零误报；支持片头裁切自动时间重对齐（`retime_only`）、输出 `BEFORE | AFTER | 4× DIFF` 三栏对比图，并在工作台 A/B 分屏上自动标出红框与时间轴改动段。
+
+```bash
+npx video-annotator frames ./test-results/login-fail/video.webm
+npx video-annotator diff ./out/v1.mp4 ./out/v2.mp4 --fail-on localized_change,widespread_change
+```
+
+---
+
 <details>
 <summary>🛠 更多内置能力、MCP 工具与快捷键（工作台内按 <code>?</code> 查看）</summary>
 
 - **监听渲染目录：** `npx video-annotator watch ./out`，每次出新片自动加载并关联上一版做 A/B 对比。
 - **扩展标注工具：** 目标位移框（`G`）、自由画笔（`P`）、`#HEX` 吸管（`E`）、粘贴参考图（`⌘/Ctrl+V`）、12×12 对齐网格（`Shift+G`）、撤销重做（`⌘/Ctrl+Z`）。
-- **体检与导出：** 可选本地 FFmpeg 体检（黑帧、冻帧、异常静音、LUFS 响度、切镜点）、高清音频波形，以及导出 Markdown、SRT、达芬奇 `.edl`、Final Cut / Premiere `.fcpxml` 或烧录 MP4。
-- **6 个 stdio MCP 工具：** `open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`inspect_video_qc`、`export_annotations`。
+- **体检、字幕与导出：** 可选本地 FFmpeg 体检（黑帧、冻帧、异常静音、LUFS 响度、切镜点）、可选本地 Whisper 语音转文字（需显式指定 `VIDEO_ANNOTATOR_WHISPER_MODEL=/path/to/ggml.bin`，绝不自动联网下载）、高清音频波形，以及导出 Markdown、SRT、达芬奇 `.edl`、Final Cut / Premiere `.fcpxml` 或烧录 MP4。
+- **8 个 stdio MCP 工具（另支持 `VIDEO_ANNOTATOR_MCP_TOOLS=lean` 约 1,670 Token 的 5 工具精简模式）：** `open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`inspect_video_frames`、`compare_videos`、`inspect_video_qc`、`export_annotations`。
 
 | 按键 | 功能 |
 | :--- | :--- |
@@ -134,6 +148,10 @@ npx video-annotator setup codex           # Codex
 </details>
 
 ---
+
+## 致谢与参考
+
+零批注智能网格看片、前后视觉回归比对与 MCP Token 压缩思路参考了 [`mcp-video-analyzer`](https://github.com/guimatheus92/mcp-video-analyzer)、[`claudeclip`](https://github.com/gulkoa/claudeclip)、[`hyperframes`](https://github.com/heygen-com/hyperframes) 以及 [`lampo`](https://github.com/lampo-vr/lampo) 的公开设计讨论（全部代码均为零依赖 MIT 独立实现）。
 
 ## License
 

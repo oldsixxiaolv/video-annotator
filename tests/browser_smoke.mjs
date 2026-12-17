@@ -629,6 +629,43 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     );
     assert.deepEqual(exitedOk, { hudActive: false, cmpSid: null, cmpDiff: false, cmpOffset: 0 });
 
+    // 8. Phase 3 E2E: 1-click Built-in Demo in Video Picker -> auto A/B compare + 2 AI diff red boxes + timeline diff segment
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await cdp.eval(`document.getElementById('btnOpenPicker').click()`, sessionId);
+    const demoBtnReady = await waitUntil(
+      () => cdp.eval(`Boolean(document.getElementById('btnLoadBuiltInDemo'))`, sessionId),
+      5000,
+      '#btnLoadBuiltInDemo in picker'
+    );
+    assert.equal(demoBtnReady, true);
+    await cdp.eval(`document.getElementById('btnLoadBuiltInDemo').click()`, sessionId);
+
+    const demoDiffState = await waitUntil(
+      () =>
+        cdp.eval(
+          `(() => {
+            const hud = document.getElementById('compareHud');
+            const diff = window.__va.cmp.autoDiff;
+            const marks = document.querySelectorAll('#pinsLayer .diff-tl-mark');
+            if (!hud || !hud.classList.contains('active') || !diff || !marks.length) return null;
+            const firstKf = Array.isArray(diff.key_frames) && diff.key_frames[0] ? diff.key_frames[0] : null;
+            return {
+              cmpName: window.__va.cmp.name,
+              verdict: diff.verdict,
+              regionCount: firstKf && Array.isArray(firstKf.regions) ? firstKf.regions.length : 0,
+              tlMarkCount: marks.length,
+            };
+          })()`,
+          sessionId
+        ),
+      15000,
+      'Built-in demo auto A/B compare + AI diff overlay'
+    );
+    assert.equal(demoDiffState.cmpName, 'demo-v1.mp4');
+    assert.ok(demoDiffState.regionCount >= 2, `expected >= 2 distinct red diff boxes on demo pair, got ${JSON.stringify(demoDiffState)}`);
+    assert.ok(demoDiffState.tlMarkCount >= 1, `expected >= 1 timeline .diff-tl-mark on demo pair, got ${JSON.stringify(demoDiffState)}`);
+    await cdp.eval(`document.querySelector('#pinsLayer .diff-tl-mark').click()`, sessionId);
+
     assert.deepEqual(uncaught, [], `Uncaught browser JS exceptions: ${JSON.stringify(uncaught)}`);
   } finally {
     if (cdp) cdp.close();

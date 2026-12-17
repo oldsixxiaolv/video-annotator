@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -67,6 +67,15 @@ import {
   getWaveformDetail,
   pruneWaveformCacheDir,
 } from '../lib/waveform.mjs';
+import {
+  classifyDiffVerdict,
+  compareVideos,
+  detectChangePeaks,
+  groupChangedSegments,
+  inspectVideoFrames,
+  measureRgbFrameDiff,
+  selectSmartSampleTimestamps,
+} from '../lib/vision_core.mjs';
 import { startStdioServer, VideoAnnotatorMCP } from '../mcp_server/server.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -372,7 +381,7 @@ test('6. Exporter: path confinement, EOF frame extraction with box+arrow, and od
     rmSync(dir, { recursive: true, force: true });
   }
 });
-test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 6 tools', async () => {
+test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 8 tools', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'va-mcp-'));
   const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
   process.env.VIDEO_ANNOTATOR_DATA_DIR = join(dir, 'data');
@@ -390,7 +399,9 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
 
     const toolsResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
-    assert.equal(toolsResp.result.tools.length, 6);
+    assert.equal(toolsResp.result.tools.length, 8);
+    const toolNames = new Set(toolsResp.result.tools.map((t) => t.name));
+    assert.ok(toolNames.has('inspect_video_frames') && toolNames.has('compare_videos'));
 
     const openResp = await mcp.handleRequest({
       jsonrpc: '2.0',
@@ -1179,9 +1190,15 @@ test('22. 10-round deep-elevation suite: exact frame lock, pinned FFmpeg SHA-512
     // 4. Waveform ceiling_ratio metadata & NLE UI controls check
     const wf = await extractWaveformPeaks(triClip, { numBars: 32, duration: 0.3 });
     assert.equal(wf.has_audio, false);
+    const jsDir = join(REPO_ROOT, 'web', 'js');
+    const jsFiles = readdirSync(jsDir).filter((f) => f.endsWith('.js'));
+    for (const jf of jsFiles) {
+      const sz = statSync(join(jsDir, jf)).size;
+      assert.ok(sz <= 50_000, `web/js/${jf} exceeds 50 KB module budget (${sz} bytes)`);
+    }
     const webAll = [
       readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8'),
-      readFileSync(join(REPO_ROOT, 'web', 'js', 'app.js'), 'utf-8'),
+      ...jsFiles.map((f) => readFileSync(join(jsDir, f), 'utf-8')),
     ].join('\n');
     for (const id of ['btnLoopRange', 'btnCompareDiff', 'btnOffsetMinus', 'btnOffsetPlus', 'hitTestDraftShape', 'hitTestSavedAnnotation']) {
       assert.ok(webAll.includes(id), `web/ missing ${id}`);
@@ -1238,7 +1255,7 @@ test('23. 20-round audit regression guards: FFmpeg 4.1 flag, Level 4.1 MIME, Win
     for (const snippet of [
       'pendingHotReloadStamp',
       '(pa.time || 0) - cmp.offsetSec',
-      'if (!(loopRangeEnabled && getActiveLoopSpan())) activeId = null;',
+      'if (!(state.loopRangeEnabled && timelineUi.getActiveLoopSpan())) state.activeId = null;',
       "ms.readyState === 'open'",
       'reportSegErr',
       "exportMenu.classList.contains('open')",
@@ -2089,9 +2106,13 @@ test('27. Codex Desktop deep-link integration: in-app browser URL, thread bindin
     assert.equal(approveJson.codex_thread_id, tid);
     assert.ok(String(approveJson.deeplink_url || '').startsWith(`codex://threads/${tid}?prompt=`));
 
+    const webJsConcat = readdirSync(join(REPO_ROOT, 'web', 'js'))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => readFileSync(join(REPO_ROOT, 'web', 'js', f), 'utf-8'))
+      .join('\n');
     const webSrc = [
       readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8'),
-      readFileSync(join(REPO_ROOT, 'web', 'js', 'app.js'), 'utf-8'),
+      webJsConcat,
     ].join('\n');
     assert.ok(webSrc.includes('id="btnSendModeCaret"'));
     assert.ok(webSrc.includes('id="dropOverlay"'));
@@ -2694,10 +2715,10 @@ test('29. Claude & Cursor parity: host detection, 2-option split Send menu, dire
     assert.equal(existsSync(join(cursorHome, '.cursor', 'skills', 'video-annotator')), false);
 
     // 9. Verify frontend split-button generalization & backend OS safety guards
-    const htmlSrc = [
-      readFileSync(join(REPO_ROOT, 'web', 'js', 'app.js'), 'utf-8'),
-      readFileSync(join(REPO_ROOT, 'web', 'js', 'i18n.js'), 'utf-8'),
-    ].join('\n');
+    const htmlSrc = readdirSync(join(REPO_ROOT, 'web', 'js'))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => readFileSync(join(REPO_ROOT, 'web', 'js', f), 'utf-8'))
+      .join('\n');
     assert.ok(htmlSrc.includes("va.claudeSendMode"), 'UI must persist Claude send mode separately');
     assert.ok(htmlSrc.includes("va.cursorSendMode"), 'UI must persist Cursor send mode separately');
     assert.ok(htmlSrc.includes("hostTarget.host === 'Claude'"), 'UI split button must activate for Claude');
@@ -3200,5 +3221,600 @@ test('32. Built-in demo command boots in an empty directory with pre-linked v1/v
     await new Promise((r) => child.once('close', r));
     rmSync(emptyDir, { recursive: true, force: true });
     rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+function readPngDims(imgPath) {
+  const buf = readFileSync(imgPath);
+  if (buf.subarray(0, 4).toString('hex') === '89504e47') {
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), format: 'png' };
+  }
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let off = 2;
+    while (off + 8 < buf.length) {
+      if (buf[off] !== 0xff) { off += 1; continue; }
+      const marker = buf[off + 1];
+      if (marker === 0xff) { off += 1; continue; }
+      if (marker === 0xd8 || marker === 0xd9) { off += 2; continue; }
+      const segLen = buf.readUInt16BE(off + 2);
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        return {
+          height: buf.readUInt16BE(off + 5),
+          width: buf.readUInt16BE(off + 7),
+          format: 'jpeg',
+        };
+      }
+      off += 2 + segLen;
+    }
+  }
+  assert.fail(`not a valid PNG or JPEG image: ${imgPath}`);
+}
+
+test('33. Vision core pure algorithms: noise-filtered RGB diff bbox, peak NMS, smart sampling, segments, verdicts', () => {
+  const W = 80;
+  const H = 60;
+  const rgbA = Buffer.alloc(W * H * 3, 40);
+  const rgbB = Buffer.from(rgbA);
+
+  // Identical frames -> 0% change, null region
+  const same = measureRgbFrameDiff(rgbA, rgbB, W, H);
+  assert.equal(same.changed_pct, 0);
+  assert.equal(same.region, null);
+
+  // Add a single isolated noise speckle at (2, 2) + a real changed block at x=[40..60), y=[12..30)
+  rgbB[(2 * W + 2) * 3] = 250;
+  for (let y = 12; y < 30; y++) {
+    for (let x = 40; x < 60; x++) {
+      const idx = (y * W + x) * 3;
+      rgbB[idx] = 240;
+      rgbB[idx + 1] = 240;
+      rgbB[idx + 2] = 240;
+    }
+  }
+  const diff = measureRgbFrameDiff(rgbA, rgbB, W, H, {
+    roiBox: { x: 0.48, y: 0.18, w: 0.28, h: 0.34 },
+  });
+  assert.ok(diff.changed_pct > 7 && diff.changed_pct < 8.5, `expected ~7.5% changed, got ${diff.changed_pct}`);
+  assert.ok(diff.region, 'expected localized region bbox');
+  // Isolated pixel at (2, 2) must be rejected so region.x stays near 0.50 (40/80)
+  assert.ok(diff.region.x >= 0.45 && diff.region.x <= 0.55, `speckle leaked into bbox: ${JSON.stringify(diff.region)}`);
+  assert.ok(diff.region.y >= 0.18 && diff.region.y <= 0.24);
+  assert.ok(diff.roi_metrics.inside_roi_change_pct > 60);
+  assert.equal(diff.roi_metrics.unintended_outside_change, false);
+
+  // Peak NMS keeps highest peak per gap window and drops sub-threshold noise
+  const peaks = detectChangePeaks(
+    [
+      { time: 0.2, frame: 6, changed_pct: 0.2, mean_abs_diff: 0.3 },
+      { time: 1.0, frame: 30, changed_pct: 12.0, mean_abs_diff: 15.0 },
+      { time: 1.15, frame: 34, changed_pct: 18.0, mean_abs_diff: 22.0 },
+      { time: 1.3, frame: 39, changed_pct: 10.0, mean_abs_diff: 12.0 },
+      { time: 2.5, frame: 75, changed_pct: 9.0, mean_abs_diff: 11.0 },
+    ],
+    { minGapSec: 0.5, maxPeaks: 4 }
+  );
+  assert.equal(peaks.length, 2);
+  assert.equal(peaks[0].time, 1.15);
+  assert.equal(peaks[1].time, 2.5);
+
+  // Smart sampling in 'auto' injects peaks AND fills timeline gaps chronologically
+  const picked = selectSmartSampleTimestamps({
+    startSec: 0,
+    endSec: 6.0,
+    count: 6,
+    strategy: 'auto',
+    peaks,
+    fps: 30,
+    duration: 6.0,
+  });
+  assert.equal(picked.length, 6);
+  assert.ok(picked.some((p) => p.reason === 'change_peak' && Math.abs(p.time - 1.15) < 0.01));
+  assert.ok(picked.some((p) => p.reason === 'change_peak' && Math.abs(p.time - 2.5) < 0.01));
+  for (let i = 1; i < picked.length; i++) {
+    assert.ok(picked[i].time > picked[i - 1].time, 'tiles must be strictly chronological');
+  }
+
+  // Segment grouping + deterministic verdict classification
+  const segs = groupChangedSegments(
+    [
+      { time: 0.0, frame: 0, changed_pct: 0, mean_abs_diff: 0, region: null },
+      { time: 0.5, frame: 15, changed_pct: 5.2, mean_abs_diff: 8.1, region: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } },
+      { time: 0.75, frame: 22, changed_pct: 9.4, mean_abs_diff: 12.0, region: { x: 0.15, y: 0.1, w: 0.2, h: 0.2 } },
+      { time: 1.0, frame: 30, changed_pct: 0.1, mean_abs_diff: 0.2, region: null },
+      { time: 2.5, frame: 75, changed_pct: 4.0, mean_abs_diff: 6.0, region: { x: 0.6, y: 0.6, w: 0.2, h: 0.2 } },
+    ],
+    { scanFps: 4 }
+  );
+  assert.equal(segs.length, 2);
+  assert.equal(segs[0].peak_time, 0.75);
+  assert.equal(segs[0].peak_changed_pct, 9.4);
+  assert.equal(classifyDiffVerdict({ changedSegments: [], maxChangedPct: 0.1 }), 'identical');
+  assert.equal(
+    classifyDiffVerdict({ changedSegments: segs, maxChangedPct: 9.4, unionBbox: { x: 0.1, y: 0.1, w: 0.25, h: 0.2 } }),
+    'localized_change'
+  );
+  assert.equal(
+    classifyDiffVerdict({ hasRoi: true, maxInsideRoiPct: 42, maxOutsideRoiPct: 0.2, unintendedOutside: false }),
+    'localized_to_roi'
+  );
+  assert.equal(
+    classifyDiffVerdict({ hasRoi: true, maxInsideRoiPct: 40, maxOutsideRoiPct: 22, unintendedOutside: true }),
+    'outside_roi_side_effect'
+  );
+  assert.equal(
+    classifyDiffVerdict({ hasRoi: true, maxInsideRoiPct: 0, maxOutsideRoiPct: 12, unintendedOutside: true }),
+    'no_change_in_roi_but_outside_changed'
+  );
+});
+
+test('34. Zero-annotation inspect_video_frames (contact sheet peak capture, 1:1 crop zoom, CLI, and 1080p max_width token saving)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-vision-inspect-'));
+  const prevDataDir = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = join(dir, 'data');
+  try {
+    // 1. 3s video with a brief bright-red UI glitch in the top-right quadrant at t=[1.2, 1.5]
+    const flashVid = join(dir, 'ui_flash.mp4');
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y',
+        '-f', 'lavfi',
+        '-i', 'color=c=0x111827:s=640x360:r=30:d=3.0',
+        '-vf', "drawbox=x=400:y=36:w=180:h=108:color=red@1.0:t=fill:enable='between(t,1.20,1.50)'",
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+        flashVid,
+      ],
+      { env: AUGMENTED_ENV }
+    );
+
+    const mcp = new VideoAnnotatorMCP();
+    try {
+      // Zero-annotation overview contact sheet via MCP
+      const res = await mcp.handleRequest({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'inspect_video_frames',
+          arguments: { video_path: flashVid, count: 6, max_width: 960 },
+        },
+      });
+      assert.equal(res.result.isError, false, res.result.content?.[0]?.text);
+      // Phase 2.1 & 2.2: compact JSON text + inline base64 image block by default
+      assert.equal(res.result.content[0].type, 'text');
+      assert.equal(res.result.content[0].text.includes('\n  '), false, 'MCP text block must use compact JSON');
+      const imgBlock = res.result.content.find((b) => b.type === 'image');
+      assert.ok(imgBlock && imgBlock.data.length > 100 && /^image\/(png|jpeg)$/.test(imgBlock.mimeType), 'expected inline MCP image content block');
+      const out = res.result.structuredContent;
+      assert.equal(out.mode, 'contact_sheet');
+      assert.ok(out.contact_sheet_path && existsSync(out.contact_sheet_path));
+      const sheetPng = readPngDims(out.contact_sheet_path);
+      assert.equal(sheetPng.width, out.contact_sheet_dimensions.width);
+      assert.equal(sheetPng.height, out.contact_sheet_dimensions.height);
+      assert.ok(sheetPng.width <= 960, `sheet width must respect max_width=960 (got ${sheetPng.width})`);
+      assert.ok(out.tiles.length >= 3 && out.tiles.length <= 6, `expected deduplicated tiles in 3..6, got ${out.tiles.length}`);
+      assert.ok(out.change_peaks.length >= 1, 'must auto-detect the red UI flash peak');
+      const flashPeak = out.change_peaks.find((p) => p.time >= 1.0 && p.time <= 1.75);
+      assert.ok(flashPeak, `expected change peak around t=1.2..1.5s, got ${JSON.stringify(out.change_peaks)}`);
+      assert.ok(flashPeak.region && flashPeak.region.x >= 0.5, `flash region should be in right half: ${JSON.stringify(flashPeak.region)}`);
+
+      // inline_image: false suppresses the base64 image block
+      const noInlineRes = await mcp.handleRequest({
+        jsonrpc: '2.0',
+        id: 11,
+        method: 'tools/call',
+        params: {
+          name: 'inspect_video_frames',
+          arguments: { video_path: flashVid, count: 4, inline_image: false },
+        },
+      });
+      assert.equal(noInlineRes.result.content.some((b) => b.type === 'image'), false);
+
+      // Targeted timestamp + 1:1 native-pixel crop zoom via MCP
+      const zoomRes = await mcp.handleRequest({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'inspect_video_frames',
+          arguments: {
+            video_path: flashVid,
+            timestamps: [1.35],
+            crop_box: { x: 0.6, y: 0.08, w: 0.35, h: 0.35 },
+            max_width: 480,
+          },
+        },
+      });
+      assert.equal(zoomRes.result.isError, false, zoomRes.result.content?.[0]?.text);
+      const zoom = zoomRes.result.structuredContent;
+      assert.equal(zoom.mode, 'frames');
+      assert.equal(zoom.extracted_count, 1);
+      assert.equal(readPngDims(zoom.frames[0].image_path).width, 480);
+      assert.ok(zoom.frames[0].crop_path && existsSync(zoom.frames[0].crop_path));
+      assert.equal(zoom.frames[0].crop_dimensions.native_pixel_crop, true);
+      // Native crop width = round(0.35 * 640) = 224 px (unscaled from 640px source, not 480px overview)
+      assert.equal(readPngDims(zoom.frames[0].crop_path).width, zoom.frames[0].crop_dimensions.width);
+
+      // Path-confinement guard: rejecting output_dir outside video parent dir
+      const escRes = await mcp.handleRequest({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'inspect_video_frames',
+          arguments: { video_path: flashVid, output_dir: tmpdir() },
+        },
+      });
+      assert.equal(escRes.result.isError, true, 'MCP inspect_video_frames must confine output_dir to video parent dir');
+    } finally {
+      await mcp.close();
+    }
+
+    // 2. CLI `frames` subcommand
+    const cliOut = await execFileAsync(
+      process.execPath,
+      [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'frames', flashVid, '--count', '4', '--strategy', 'uniform'],
+      { env: AUGMENTED_ENV }
+    );
+    const cliJson = JSON.parse(cliOut.stdout);
+    assert.equal(cliJson.mode, 'contact_sheet');
+    assert.equal(cliJson.tiles.length, 4);
+    assert.ok(existsSync(cliJson.contact_sheet_path));
+
+    // 3. Token-saving `maxWidth` on extractAnnotationFrames for 1920x1080 source while keeping 1:1 native crop
+    const hdVid = join(dir, 'hd1080.mp4');
+    await execFileAsync(
+      FFMPEG,
+      ['-y', '-f', 'lavfi', '-i', 'color=c=0x1e293b:s=1920x1080:r=24:d=0.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', hdVid],
+      { env: AUGMENTED_ENV }
+    );
+    const hdMeta = await probeVideo(hdVid);
+    const anns = [{ id: 'hd-1', time: 0.2, frame: 5, text: 'Check HD box', box: { x: 0.2, y: 0.2, w: 0.2, h: 0.2 }, status: 'open' }];
+    const scaled = await extractAnnotationFrames(hdMeta, anns);
+    assert.equal(readPngDims(scaled[0].image_path).width, 1280, 'default maxWidth=1280 must downscale 1080p overview');
+    assert.equal(scaled[0].image_dimensions.width, 1280);
+    // 1:1 crop around 0.2*1920=384w + 2*padX(0.35*384=134) = 652px native width
+    assert.ok(readPngDims(scaled[0].crop_path).width > 600, 'crop_path must stay 1:1 native 1080p pixels');
+    const native = await extractAnnotationFrames(hdMeta, anns, { maxWidth: 0 });
+    assert.equal(readPngDims(native[0].image_path).width, 1920, 'maxWidth=0 must preserve native 1920px overview');
+
+    // 4. Phase 1.1 mpdecimate deduplication on 6s static UI video with 2 brief events (t=2.0s & t=4.0s)
+    const staticUiVid = join(dir, 'static_ui.mp4');
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y', '-f', 'lavfi', '-i', 'color=c=0x0f172a:s=640x360:r=24:d=6.0',
+        '-vf',
+        "drawbox=x=40:y=40:w=200:h=50:color=0x334155@1:t=fill," +
+          "drawbox=x=420:y=120:w=140:h=90:color=red@1:t=fill:enable='between(t,2.0,2.25)'," +
+          "drawbox=x=100:y=240:w=440:h=40:color=0x22c55e@1:t=fill:enable='gte(t,4.0)'",
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', staticUiVid,
+      ],
+      { env: AUGMENTED_ENV }
+    );
+    const dedupSheet = await inspectVideoFrames(staticUiVid, { count: 12 });
+    assert.ok(dedupSheet.tiles.length <= 7, `mpdecimate must cap redundant static tiles (got ${dedupSheet.tiles.length})`);
+    assert.ok(dedupSheet.tiles.some((t) => t.time >= 1.95 && t.time <= 2.3), 'must capture 2.0s red popup event');
+    assert.ok(dedupSheet.tiles.some((t) => t.time >= 3.95 && t.time <= 4.3), 'must capture 4.0s green bar appearance');
+
+    // 5. Phase 2.3 Lean MCP tool profile (<= 1,800 tokens / <= 7,200 bytes)
+    const prevLean = process.env.VIDEO_ANNOTATOR_MCP_TOOLS;
+    process.env.VIDEO_ANNOTATOR_MCP_TOOLS = 'lean';
+    const leanMcp = new VideoAnnotatorMCP();
+    try {
+      const listRes = await leanMcp.handleRequest({ jsonrpc: '2.0', id: 99, method: 'tools/list', params: {} });
+      const leanTools = listRes.result.tools;
+      assert.equal(leanTools.length, 5);
+      const leanBytes = Buffer.byteLength(JSON.stringify(leanTools));
+      assert.ok(leanBytes <= 7200, `lean tools/list exceeded 1,800-token budget (${leanBytes} bytes)`);
+    } finally {
+      await leanMcp.close();
+      if (prevLean === undefined) delete process.env.VIDEO_ANNOTATOR_MCP_TOOLS;
+      else process.env.VIDEO_ANNOTATOR_MCP_TOOLS = prevLean;
+    }
+
+    // 6. Phase 4.1 Embedded mov_text subtitles + Phase 4.2 opt-in local whisper-cli guard & mock round-trip
+    const srtFile = join(dir, 'captions.srt');
+    writeFileSync(
+      srtFile,
+      '1\n00:00:00,200 --> 00:00:01,100\nWelcome to Video Annotator\n\n2\n00:00:01,300 --> 00:00:02,400\nCheck the top-right badge\n',
+      'utf8'
+    );
+    const subVid = join(dir, 'with_subs.mp4');
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y',
+        '-f', 'lavfi', '-i', 'color=c=0x111827:s=320x180:r=24:d=2.6',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2.6',
+        '-f', 'srt', '-i', srtFile,
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-c:s', 'mov_text',
+        subVid,
+      ],
+      { env: AUGMENTED_ENV }
+    );
+    const subInspect = await inspectVideoFrames(subVid, { count: 4, includeTranscript: true });
+    assert.ok(subInspect.subtitles && subInspect.subtitles.cues.length === 2, `expected 2 embedded subtitle cues: ${JSON.stringify(subInspect.subtitles)}`);
+    assert.match(subInspect.subtitles.cues[0].text, /Welcome to Video Annotator/);
+    // Without VIDEO_ANNOTATOR_WHISPER_MODEL configured, transcript silently skips without error
+    assert.equal(subInspect.transcript, undefined);
+
+    if (process.platform !== 'win32') {
+      const mockModel = join(dir, 'ggml-mock.bin');
+      const mockWhisper = join(dir, 'mock-whisper-cli');
+      writeFileSync(mockModel, 'mock-weights');
+      writeFileSync(
+        mockWhisper,
+        `#!${process.execPath}\n` +
+          `const fs = require('node:fs');\n` +
+          `const args = process.argv.slice(2);\n` +
+          `const ofIdx = args.indexOf('-of');\n` +
+          `if (ofIdx !== -1 && args[ofIdx + 1]) {\n` +
+          `  fs.writeFileSync(args[ofIdx + 1] + '.srt', '1\\n00:00:00,100 --> 00:00:01,500\\nLocal whisper transcript ok\\n');\n` +
+          `}\n`
+      );
+      chmodSync(mockWhisper, 0o755);
+      const prevWModel = process.env.VIDEO_ANNOTATOR_WHISPER_MODEL;
+      const prevWBin = process.env.VIDEO_ANNOTATOR_WHISPER_BIN;
+      process.env.VIDEO_ANNOTATOR_WHISPER_MODEL = mockModel;
+      process.env.VIDEO_ANNOTATOR_WHISPER_BIN = mockWhisper;
+      try {
+        const trInspect = await inspectVideoFrames(subVid, { count: 3, includeSubtitles: false, includeTranscript: true });
+        assert.ok(trInspect.transcript && trInspect.transcript.cues.length === 1);
+        assert.equal(trInspect.transcript.cues[0].text, 'Local whisper transcript ok');
+      } finally {
+        if (prevWModel === undefined) delete process.env.VIDEO_ANNOTATOR_WHISPER_MODEL;
+        else process.env.VIDEO_ANNOTATOR_WHISPER_MODEL = prevWModel;
+        if (prevWBin === undefined) delete process.env.VIDEO_ANNOTATOR_WHISPER_BIN;
+        else process.env.VIDEO_ANNOTATOR_WHISPER_BIN = prevWBin;
+      }
+    }
+  } finally {
+    if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});
+
+test('35. Autonomous compare_videos (MCP + CLI diff: identical, localized_to_roi, outside_roi_side_effect, and demo v1/v2 pair)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-vision-diff-'));
+  const prevDataDir = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = join(dir, 'data');
+  try {
+    const baseVid = join(dir, 'v1.mp4');
+    const locVid = join(dir, 'v2_localized.mp4');
+    const sideVid = join(dir, 'v2_side_effect.mp4');
+
+    // v1: static blue canvas with a red box on the left
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y', '-f', 'lavfi', '-i', 'color=c=0x1d4ed8:s=480x270:r=24:d=2.0',
+        '-vf', 'drawbox=x=72:y=54:w=120:h=80:color=red@1.0:t=fill',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', baseVid,
+      ],
+      { env: AUGMENTED_ENV }
+    );
+    // v2_localized: only that left red box turns green during t=[0.7, 1.7]
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y', '-f', 'lavfi', '-i', 'color=c=0x1d4ed8:s=480x270:r=24:d=2.0',
+        '-vf', "drawbox=x=72:y=54:w=120:h=80:color=red@1.0:t=fill,drawbox=x=72:y=54:w=120:h=80:color=green@1.0:t=fill:enable='between(t,0.70,1.70)'",
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', locVid,
+      ],
+      { env: AUGMENTED_ENV }
+    );
+    // v2_side_effect: changes the target box AND accidentally paints a giant yellow block across the right half
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y', '-f', 'lavfi', '-i', 'color=c=0x1d4ed8:s=480x270:r=24:d=2.0',
+        '-vf', 'drawbox=x=72:y=54:w=120:h=80:color=green@1.0:t=fill,drawbox=x=240:y=20:w=220:h=220:color=yellow@1.0:t=fill',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', sideVid,
+      ],
+      { env: AUGMENTED_ENV }
+    );
+
+    const targetRoi = { x: 0.12, y: 0.16, w: 0.32, h: 0.38 };
+    const mcp = new VideoAnnotatorMCP();
+    try {
+      // A. Identical pair -> verdict 'identical' + confirmation sheet
+      const sameRes = await mcp.handleRequest({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'compare_videos',
+          arguments: { before_video_path: baseVid, after_video_path: baseVid },
+        },
+      });
+      assert.equal(sameRes.result.isError, false, sameRes.result.content?.[0]?.text);
+      const same = sameRes.result.structuredContent;
+      assert.equal(same.verdict, 'identical');
+      assert.equal(same.identical, true);
+      assert.equal(same.changed_segments.length, 0);
+      assert.ok(same.diff_sheet_path && existsSync(same.diff_sheet_path));
+
+      // B. Localized edit inside ROI -> verdict 'localized_to_roi' + accurate changed segment + 3-col sheet
+      const locRes = await mcp.handleRequest({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'compare_videos',
+          arguments: {
+            before_video_path: baseVid,
+            after_video_path: locVid,
+            roi_box: targetRoi,
+            top_k: 2,
+          },
+        },
+      });
+      assert.equal(locRes.result.isError, false, locRes.result.content?.[0]?.text);
+      const loc = locRes.result.structuredContent;
+      assert.equal(loc.verdict, 'localized_to_roi');
+      assert.equal(loc.identical, false);
+      assert.equal(loc.summary.unintended_outside_change, false);
+      assert.ok(loc.changed_segments.length >= 1);
+      assert.ok(loc.changed_segments[0].start_time >= 0.5 && loc.changed_segments[0].end_time <= 1.9);
+      assert.ok(loc.diff_sheet_path && existsSync(loc.diff_sheet_path));
+      const locDims = readPngDims(loc.diff_sheet_path);
+      assert.equal(locDims.width, loc.diff_sheet_dimensions.width);
+      assert.equal(locDims.height, loc.diff_sheet_dimensions.height);
+
+      // C. Unintended outside-ROI change -> verdict 'outside_roi_side_effect'
+      const sideRes = await mcp.handleRequest({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'compare_videos',
+          arguments: {
+            before_video_path: baseVid,
+            after_video_path: sideVid,
+            roi_box: targetRoi,
+          },
+        },
+      });
+      assert.equal(sideRes.result.isError, false, sideRes.result.content?.[0]?.text);
+      const side = sideRes.result.structuredContent;
+      assert.equal(side.verdict, 'outside_roi_side_effect');
+      assert.equal(side.summary.unintended_outside_change, true);
+      assert.ok(side.summary.max_outside_roi_change_pct > 25);
+
+      // D. Path-confinement guard on output_dir
+      const escRes = await mcp.handleRequest({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: 'compare_videos',
+          arguments: { before_video_path: baseVid, after_video_path: locVid, output_dir: tmpdir() },
+        },
+      });
+      assert.equal(escRes.result.isError, true, 'MCP compare_videos must confine output_dir to after_video parent dir');
+    } finally {
+      await mcp.close();
+    }
+
+    // E. CLI `diff` against the repo's real built-in demo-v1.mp4 vs demo-v2.mp4 pair (outputting into temp dir)
+    const demoDiffOut = join(dir, 'demo_diff_out');
+    const cliRes = await execFileAsync(
+      process.execPath,
+      [
+        join(REPO_ROOT, 'bin', 'video-annotator.mjs'),
+        'diff',
+        join(REPO_ROOT, 'samples', 'demo-v1.mp4'),
+        join(REPO_ROOT, 'samples', 'demo-v2.mp4'),
+        '--top', '3',
+        '--out', demoDiffOut,
+      ],
+      { env: AUGMENTED_ENV }
+    );
+    const demoDiff = JSON.parse(cliRes.stdout);
+    assert.equal(demoDiff.identical, false);
+    assert.ok(demoDiff.changed_segments.length >= 1, 'demo-v1 vs demo-v2 must report real changed segments');
+    assert.ok(demoDiff.diff_sheet_path && existsSync(demoDiff.diff_sheet_path));
+    assert.ok(statSync(demoDiff.diff_sheet_path).size < 280_000, 'adaptive JPEG/PNG selection must keep overview diff sheet compact');
+    assert.ok(demoDiff.key_frames.length >= 1);
+
+    // F. Phase 0.1 Typo-scale tiny edit (14x10 px on 1280x720 = 0.015% of frame) MUST be caught
+    const typoA = join(dir, 'typo_a.mp4');
+    const typoB = join(dir, 'typo_b.mp4');
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y', '-f', 'lavfi', '-i', 'color=c=0x0f172a:s=1280x720:r=24:d=2.0',
+        '-vf', 'drawbox=x=400:y=200:w=480:h=60:color=0x1e293b@1:t=fill',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', typoA,
+      ],
+      { env: AUGMENTED_ENV }
+    );
+    await execFileAsync(
+      FFMPEG,
+      [
+        '-y', '-f', 'lavfi', '-i', 'color=c=0x0f172a:s=1280x720:r=24:d=2.0',
+        '-vf', "drawbox=x=400:y=200:w=480:h=60:color=0x1e293b@1:t=fill,drawbox=x=560:y=225:w=14:h=10:color=white@1:t=fill:enable='between(t,0.5,1.5)'",
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', typoB,
+      ],
+      { env: AUGMENTED_ENV }
+    );
+    const typoRes = await compareVideos(typoA, typoB);
+    assert.equal(typoRes.identical, false, '14x10 typo edit on 1280x720 must NOT be missed as identical');
+    assert.equal(typoRes.verdict, 'localized_change');
+    assert.ok(typoRes.summary.max_worst_block_diff >= 6.0);
+    assert.ok(
+      typoRes.summary.union_changed_bbox &&
+        typoRes.summary.union_changed_bbox.x >= 0.40 &&
+        typoRes.summary.union_changed_bbox.x <= 0.46,
+      `typo bbox must pinpoint x~0.4375: ${JSON.stringify(typoRes.summary.union_changed_bbox)}`
+    );
+
+    // G. Phase 0.2 Re-encode compression immunity (CRF 18 vs CRF 28 of real demo-v1.mp4 must stay identical)
+    const crf28Vid = join(dir, 'demo_v1_crf28.mp4');
+    await execFileAsync(
+      FFMPEG,
+      ['-y', '-i', join(REPO_ROOT, 'samples', 'demo-v1.mp4'), '-c:v', 'libx264', '-crf', '28', '-pix_fmt', 'yuv420p', '-an', crf28Vid],
+      { env: AUGMENTED_ENV }
+    );
+    const crfDiff = await compareVideos(join(REPO_ROOT, 'samples', 'demo-v1.mp4'), crf28Vid, { outputDir: join(dir, 'crf_out') });
+    assert.equal(crfDiff.verdict, 'identical', `CRF 28 re-encode triggered false positive: ${JSON.stringify(crfDiff.summary)}`);
+    assert.equal(crfDiff.identical, true);
+
+    // H. Phase 0.3 Auto-Retime detection (0.5s trimmed from head of dynamic video without passing time_offset_sec)
+    const retOrig = join(dir, 'retime_orig.mp4');
+    const retTrim = join(dir, 'retime_trim.mp4');
+    await execFileAsync(
+      FFMPEG,
+      ['-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=3.5', '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p', retOrig],
+      { env: AUGMENTED_ENV }
+    );
+    await execFileAsync(
+      FFMPEG,
+      ['-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=4.0', '-ss', '0.5', '-t', '3.0', '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p', retTrim],
+      { env: AUGMENTED_ENV }
+    );
+    const retRes = await compareVideos(retOrig, retTrim);
+    assert.equal(retRes.verdict, 'retime_only', `expected retime_only verdict, got ${JSON.stringify(retRes.summary)}`);
+    assert.equal(retRes.content_identical_after_retime, true);
+    assert.ok(Array.isArray(retRes.retimes) && retRes.retimes.length >= 1);
+    assert.ok(Math.abs(retRes.retimes[0].shift_sec - 0.5) <= 0.08, `expected +0.5s shift, got ${JSON.stringify(retRes.retimes)}`);
+
+    // I. Phase 0.4 CLI `diff --fail-on` CI exit-code gate (0 when clean, 1 when matched verdict)
+    const gatePass = await execFileAsync(
+      process.execPath,
+      [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'diff', baseVid, baseVid, '--fail-on', 'any'],
+      { env: AUGMENTED_ENV }
+    );
+    assert.equal(JSON.parse(gatePass.stdout).verdict, 'identical');
+
+    let gateExitCode = 0;
+    let gateStdout = '';
+    try {
+      await execFileAsync(
+        process.execPath,
+        [
+          join(REPO_ROOT, 'bin', 'video-annotator.mjs'),
+          'diff',
+          baseVid,
+          sideVid,
+          '--fail-on',
+          'localized_change,widespread_change',
+        ],
+        { env: AUGMENTED_ENV }
+      );
+    } catch (err) {
+      gateExitCode = err.code;
+      gateStdout = err.stdout || '';
+    }
+    assert.equal(gateExitCode, 1, 'CLI diff --fail-on must exit with code 1 when verdict matches');
+    assert.equal(JSON.parse(gateStdout).verdict, 'widespread_change');
+  } finally {
+    if (prevDataDir === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevDataDir;
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
   }
 });

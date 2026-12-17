@@ -102,13 +102,27 @@ Stop pausing a video, taking screenshots, and typing *"around 0:12, move that pi
 
 ---
 
+## 👁️ Autonomous Agent Vision &amp; Visual Diff (Zero Human Annotations Required)
+
+Even when nobody draws a box first — such as inspecting a failed **Playwright `.webm` recording**, checking a freshly rendered clip, or gating visual regressions in CI — your agent can watch and diff videos on its own:
+
+- **1-Image Smart Contact Sheet (`inspect_video_frames` / `frames`):** deduplicates static UI padding via FFmpeg `mpdecimate`, injects motion/flash peaks, burns `#NN MM:SS.ms F<frame>` badges onto each tile, extracts embedded subtitles, supports 1:1 native-pixel ROI crop zoom, and returns the sheet directly inline as an MCP `image` block.
+- **Typo-Sensitive, Re-Encode-Safe Video Diff (`compare_videos` / `diff`):** catches `14×10 px` glyph edits on `1280×720` (`gblur` + overlapping `8×8` block diff) while ignoring CRF re-encoding noise, auto-detects temporal trim shifts (`retime_only`), renders a `BEFORE | AFTER | 4× DIFF` sheet, and overlays red diff boxes + timeline markers directly inside the A/B workbench.
+
+```bash
+npx video-annotator frames ./test-results/login-fail/video.webm
+npx video-annotator diff ./out/v1.mp4 ./out/v2.mp4 --fail-on localized_change,widespread_change
+```
+
+---
+
 <details>
 <summary>🛠 More tools, MCP reference &amp; keyboard shortcuts (press <code>?</code> in workbench)</summary>
 
 - **Watch a render folder:** `npx video-annotator watch ./out` auto-loads new renders and links the previous cut for A/B compare.
 - **Extra markup tools:** Move-To target box (`G`), freehand pen (`P`), `#HEX` eyedropper (`E`), paste reference images (`⌘/Ctrl+V`), 12×12 alignment grid (`Shift+G`), undo/redo (`⌘/Ctrl+Z`).
-- **Auto-QC & export:** optional local FFmpeg checks (black frames, frozen frames, silence gaps, LUFS loudness, scene cuts), HD audio waveform, and export to Markdown, SRT, DaVinci Resolve `.edl`, Final Cut / Premiere `.fcpxml`, or burned-in MP4.
-- **6 stdio MCP tools:** `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `inspect_video_qc`, `export_annotations`.
+- **Auto-QC, subtitles &amp; export:** optional local FFmpeg checks (black frames, frozen frames, silence gaps, LUFS loudness, scene cuts), opt-in local Whisper transcription (`VIDEO_ANNOTATOR_WHISPER_MODEL=/path/to/ggml.bin`, never auto-downloaded), HD audio waveform, and export to Markdown, SRT, DaVinci Resolve `.edl`, Final Cut / Premiere `.fcpxml`, or burned-in MP4.
+- **8 stdio MCP tools (plus `VIDEO_ANNOTATOR_MCP_TOOLS=lean` ~1,670-token 5-tool mode):** `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `inspect_video_frames`, `compare_videos`, `inspect_video_qc`, `export_annotations`.
 
 | Key | Action |
 | :--- | :--- |
@@ -134,6 +148,10 @@ Stop pausing a video, taking screenshots, and typing *"around 0:12, move that pi
 </details>
 
 ---
+
+## Acknowledgments
+
+Autonomous contact-sheet inspection, visual regression diffing, and MCP token-budget ideas were informed by open-source work in [`mcp-video-analyzer`](https://github.com/guimatheus92/mcp-video-analyzer), [`claudeclip`](https://github.com/gulkoa/claudeclip), [`hyperframes`](https://github.com/heygen-com/hyperframes), and high-level signal-processing concepts discussed in [`lampo`](https://github.com/lampo-vr/lampo) (all Video Annotator code is an independent zero-dependency MIT implementation).
 
 ## License
 

@@ -71,9 +71,10 @@ export function createPickerController({
     pickerList.appendChild(d);
   }
 
-  function appendPickerRow(title, sub, onClick, color = '') {
+  function appendPickerRow(title, sub, onClick, color = '', id = '') {
     const b = document.createElement('button');
     b.className = 'picker-item';
+    if (id) b.id = id;
     const ns = document.createElement('span');
     ns.className = 'picker-item-name';
     if (color) ns.style.color = color;
@@ -104,6 +105,26 @@ export function createPickerController({
     if (ok && !isCompare) showToast(getMeta().name || clean);
   }
 
+  async function loadBuiltInDemoFromPicker() {
+    try {
+      const res = await apiFetch('/api/load-demo', {
+        method: 'POST',
+        body: JSON.stringify({ conversationId: getCurrentConvId() }),
+        timeoutMs: 10000,
+      });
+      const data = await res.json();
+      if (!res.ok || data.error || !data.session_id) {
+        showToast(data.error || t('openVideoFail'));
+        return;
+      }
+      closePicker();
+      const ok = await activateSession({ sid: data.session_id, autoCompareParent: true });
+      if (ok) showToast(t('demoLoadedToast'));
+    } catch {
+      showToast(t('openVideoFail'));
+    }
+  }
+
   async function loadRecentVideosList() {
     if (pickerAbort) pickerAbort.abort();
     const ctrl = new AbortController();
@@ -127,12 +148,22 @@ export function createPickerController({
       const videos = Array.isArray(data.videos) ? data.videos : [];
       if (!videos.length) {
         setPickerMessage(t('noRecent'));
+        if (pickerTarget !== 'compare') {
+          const demoBtn = el('button', 'btn-primary btn-demo-cta', t('loadDemoBtn'), {
+            id: 'btnLoadBuiltInDemo',
+            onclick: () => loadBuiltInDemoFromPicker(),
+          });
+          pickerList.appendChild(demoBtn);
+        }
         return;
       }
       pickerList.replaceChildren();
       for (const v of videos) {
         const mb = (Number(v.size_bytes || 0) / 1048576).toFixed(1);
         appendPickerRow(`🎬 ${v.name}`, `${mb} MB · ${v.parent}`, () => selectVideoFromPicker(v.path));
+      }
+      if (pickerTarget !== 'compare') {
+        appendPickerRow(t('loadDemoBtn'), t('loadDemoSub'), () => loadBuiltInDemoFromPicker(), '#38bdf8', 'btnLoadBuiltInDemo');
       }
     } catch {
       if (ctrl.signal.aborted) return;

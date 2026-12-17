@@ -45,7 +45,9 @@ Usage:
   video-annotator watch [dir] [--port <n>] [--no-open] [--host <name>]
   video-annotator wait [--host <name>] [--timeout <sec>]
   video-annotator list <video_path> [--status <open|needs_review|resolved>]
-  video-annotator extract <video_path> [--status <open|needs_review|resolved|all>] [--compare]
+  video-annotator extract <video_path> [--status <open|needs_review|resolved|all>] [--compare] [--max-width <px>]
+  video-annotator frames <video_path> [--count <n>] [--strategy <auto|uniform|scene>] [--start <sec>] [--end <sec>] [--timestamps <t1,t2>] [--frames <f1,f2>] [--mode <contact_sheet|frames>] [--crop <x,y,w,h>] [--max-width <px>] [--out <dir>]
+  video-annotator diff <before_video> <after_video> [--top <n>] [--offset <sec>] [--no-auto-retime] [--start <sec>] [--end <sec>] [--timestamps <t1,t2>] [--roi <x,y,w,h>] [--threshold <n>] [--max-width <px>] [--out <dir>] [--fail-on <verdicts>]
   video-annotator qc <video_path> [--force]
   video-annotator status <video_path> <annotation_id> <open|needs_review|resolved> [note]
   video-annotator mcp
@@ -61,6 +63,8 @@ Commands:
   wait     Attach a live 1-click Send waiter to the running workbench and output submitted annotations as JSON.
   list     Print saved annotations for a video as JSON.
   extract  Extract annotated keyframe PNGs (+ 1:1 ROI crops, filmstrips, optional --compare BEFORE|AFTER|DIFF).
+  frames   Zero-annotation visual overview (1 low-token contact-sheet PNG + detected change peaks) or exact timestamp/crop extraction.
+  diff     Autonomously compare two videos (v1 vs v2) and emit changed segments, verdict, and a stacked BEFORE|AFTER|4x-DIFF sheet PNG.
   qc       Run automated FFmpeg quality control (black frames, freezes, silence, LUFS loudness, scene cuts).
   status   Update an annotation's status (needs_review / resolved / open).
   mcp      Speak MCP over stdio. Sets VIDEO_ANNOTATOR_MODE=standalone when unset.
@@ -110,7 +114,7 @@ function parseArgs(argv) {
     process.exit(0);
   }
 
-  const known = new Set(['open', 'demo', 'watch', 'wait', 'list', 'extract', 'qc', 'status', 'mcp', 'hook', 'setup']);
+  const known = new Set(['open', 'demo', 'watch', 'wait', 'list', 'extract', 'frames', 'diff', 'qc', 'status', 'mcp', 'hook', 'setup']);
   let cmd = 'open';
   let rest = argv;
   if (argv[0] && known.has(argv[0])) {
@@ -135,14 +139,43 @@ function parseArgs(argv) {
         : cmd === 'watch'
           ? { port: 'string', 'no-open': 'boolean', host: 'string' }
           : cmd === 'wait'
-          ? { host: 'string', timeout: 'string' }
-          : cmd === 'list'
-            ? { status: 'string' }
-            : cmd === 'extract'
-              ? { status: 'string', compare: 'boolean' }
-              : cmd === 'qc'
-                ? { force: 'boolean' }
-                : {};
+            ? { host: 'string', timeout: 'string' }
+            : cmd === 'list'
+              ? { status: 'string' }
+              : cmd === 'extract'
+                ? { status: 'string', compare: 'boolean', 'max-width': 'string' }
+                : cmd === 'frames'
+                  ? {
+                      count: 'string',
+                      strategy: 'string',
+                      start: 'string',
+                      end: 'string',
+                      timestamps: 'string',
+                      frames: 'string',
+                      mode: 'string',
+                      crop: 'string',
+                      'max-width': 'string',
+                      'no-subtitles': 'boolean',
+                      transcript: 'boolean',
+                      out: 'string',
+                    }
+                  : cmd === 'diff'
+                    ? {
+                        top: 'string',
+                        offset: 'string',
+                        'no-auto-retime': 'boolean',
+                        start: 'string',
+                        end: 'string',
+                        timestamps: 'string',
+                        roi: 'string',
+                        threshold: 'string',
+                        'max-width': 'string',
+                        out: 'string',
+                        'fail-on': 'string',
+                      }
+                    : cmd === 'qc'
+                      ? { force: 'boolean' }
+                      : {};
   const flags = {};
   const positionals = [];
   for (let i = 0; i < rest.length; i++) {
@@ -478,7 +511,11 @@ async function cmdExtract(flags, positionals) {
     const cand = doc.parent_video || doc.last_snapshot?.path || null;
     if (cand && safeRegularFileStat(cand)) refVideo = cand;
   }
-  const extracted = await extractAnnotationFrames(meta, items, { referenceVideoPath: refVideo });
+  const maxWidth = flags['max-width'] !== undefined ? Number(flags['max-width']) : undefined;
+  const extracted = await extractAnnotationFrames(meta, items, {
+    referenceVideoPath: refVideo,
+    ...(maxWidth !== undefined && Number.isFinite(maxWidth) ? { maxWidth } : {}),
+  });
   process.stdout.write(
     `${JSON.stringify(
       {
@@ -491,6 +528,84 @@ async function cmdExtract(flags, positionals) {
       2
     )}\n`
   );
+}
+
+function parseCsvNumbers(raw, label) {
+  if (!raw) return null;
+  const vals = String(raw)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map(Number);
+  if (!vals.length || vals.some((n) => !Number.isFinite(n) || n < 0)) {
+    fail(`Invalid --${label} list: ${raw}`);
+  }
+  return vals;
+}
+
+function parseBoxCsv(raw, label) {
+  if (!raw) return null;
+  const vals = String(raw)
+    .split(',')
+    .map((s) => Number(s.trim()));
+  if (vals.length !== 4 || vals.some((n) => !Number.isFinite(n))) {
+    fail(`Invalid --${label} box (expected x,y,w,h in [0..1]): ${raw}`);
+  }
+  return { x: vals[0], y: vals[1], w: vals[2], h: vals[3] };
+}
+
+async function cmdFrames(flags, positionals) {
+  if (positionals.length !== 1) fail('frames requires <video_path>.');
+  const { inspectVideoFrames } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'vision_core.mjs')).href);
+  const result = await inspectVideoFrames(resolve(positionals[0]), {
+    ...(flags.count !== undefined ? { count: Number(flags.count) } : {}),
+    ...(flags.strategy ? { strategy: flags.strategy } : {}),
+    ...(flags.start !== undefined ? { startSec: Number(flags.start) } : {}),
+    ...(flags.end !== undefined ? { endSec: Number(flags.end) } : {}),
+    timestamps: parseCsvNumbers(flags.timestamps, 'timestamps'),
+    frames: parseCsvNumbers(flags.frames, 'frames'),
+    ...(flags.mode ? { mode: flags.mode } : {}),
+    cropBox: parseBoxCsv(flags.crop, 'crop'),
+    ...(flags['max-width'] !== undefined ? { maxWidth: Number(flags['max-width']) } : {}),
+    ...(flags['no-subtitles'] ? { includeSubtitles: false } : {}),
+    ...(flags.transcript ? { includeTranscript: true } : {}),
+    outputDir: flags.out ? resolve(flags.out) : null,
+    allowExternalOutput: Boolean(flags.out),
+  });
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+}
+
+async function cmdDiff(flags, positionals) {
+  if (positionals.length !== 2) fail('diff requires <before_video> <after_video>.');
+  const { compareVideos } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'vision_core.mjs')).href);
+  const result = await compareVideos(resolve(positionals[0]), resolve(positionals[1]), {
+    ...(flags.top !== undefined ? { topK: Number(flags.top) } : {}),
+    ...(flags.offset !== undefined ? { timeOffsetSec: Number(flags.offset) } : {}),
+    ...(flags['no-auto-retime'] ? { autoRetime: false } : {}),
+    ...(flags.start !== undefined ? { startSec: Number(flags.start) } : {}),
+    ...(flags.end !== undefined ? { endSec: Number(flags.end) } : {}),
+    timestamps: parseCsvNumbers(flags.timestamps, 'timestamps'),
+    roiBox: parseBoxCsv(flags.roi, 'roi'),
+    ...(flags.threshold !== undefined ? { pixelThreshold: Number(flags.threshold) } : {}),
+    ...(flags['max-width'] !== undefined ? { maxWidth: Number(flags['max-width']) } : {}),
+    outputDir: flags.out ? resolve(flags.out) : null,
+    allowExternalOutput: Boolean(flags.out),
+  });
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  if (flags['fail-on']) {
+    const rules = new Set(
+      String(flags['fail-on'])
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+    const hit =
+      rules.has(result.verdict) ||
+      (rules.has('any_change') && !result.identical && !result.content_identical_after_retime);
+    if (hit) {
+      process.exitCode = 1;
+    }
+  }
 }
 
 async function cmdQc(flags, positionals) {
@@ -686,72 +801,14 @@ async function cmdWatch(flags, positionals) {
 
 async function cmdDemo(flags, positionals) {
   if (positionals.length) fail(`demo does not take positional arguments (got: ${positionals[0]}).`);
-  const srcV1 = join(REPO_ROOT, 'samples', 'demo-v1.mp4');
-  const srcV2 = join(REPO_ROOT, 'samples', 'demo-v2.mp4');
-  if (!safeRegularFileStat(srcV1) || !safeRegularFileStat(srcV2)) {
-    fail('Built-in demo clips are missing from samples/.');
+  const { prepareBuiltInDemo } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'demo_seed.mjs')).href);
+  let seeded;
+  try {
+    seeded = await prepareBuiltInDemo();
+  } catch (err) {
+    fail(err?.message || String(err));
   }
-  const { resolveDataDir } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'registry.mjs')).href);
-  const { AnnotationStore } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'store.mjs')).href);
-  const demoDir = join(resolveDataDir(), 'demo');
-  mkdirSync(demoDir, { recursive: true });
-  const dstV1 = join(demoDir, 'demo-v1.mp4');
-  const dstV2 = join(demoDir, 'demo-v2.mp4');
-  const syncCopy = (src, dst) => {
-    const sStat = safeRegularFileStat(src);
-    const dStat = safeRegularFileStat(dst);
-    if (!dStat || dStat.size !== sStat.size) cpSync(src, dst, { force: true });
-  };
-  syncCopy(srcV1, dstV1);
-  syncCopy(srcV2, dstV2);
-
-  // Seed realistic sample notes on demo-v1.mp4 once so first-time users can test A/B verification immediately
-  const storeV1 = new AnnotationStore(dstV1, 30);
-  if (storeV1.listSync().length === 0) {
-    const now = new Date().toISOString();
-    await storeV1.replaceAll([
-      {
-        id: 'demo-badge-align',
-        time: 1.0,
-        frame: 30,
-        end_time: null,
-        end_frame: null,
-        tag: 'layout',
-        text: 'Align top badge flush left with headline (-56px X, -18px Y)',
-        box: { x: 0.105, y: 0.125, w: 0.27, h: 0.088 },
-        target_box: { x: 0.061, y: 0.1, w: 0.27, h: 0.088 },
-        arrow: null,
-        strokes: null,
-        color_sample: null,
-        ref_image: null,
-        status: 'needs_review',
-        resolution_note: 'Shifted badge -56px X, -18px Y to align with the headline grid.',
-        created_at: now,
-        updated_at: now,
-      },
-      {
-        id: 'demo-card-contrast',
-        time: 1.0,
-        frame: 30,
-        end_time: null,
-        end_frame: null,
-        tag: 'visual',
-        text: 'Boost dimmed latency card contrast & fix clipped subtitle',
-        box: { x: 0.602, y: 0.468, w: 0.342, h: 0.258 },
-        target_box: null,
-        arrow: null,
-        strokes: null,
-        color_sample: null,
-        ref_image: null,
-        status: 'needs_review',
-        resolution_note: 'Raised card contrast and unclipped "34 edge regions".',
-        created_at: now,
-        updated_at: now,
-      },
-    ]);
-  }
-
-  await cmdOpen({ ...flags, cwd: demoDir, parent: dstV1 }, [dstV2]);
+  await cmdOpen({ ...flags, cwd: seeded.demoDir, parent: seeded.v1Path }, [seeded.v2Path]);
 }
 
 const parsed = parseArgs(process.argv.slice(2));
@@ -774,6 +831,10 @@ if (parsed.cmd === 'setup') {
   await cmdList(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'extract') {
   await cmdExtract(parsed.flags, parsed.positionals);
+} else if (parsed.cmd === 'frames') {
+  await cmdFrames(parsed.flags, parsed.positionals);
+} else if (parsed.cmd === 'diff') {
+  await cmdDiff(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'qc') {
   await cmdQc(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'status') {

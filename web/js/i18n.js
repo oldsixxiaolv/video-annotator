@@ -234,6 +234,11 @@ export const I18N = {
     undone: '已撤销',
     redone: '已重做',
     invalidJump: '时间码/帧号格式无效',
+    loadDemoBtn: '✨ 载入内置示例（v1 ↔ v2 分屏对比）',
+    loadDemoSub: '零配置体验按帧画框与 AI 修改前后自动找茬红框',
+    demoLoadedToast: '已载入内置示例并开启 A/B 分屏对比',
+    autoDiffLabel: (pct) => `AI Diff ${pct}%`,
+    autoDiffSegmentTitle: (tc, pct) => `${tc} · 自动检出变更段 (峰值 ${pct}%)`,
     langToggleLabel: 'EN',
     langSwitched: '已切换为中文',
     shortcuts: [
@@ -487,6 +492,11 @@ export const I18N = {
     undone: 'Undone',
     redone: 'Redone',
     invalidJump: 'Invalid timecode or frame number',
+    loadDemoBtn: '✨ Load Built-in Demo (v1 ↔ v2 Split Compare)',
+    loadDemoSub: 'Zero-setup v1/v2 pair with pre-linked A/B review & auto diff boxes',
+    demoLoadedToast: 'Built-in v1/v2 demo loaded in A/B compare',
+    autoDiffLabel: (pct) => `AI Diff ${pct}%`,
+    autoDiffSegmentTitle: (tc, pct) => `${tc} · Auto-detected diff segment (peak ${pct}%)`,
     langToggleLabel: '中文',
     langSwitched: 'Switched to English',
     shortcuts: [

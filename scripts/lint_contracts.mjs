@@ -91,6 +91,7 @@ const { TOOLS } = await import(pathToFileURL(join(REPO_ROOT, 'mcp_server/server.
 const { QC_DEFAULTS } = await import(pathToFileURL(join(REPO_ROOT, 'lib/qc.mjs')).href);
 const { EXPORT_FORMATS } = await import(pathToFileURL(join(REPO_ROOT, 'lib/exporter.mjs')).href);
 const { ANNOTATION_STATUSES } = await import(pathToFileURL(join(REPO_ROOT, 'lib/store.mjs')).href);
+const { SAMPLE_STRATEGIES, VISION_DEFAULTS } = await import(pathToFileURL(join(REPO_ROOT, 'lib/vision_core.mjs')).href);
 
 const toolByName = new Map(TOOLS.map((t) => [t.name, t]));
 for (const tool of TOOLS) {
@@ -101,6 +102,23 @@ check(qcProps.scene_threshold?.default === QC_DEFAULTS.sceneThreshold, `inspect_
 check(qcProps.black_min_sec?.default === QC_DEFAULTS.blackMinSec, `inspect_video_qc.black_min_sec default drift`);
 check(qcProps.freeze_min_sec?.default === QC_DEFAULTS.freezeMinSec, `inspect_video_qc.freeze_min_sec default drift`);
 check(qcProps.silence_min_sec?.default === QC_DEFAULTS.silenceMinSec, `inspect_video_qc.silence_min_sec default drift`);
+
+const extProps = toolByName.get('extract_annotation_frames')?.inputSchema?.properties || {};
+check(extProps.max_width?.default === VISION_DEFAULTS.maxWidth, `extract_annotation_frames.max_width default drift`);
+
+const framesProps = toolByName.get('inspect_video_frames')?.inputSchema?.properties || {};
+check(framesProps.count?.default === VISION_DEFAULTS.sampleCount, `inspect_video_frames.count default drift`);
+check(framesProps.strategy?.default === VISION_DEFAULTS.strategy, `inspect_video_frames.strategy default drift`);
+check(
+  JSON.stringify(framesProps.strategy?.enum || []) === JSON.stringify([...SAMPLE_STRATEGIES]),
+  `inspect_video_frames.strategy.enum drift`
+);
+check(framesProps.max_width?.default === VISION_DEFAULTS.maxWidth, `inspect_video_frames.max_width default drift`);
+
+const diffProps = toolByName.get('compare_videos')?.inputSchema?.properties || {};
+check(diffProps.top_k?.default === VISION_DEFAULTS.diffTopK, `compare_videos.top_k default drift`);
+check(diffProps.pixel_threshold?.default === VISION_DEFAULTS.pixelThreshold, `compare_videos.pixel_threshold default drift`);
+check(diffProps.max_width?.default === VISION_DEFAULTS.maxWidth, `compare_videos.max_width default drift`);
 
 const exportEnum = toolByName.get('export_annotations')?.inputSchema?.properties?.format?.enum || [];
 check(
@@ -139,7 +157,7 @@ for (const rel of agentDocs) {
     errors.push(`${rel} references unknown CLI subcommand 'video-annotator ${sub}'`);
   }
 
-  for (const m of text.matchAll(/`((?:open|list|extract|update|export|inspect)_[a-z_]+)\(/g)) {
+  for (const m of text.matchAll(/`((?:open|list|extract|update|export|inspect|compare)_[a-z_]+)\(/g)) {
     check(knownToolNames.has(m[1]), `${rel} references unknown MCP tool '${m[1]}'`);
   }
 
