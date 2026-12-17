@@ -6,6 +6,7 @@ import { $, sidecarMode, apiFetch, getEffectiveSearchParams } from './api.js';
 import { createMediaStreamController } from './media_stream.js';
 import { createCanvasDrawer } from './canvas_draw.js';
 import { createFfmpegBannerController } from './ffmpeg_banner.js';
+import { createReleaseBannerController } from './release_banner.js';
 import { createPickerController } from './picker.js';
 import { createCompareController } from './compare.js';
 import { createTimelineController } from './timeline_ui.js';
@@ -27,10 +28,6 @@ const dom = {
   compareTagA: $('compareTagA'),
   compareTagB: $('compareTagB'),
   btnExitCompare: $('btnExitCompare'),
-  btnCompareDiff: $('btnCompareDiff'),
-  btnOffsetMinus: $('btnOffsetMinus'),
-  btnOffsetReset: $('btnOffsetReset'),
-  btnOffsetPlus: $('btnOffsetPlus'),
   viewport: $('viewport'),
   videoFrame: $('videoFrame'),
   overlay: $('overlay'),
@@ -80,6 +77,7 @@ const dom = {
   sendModeMenu: $('sendModeMenu'),
   codexModePrefillLabel: $('codexModePrefillLabel'),
   codexModeAutoLabel: $('codexModeAutoLabel'),
+  releaseBanner: $('releaseBanner'),
   ffmpegBanner: $('ffmpegBanner'),
   corruptBanner: $('corruptBanner'),
   parentReviewBanner: $('parentReviewBanner'),
@@ -278,6 +276,13 @@ const drawer = createCanvasDrawer({
     gridMode: state.gridMode,
   }),
   t,
+});
+
+const { renderReleaseBanner, checkLatestReleaseOnRefresh } = createReleaseBannerController({
+  releaseBanner: dom.releaseBanner,
+  showToast,
+  t,
+  getLang: () => lang,
 });
 
 const { renderFfmpegBanner, handleFfmpegStatus, setPendingActivate: setPendingFfmpegActivate } =
@@ -917,9 +922,11 @@ async function recoverWorkbench() {
     restoreDraft(draftSnap);
     if (ok) {
       showToast(t('refreshed'));
+      checkLatestReleaseOnRefresh({ refreshedOk: true }).catch(() => {});
     } else if (lastActivateStatus !== 401) {
       setLiveDot('offline');
       showToast(t('offlineMsg'));
+      checkLatestReleaseOnRefresh({ refreshedOk: false }).catch(() => {});
     }
   } catch {
     setLiveDot('offline');
@@ -1062,6 +1069,7 @@ const { applyLanguage } = createShortcutsController({
   showToast,
   isFinderBusy,
   renderFfmpegBanner,
+  renderReleaseBanner,
   timelineUi,
   canvasEditor,
   annotationsUi,

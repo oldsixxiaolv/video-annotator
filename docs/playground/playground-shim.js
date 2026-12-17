@@ -1230,6 +1230,18 @@
       return jsonResponse({ ok: true, ready: true, available: true });
     }
 
+    if (route === '/api/check-release' && method === 'GET') {
+      return jsonResponse({
+        ok: true,
+        current_version: '0.9.7',
+        latest_version: '0.9.7',
+        update_available: false,
+        release_url: 'https://github.com/oldsixxiaolv/video-annotator/releases/latest',
+        published_at: '',
+        notes: { zh: '', en: '' },
+      });
+    }
+
     return jsonResponse({ ok: true });
   };
 

@@ -19,14 +19,11 @@ export function createCompareController({
     comparePlayer,
     compareHud,
     compareDivider,
+    compareTagA,
     compareTagB,
     btnCompare,
     compareBtnLabel,
     btnExitCompare,
-    btnCompareDiff,
-    btnOffsetMinus,
-    btnOffsetReset,
-    btnOffsetPlus,
     videoFrame,
   } = dom;
 
@@ -37,7 +34,6 @@ export function createCompareController({
     split: 0.5,
     dragging: false,
     peekHidden: false,
-    diffMode: false,
     offsetSec: 0,
     lastSeekAt: 0,
     autoDiff: null,
@@ -53,7 +49,6 @@ export function createCompareController({
       name: '',
       dragging: false,
       peekHidden: false,
-      diffMode: false,
       offsetSec: 0,
       lastSeekAt: 0,
       autoDiff: null,
@@ -61,29 +56,14 @@ export function createCompareController({
   }
 
   function updateCompareClip() {
-    if (cmp.diffMode) {
-      comparePlayer.style.mixBlendMode = 'difference';
-      comparePlayer.style.clipPath = 'none';
-      compareDivider.style.display = 'none';
-    } else {
-      comparePlayer.style.mixBlendMode = 'normal';
-      const pct = Math.min(98, Math.max(2, cmp.split * 100));
-      comparePlayer.style.clipPath = `inset(0 0 0 ${pct}%)`;
-      compareDivider.style.left = `${pct}%`;
-      compareDivider.style.display = 'flex';
-    }
-    btnCompareDiff.classList.toggle('active', cmp.diffMode);
+    comparePlayer.style.mixBlendMode = 'normal';
+    const pct = Math.min(98, Math.max(2, cmp.split * 100));
+    comparePlayer.style.clipPath = `inset(0 0 0 ${pct}%)`;
+    compareDivider.style.left = `${pct}%`;
+    compareDivider.style.display = 'flex';
   }
 
-  function updateCompareOffsetUI() {
-    const frames = Math.round(cmp.offsetSec * (state.meta.fps || 30));
-    if (Math.abs(cmp.offsetSec) < 1e-4) {
-      btnOffsetReset.style.display = 'none';
-    } else {
-      btnOffsetReset.style.display = 'inline-flex';
-      btnOffsetReset.textContent = `${frames > 0 ? '+' : ''}${frames}f`;
-    }
-  }
+  function updateCompareOffsetUI() {}
 
   function syncCompareTime(force = false) {
     if (!cmp.sid || comparePlayer.style.display === 'none') return;
@@ -176,7 +156,12 @@ export function createCompareController({
     compareHud.classList.add('active');
     btnCompare.classList.add('btn-compare-active');
     compareBtnLabel.textContent = t('comparing');
-    compareTagB.textContent = t('compareB', cmp.name);
+    if (compareTagA) {
+      compareTagA.textContent = t('compareA');
+      compareTagA.title = t('compareATitle', state.meta?.name || '');
+    }
+    compareTagB.textContent = t('compareB');
+    compareTagB.title = t('compareBTitle', cmp.name);
     comparePlayer.playbackRate = player.playbackRate || 1;
     updateCompareClip();
     comparePlayer.onloadedmetadata = () => {
@@ -230,26 +215,6 @@ export function createCompareController({
     onCompareVisualChange({ pinsChanged: false });
   }
 
-  btnCompareDiff.onclick = (e) => {
-    e.stopPropagation();
-    cmp.diffMode = !cmp.diffMode;
-    updateCompareClip();
-    showToast(cmp.diffMode ? t('compareDiffOn') : t('compareDiffOff'));
-  };
-  btnOffsetMinus.onclick = (e) => {
-    e.stopPropagation();
-    stepCompareOffset(e.shiftKey ? -0.5 : -1 / (state.meta.fps || 30));
-  };
-  btnOffsetPlus.onclick = (e) => {
-    e.stopPropagation();
-    stepCompareOffset(e.shiftKey ? 0.5 : 1 / (state.meta.fps || 30));
-  };
-  btnOffsetReset.onclick = (e) => {
-    e.stopPropagation();
-    cmp.offsetSec = 0;
-    updateCompareOffsetUI();
-    syncCompareTime(true);
-  };
   btnCompare.onclick = () => {
     if (cmp.sid) {
       exitCompareMode();

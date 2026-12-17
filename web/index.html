@@ -116,13 +116,9 @@
         <video id="player" preload="auto" playsinline></video>
         <video id="comparePlayer" preload="auto" muted playsinline></video>
         <div class="compare-hud" id="compareHud">
-          <span class="compare-tag left" id="compareTagA">A · 当前</span>
+          <span class="compare-tag left" id="compareTagA" title="A">A</span>
           <span class="compare-tag right">
-            <span id="compareTagB" style="overflow:hidden;text-overflow:ellipsis;">B · 对比</span>
-            <button class="compare-close" id="btnCompareDiff" title="像素差异高亮 (Diff)">Δ</button>
-            <button class="compare-close" id="btnOffsetMinus" title="B 版时间偏移 -1 帧（按住 Shift -0.5s）">−</button>
-            <button class="compare-close" id="btnOffsetReset" style="display:none;color:#93c5fd;font-size:10.5px;" title="点击归零时间偏移">0f</button>
-            <button class="compare-close" id="btnOffsetPlus" title="B 版时间偏移 +1 帧（按住 Shift +0.5s）">+</button>
+            <span id="compareTagB" style="overflow:hidden;text-overflow:ellipsis;" title="B">B</span>
             <button class="compare-close" id="btnExitCompare" title="退出对比 (Esc)">×</button>
           </span>
           <div class="compare-divider" id="compareDivider" role="slider" tabindex="0" aria-label="A/B 对比分割线">
@@ -183,6 +179,7 @@
   </section>
 
   <aside class="rail">
+    <div class="release-banner" id="releaseBanner"></div>
     <div class="ffmpeg-banner" id="ffmpegBanner"></div>
     <div class="corrupt-banner" id="corruptBanner"></div>
     <div class="parent-review-banner" id="parentReviewBanner"></div>

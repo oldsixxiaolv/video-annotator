@@ -218,7 +218,7 @@ class CdpClient {
 }
 
 /** Boot real `sidecars/workbench/main.mjs` in a child Node process using a tiny in-memory `sidecar_sdk` shim. */
-async function startRealSidecar(dataDir, workspaceDir, uiToken = '') {
+async function startRealSidecar(dataDir, workspaceDir, uiToken = '', extraEnv = {}) {
   const sdkShimSource = `
     import http from 'node:http';
     export class Response {
@@ -317,6 +317,7 @@ async function startRealSidecar(dataDir, workspaceDir, uiToken = '') {
         VIDEO_ANNOTATOR_DATA_DIR: dataDir,
         VA_E2E_WS_URI: pathToFileURL(workspaceDir).href,
         ANTIGRAVITY_SIDECAR_UI_TOKEN: uiToken,
+        ...extraEnv,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     }
@@ -424,7 +425,23 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
   let sidecar = null;
   let chrome = null;
   let cdp = null;
+  let mockReleaseSrv = null;
+  let mockReleaseHits = 0;
   try {
+    mockReleaseSrv = http.createServer((_req, res) => {
+      mockReleaseHits += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          version: '9.9.9',
+          published_at: '2026-12-17T00:00:00Z',
+          release_url: 'https://github.com/oldsixxiaolv/video-annotator/releases/tag/v9.9.9',
+          notes: { zh: '修复并升级测试版', en: 'Test release highlights' },
+        })
+      );
+    });
+    await new Promise((r) => mockReleaseSrv.listen(0, '127.0.0.1', r));
+    const mockReleaseUrl = `http://127.0.0.1:${mockReleaseSrv.address().port}/latest.json`;
     // 1. Generate odd-dimension MP4 (321x181 -> browser_native=false -> forces REAL MSE transcode Level 4.1!)
     //    and a long-filename B clip for A/B split overflow verification.
     const mseClip = join(dir, 'odd_mse_source.mp4');
@@ -456,7 +473,7 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     await reg.registerVideo(mseClip, { conversationId: 'e2e-conv' });
 
     // 2. Boot REAL Sidecar + REAL Headless Chromium
-    sidecar = await startRealSidecar(dataDir, dir);
+    sidecar = await startRealSidecar(dataDir, dir, '', { VIDEO_ANNOTATOR_RELEASE_CHECK_URL: mockReleaseUrl });
     chrome = await launchHeadlessChrome(chromeBin, profileDir);
     cdp = await CdpClient.connect(chrome.wsUrl);
 
@@ -587,6 +604,42 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     );
     assert.deepEqual(exportGuardOk, { isOpen: true, stillPaused: true, closedByEsc: true });
 
+    // 5b. Read-only Release Check on Refresh: zero hits on boot, clicking #btnRefresh reveals #releaseBanner
+    assert.equal(mockReleaseHits, 0, 'must NOT call release check automatically on boot');
+    assert.equal(await cdp.eval(`document.getElementById('releaseBanner').classList.contains('visible')`, sessionId), false);
+    await cdp.eval(`document.getElementById('btnRefresh').click()`, sessionId);
+    const relBannerState = await waitUntil(
+      () =>
+        cdp.eval(
+          `(() => {
+            const b = document.getElementById('releaseBanner');
+            if (!b || !b.classList.contains('visible')) return null;
+            return { text: b.textContent || '', btnCount: b.querySelectorAll('button, a').length };
+          })()`,
+          sessionId
+        ),
+      6000,
+      '#releaseBanner visible after clicking Refresh'
+    );
+    assert.equal(mockReleaseHits, 1, 'clicking Refresh must trigger exactly 1 release check');
+    assert.ok(relBannerState.text.includes('9.9.9'), `expected v9.9.9 in release banner: ${relBannerState.text}`);
+    assert.ok(relBannerState.btnCount >= 4);
+    // Toggle release notes inline and dismiss with Later
+    const relInteract = await cdp.eval(
+      `(() => {
+        const b = document.getElementById('releaseBanner');
+        const btns = Array.from(b.querySelectorAll('button'));
+        btns[1].click(); // Notes
+        const notesTxt = b.querySelector('.release-notes-box')?.textContent || '';
+        const btnsAfter = Array.from(b.querySelectorAll('button'));
+        btnsAfter[2].click(); // Later
+        return { notesTxt, hiddenAfterLater: !b.classList.contains('visible') };
+      })()`,
+      sessionId
+    );
+    assert.ok(relInteract.notesTxt.length > 0, 'Notes button must expand release notes');
+    assert.equal(relInteract.hiddenAfterLater, true, 'Later button must hide release banner');
+
     // 6. Resize to 340px narrow Sidecar + open long-filename A/B compare -> verify ZERO clipped buttons!
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 340, height: 760, deviceScaleFactor: 1, mobile: false }, sessionId);
     await cdp.eval(`window.__va.activateSession({ videoPath: ${JSON.stringify(longCompareClip)}, forCompare: true })`, sessionId);
@@ -598,23 +651,32 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
             if (!hud || !hud.classList.contains('active')) return null;
             const sendRect = document.getElementById('btnSendToAI').getBoundingClientRect();
             const tagBox = document.querySelector('.compare-tag.right').getBoundingClientRect();
-            const btns = ['btnCompareDiff', 'btnOffsetMinus', 'btnOffsetPlus', 'btnExitCompare'].map((id) => {
+            const btns = ['btnExitCompare'].map((id) => {
               const r = document.getElementById(id).getBoundingClientRect();
               return { id, w: r.width, h: r.height, right: r.right, insideTag: r.right <= tagBox.right + 1.5 };
             });
-            return { sendRight: sendRect.right, sendW: sendRect.width, tagRight: tagBox.right, btns };
+            return {
+              sendRight: sendRect.right,
+              sendW: sendRect.width,
+              tagRight: tagBox.right,
+              tagAText: document.getElementById('compareTagA').textContent.trim(),
+              tagBText: document.getElementById('compareTagB').textContent.trim(),
+              btns,
+            };
           })()`,
           sessionId
         ),
       6000,
       '340px A/B compare layout'
     );
+    assert.equal(narrowAudit.tagAText, 'A');
+    assert.equal(narrowAudit.tagBText, 'B');
     assert.ok(narrowAudit.sendW > 20 && narrowAudit.sendRight <= 341, `Send to AI clipped at 340px: ${JSON.stringify(narrowAudit)}`);
     for (const b of narrowAudit.btns) {
       assert.ok(b.w > 6 && b.h > 6 && b.insideTag && b.right <= 341, `A/B toolbar button clipped: ${JSON.stringify(b)}`);
     }
 
-    // 7. Real mouse drag on #compareDivider + real mouse click on #btnCompareDiff & #btnExitCompare
+    // 7. Real mouse drag on #compareDivider + real mouse click on #btnExitCompare
     //    (catches any z-index occlusion by #overlay canvas!)
     const divRect = await cdp.eval(
       `(() => {
@@ -632,28 +694,22 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
 
     const exitCenter = await cdp.eval(
       `(() => {
-        const d = document.getElementById('btnCompareDiff').getBoundingClientRect();
         const x = document.getElementById('btnExitCompare').getBoundingClientRect();
-        return { dx: Math.round(d.left + d.width / 2), dy: Math.round(d.top + d.height / 2), xx: Math.round(x.left + x.width / 2), xy: Math.round(x.top + x.height / 2) };
+        return { xx: Math.round(x.left + x.width / 2), xy: Math.round(x.top + x.height / 2) };
       })()`,
       sessionId
     );
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: exitCenter.dx, y: exitCenter.dy, button: 'left', clickCount: 1 }, sessionId);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: exitCenter.dx, y: exitCenter.dy, button: 'left', clickCount: 1 }, sessionId);
-    assert.equal(await cdp.eval(`window.__va.cmp.diffMode`, sessionId), true, 'real mouse click on btnCompareDiff must toggle diffMode');
-
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: exitCenter.xx, y: exitCenter.xy, button: 'left', clickCount: 1 }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: exitCenter.xx, y: exitCenter.xy, button: 'left', clickCount: 1 }, sessionId);
     const exitedOk = await cdp.eval(
       `({
         hudActive: document.getElementById('compareHud').classList.contains('active'),
         cmpSid: window.__va.cmp.sid,
-        cmpDiff: window.__va.cmp.diffMode,
         cmpOffset: window.__va.cmp.offsetSec,
       })`,
       sessionId
     );
-    assert.deepEqual(exitedOk, { hudActive: false, cmpSid: null, cmpDiff: false, cmpOffset: 0 });
+    assert.deepEqual(exitedOk, { hudActive: false, cmpSid: null, cmpOffset: 0 });
 
     // 8. Phase 3 E2E: 1-click Built-in Demo in Video Picker -> auto A/B compare + 2 AI diff red boxes + timeline diff segment
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -976,6 +1032,9 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     assert.deepEqual(uncaught, [], `Uncaught browser JS exceptions: ${JSON.stringify(uncaught)}`);
   } finally {
     if (cdp) cdp.close();
+    if (mockReleaseSrv) {
+      try { mockReleaseSrv.close(); } catch {}
+    }
     killChildTree(chrome?.child);
     killChildTree(sidecar?.child);
     if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;

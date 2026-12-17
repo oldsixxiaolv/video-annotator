@@ -1200,7 +1200,7 @@ test('22. 10-round deep-elevation suite: exact frame lock, pinned FFmpeg SHA-512
       readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8'),
       ...jsFiles.map((f) => readFileSync(join(jsDir, f), 'utf-8')),
     ].join('\n');
-    for (const id of ['btnLoopRange', 'btnCompareDiff', 'btnOffsetMinus', 'btnOffsetPlus', 'hitTestDraftShape', 'hitTestSavedAnnotation']) {
+    for (const id of ['btnLoopRange', 'btnExitCompare', 'hitTestDraftShape', 'hitTestSavedAnnotation']) {
       assert.ok(webAll.includes(id), `web/ missing ${id}`);
     }
   } finally {
@@ -4081,6 +4081,120 @@ test('37. CLI setup honors CODEX_HOME & CLAUDE_CONFIG_DIR and never prints REFUS
     );
     assert.ok(!un.stdout.includes('REFUSE'), `uninstall must not print REFUSE:\n${un.stdout}`);
   } finally {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});
+
+test('38. Read-only Refresh release checker (semver, latest.json + GitHub API fallback, URL guard, live /api/check-release)', async () => {
+  const { compareSemver, checkLatestRelease, getLocalVersion, RELEASE_PAGE_URL } = await import(
+    '../lib/version_check.mjs'
+  );
+  const { startStandaloneWorkbench } = await import('../lib/workbench_server.mjs');
+
+  // 1. Semver ordering
+  assert.equal(compareSemver('0.9.8', '0.9.7'), 1);
+  assert.equal(compareSemver('v1.0.0', '0.9.9'), 1);
+  assert.equal(compareSemver('0.9.7', '0.9.7'), 0);
+  assert.equal(compareSemver('0.9.6', '0.9.7'), -1);
+  assert.equal(compareSemver('0.9.8', '0.9.8-beta.1'), 1);
+  assert.equal(compareSemver('0.9.8-beta.1', '0.9.8'), -1);
+
+  // 2. Local mock server testing latest.json + untrusted URL sanitization + GitHub Releases API fallback
+  let mode = 'latest_json';
+  const mockSrv = http.createServer((req, res) => {
+    if (mode === 'latest_json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          version: '9.9.9',
+          published_at: '2026-12-17T00:00:00Z',
+          release_url: 'https://evil.example/hijack',
+          notes: { zh: '中文更新日志', en: 'English release notes' },
+        })
+      );
+      return;
+    }
+    if (mode === 'gh_api') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          tag_name: 'v9.9.10',
+          html_url: 'https://github.com/oldsixxiaolv/video-annotator/releases/tag/v9.9.10',
+          published_at: '2026-12-18T00:00:00Z',
+          body: '### English\n- New feature\n\n### 中文\n- 新功能',
+        })
+      );
+      return;
+    }
+    res.writeHead(500);
+    res.end('down');
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), 'va-relcheck-'));
+  const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  const prevNoOpen = process.env.VIDEO_ANNOTATOR_NO_OPEN;
+  const prevRelUrl = process.env.VIDEO_ANNOTATOR_RELEASE_CHECK_URL;
+  let wb = null;
+  try {
+    await new Promise((r) => mockSrv.listen(0, '127.0.0.1', r));
+    const mockUrl = `http://127.0.0.1:${mockSrv.address().port}/latest.json`;
+
+    const r1 = await checkLatestRelease({ currentVersion: '0.9.7', latestJsonUrl: mockUrl });
+    assert.equal(r1.ok, true);
+    assert.equal(r1.update_available, true);
+    assert.equal(r1.latest_version, '9.9.9');
+    assert.equal(r1.release_url, RELEASE_PAGE_URL, 'untrusted release_url must fall back to official GitHub releases URL');
+    assert.equal(r1.notes.zh, '中文更新日志');
+    assert.equal(r1.notes.en, 'English release notes');
+
+    const rSame = await checkLatestRelease({ currentVersion: '9.9.9', latestJsonUrl: mockUrl });
+    assert.equal(rSame.ok, true);
+    assert.equal(rSame.update_available, false);
+
+    mode = 'gh_api';
+    const r2 = await checkLatestRelease({ currentVersion: '0.9.7', latestJsonUrl: mockUrl });
+    assert.equal(r2.ok, true);
+    assert.equal(r2.latest_version, '9.9.10');
+    assert.equal(r2.release_url, 'https://github.com/oldsixxiaolv/video-annotator/releases/tag/v9.9.10');
+    assert.equal(r2.notes.zh, '- 新功能');
+    assert.equal(r2.notes.en, '- New feature');
+
+    mode = 'error';
+    const rErr = await checkLatestRelease({ currentVersion: '0.9.7', latestJsonUrl: mockUrl });
+    assert.equal(rErr.ok, false);
+    assert.equal(rErr.update_available, false);
+
+    // 3. Live GET /api/check-release through startStandaloneWorkbench
+    mode = 'latest_json';
+    process.env.VIDEO_ANNOTATOR_DATA_DIR = join(dir, 'data');
+    process.env.VIDEO_ANNOTATOR_NO_OPEN = '1';
+    process.env.VIDEO_ANNOTATOR_RELEASE_CHECK_URL = mockUrl;
+    wb = await startStandaloneWorkbench({ openBrowser: false });
+    const apiRes = await fetch(`${wb.baseUrl}/api/check-release`, {
+      headers: { 'X-Sidecar-Token': wb.token },
+    });
+    assert.equal(apiRes.status, 200);
+    const apiBody = await apiRes.json();
+    assert.equal(apiBody.ok, true);
+    assert.equal(apiBody.current_version, getLocalVersion());
+    assert.equal(apiBody.latest_version, '9.9.9');
+    assert.equal(apiBody.update_available, true);
+
+    // 4. Strictly read-only & user-initiated security guards
+    const vcSrc = readFileSync(join(REPO_ROOT, 'lib', 'version_check.mjs'), 'utf8');
+    assert.ok(!/writeFileSync|unlinkSync|renameSync|apply_update/i.test(vcSrc), 'version_check.mjs must remain strictly read-only');
+    const appSrc = readFileSync(join(REPO_ROOT, 'web', 'js', 'app.js'), 'utf8');
+    const bootMatch = appSrc.match(/async function boot\([\s\S]*?\n\}/);
+    assert.ok(bootMatch && !bootMatch[0].includes('checkLatestRelease'), 'boot() must never auto-check releases on startup');
+  } finally {
+    if (wb) await wb.close();
+    try { mockSrv.close(); } catch {}
+    if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
+    if (prevNoOpen === undefined) delete process.env.VIDEO_ANNOTATOR_NO_OPEN;
+    else process.env.VIDEO_ANNOTATOR_NO_OPEN = prevNoOpen;
+    if (prevRelUrl === undefined) delete process.env.VIDEO_ANNOTATOR_RELEASE_CHECK_URL;
+    else process.env.VIDEO_ANNOTATOR_RELEASE_CHECK_URL = prevRelUrl;
     try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
   }
 });

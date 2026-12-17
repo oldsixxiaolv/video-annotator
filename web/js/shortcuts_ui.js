@@ -13,6 +13,7 @@ export function createShortcutsController({
   showToast,
   isFinderBusy,
   renderFfmpegBanner,
+  renderReleaseBanner,
   timelineUi,
   canvasEditor,
   annotationsUi,
@@ -75,11 +76,9 @@ export function createShortcutsController({
     dom.btnShortcuts.title = t('shortcutsBtnTitle');
     annotationsUi.updateSendButtonUI();
     dom.compareTagA.textContent = t('compareA');
-    if (cmp.sid) dom.compareTagB.textContent = t('compareB', cmp.name);
-    dom.btnCompareDiff.title = t('compareDiffTitle');
-    dom.btnOffsetMinus.title = t('compareOffsetMinusTitle');
-    dom.btnOffsetPlus.title = t('compareOffsetPlusTitle');
-    dom.btnOffsetReset.title = t('compareOffsetResetTitle');
+    dom.compareTagA.title = t('compareATitle', state.meta?.name || '');
+    dom.compareTagB.textContent = t('compareB');
+    dom.compareTagB.title = t('compareBTitle', cmp.sid ? cmp.name : '');
     dom.btnExitCompare.title = t('exitCompareTitle');
     dom.btnLoopRange.title = t('loopRangeTitle');
     document.getElementById('btnPrevFrame').title = t('prevFrameTitle');
@@ -120,6 +119,7 @@ export function createShortcutsController({
     dom.btnLoadPath.textContent = t('open');
     renderShortcutsModal();
     renderFfmpegBanner();
+    renderReleaseBanner?.();
     timelineUi.invalidateTimelineText('frame');
     canvasEditor.invalidateOverlay();
     renderAll();

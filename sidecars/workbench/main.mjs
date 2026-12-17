@@ -74,6 +74,7 @@ app.api('/api/qc', async (data) => toSidecarResponse(await core.handlers.runQc(d
 app.api('/api/load-demo', async (data) => toSidecarResponse(await core.handlers.loadDemo(data)), 'POST');
 app.api('/api/video-diff', async (data) => toSidecarResponse(await core.handlers.videoDiff(data)), 'POST');
 app.api('/api/upload-ref-image', async (data) => toSidecarResponse(await core.handlers.uploadRefImage(data)), 'POST');
+app.api('/api/check-release', async () => toSidecarResponse(await core.handlers.checkRelease()), 'GET');
 
 const server = await app.run();
 server.timeout = 0;
