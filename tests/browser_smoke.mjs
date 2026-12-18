@@ -573,6 +573,11 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
       return items.find((a) => a.text === 'E2E arrow note') || null;
     }, 6000, 'arrow annotation persisted on disk');
     assert.ok(arrowItem.arrow && Math.hypot(arrowItem.arrow.x2 - arrowItem.arrow.x1, arrowItem.arrow.y2 - arrowItem.arrow.y1) > 0.2, `expected drawn arrow persisted, got ${JSON.stringify(arrowItem.arrow)}`);
+    await waitUntil(
+      () => cdp.eval(`document.getElementById('commentInput').value === '' && document.getElementById('btnClearSelection').style.display === 'none'`, sessionId),
+      4000,
+      'browser UI finished clearing step 4b submit draft'
+    );
 
     const loopToggleOk = await cdp.eval(
       `(() => {
@@ -604,9 +609,25 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     assert.ok(zoomAndUndoOk.zoomedLabel.endsWith('×'), `expected zoom cycle label, got ${JSON.stringify(zoomAndUndoOk)}`);
 
     await cdp.eval(`document.getElementById('btnToolBox').click()`, sessionId);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', clickCount: 1 }, sessionId);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x2, y: y2, buttons: 1 }, sessionId);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 }, sessionId);
+    const freshRect = await cdp.eval(
+      `(() => {
+        const r = document.getElementById('overlay').getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      })()`,
+      sessionId
+    );
+    const ux1 = Math.round(freshRect.x + freshRect.w * 0.2);
+    const uy1 = Math.round(freshRect.y + freshRect.h * 0.2);
+    const ux2 = Math.round(freshRect.x + freshRect.w * 0.65);
+    const uy2 = Math.round(freshRect.y + freshRect.h * 0.65);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: ux1, y: uy1, button: 'left', clickCount: 1 }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ux2, y: uy2, buttons: 1 }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: ux2, y: uy2, button: 'left', clickCount: 1 }, sessionId);
+    await waitUntil(
+      () => cdp.eval(`document.getElementById('btnClearSelection').style.display !== 'none'`, sessionId),
+      4000,
+      'step 4c draft box visible before Ctrl+Z'
+    );
     const undoRes = await cdp.eval(
       `(() => {
         const clearBtn = document.getElementById('btnClearSelection');
