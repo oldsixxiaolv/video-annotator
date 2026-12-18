@@ -4,6 +4,7 @@
  * Replaces unstructured prose rules with hard, zero-dependency checks run in CI.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -93,6 +94,15 @@ try {
         `docs/playground/js/${f} is out of sync with web/js/${f} — run: node scripts/sync_docs_playground.mjs`
       );
     }
+    const sha256File = (absPath) => createHash('sha256').update(readFileSync(absPath)).digest('hex');
+    for (const sample of ['demo-v1.mp4', 'demo-v2.mp4']) {
+      const srcSample = join(REPO_ROOT, 'samples', sample);
+      const dstSample = join(pgDir, 'samples', sample);
+      check(
+        existsSync(srcSample) && existsSync(dstSample) && sha256File(dstSample) === sha256File(srcSample),
+        `docs/playground/samples/${sample} SHA-256 is out of sync with samples/${sample} — run: node scripts/sync_docs_playground.mjs`
+      );
+    }
   }
 } catch (err) {
   errors.push(`Web asset contract check failed: ${err?.message || err}`);
@@ -114,6 +124,47 @@ const manifests = [
 ];
 for (const [label, ver] of manifests) {
   check(ver === pkg.version, `Version drift: ${label} has '${ver}', expected '${pkg.version}'`);
+}
+if (existsSync(join(REPO_ROOT, 'docs/index.html'))) {
+  const docsIdx = readFileSync(join(REPO_ROOT, 'docs/index.html'), 'utf8');
+  const pillMatch = docsIdx.match(/class="ver-pill">v([^<]+)</);
+  check(
+    pillMatch?.[1] === pkg.version,
+    `Version drift: docs/index.html ver-pill has '${pillMatch?.[1] || 'missing'}', expected '${pkg.version}'`
+  );
+}
+if (existsSync(join(REPO_ROOT, 'docs/playground/playground-shim.js'))) {
+  const shimSrc = readFileSync(join(REPO_ROOT, 'docs/playground/playground-shim.js'), 'utf8');
+  const curMatch = shimSrc.match(/current_version:\s*'([^']+)'/);
+  const latMatch = shimSrc.match(/latest_version:\s*'([^']+)'/);
+  check(
+    curMatch?.[1] === pkg.version,
+    `Version drift: docs/playground/playground-shim.js current_version has '${curMatch?.[1] || 'missing'}', expected '${pkg.version}'`
+  );
+  check(
+    latMatch?.[1] === pkg.version,
+    `Version drift: docs/playground/playground-shim.js latest_version has '${latMatch?.[1] || 'missing'}', expected '${pkg.version}'`
+  );
+}
+for (const docHtmlRel of ['docs/index.html', 'docs/install.html']) {
+  const docAbs = join(REPO_ROOT, docHtmlRel);
+  if (!existsSync(docAbs)) continue;
+  const docHtml = readFileSync(docAbs, 'utf8');
+  let scriptIdx = 0;
+  for (const m of docHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    const attrs = m[1] || '';
+    const body = m[2] || '';
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    const typeMatch = attrs.match(/\btype\s*=\s*["']([^"']+)["']/i);
+    if (typeMatch && !/^(?:text|application)\/(?:javascript|ecmascript)$/i.test(typeMatch[1].trim())) continue;
+    if (!body.trim()) continue;
+    scriptIdx += 1;
+    try {
+      new vm.Script(body, { filename: `${docHtmlRel}#script-${scriptIdx}` });
+    } catch (err) {
+      errors.push(`Inline script syntax error in ${docHtmlRel}#script-${scriptIdx}: ${err?.message || err}`);
+    }
+  }
 }
 const serverJson = readJson('server.json');
 check(pkg.mcpName === serverJson.name, `mcpName mismatch: package.json='${pkg.mcpName}' vs server.json='${serverJson.name}'`);

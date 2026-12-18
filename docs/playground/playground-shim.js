@@ -73,6 +73,7 @@
 
   // ── In-Memory Session Store ───────────────────────────────────────
   let revCounter = 1;
+  let refUploadSeq = 0;
   let activeMainSid = 'demo-v2';
   let lastSubmittedPrompt = '';
   const sessions = new Map();
@@ -178,11 +179,9 @@
         const hasAudio =
           typeof v.mozHasAudio === 'boolean'
             ? v.mozHasAudio
-            : typeof v.webkitAudioDecodedByteCount === 'number'
-              ? true
-              : v.audioTracks
-                ? v.audioTracks.length > 0
-                : true;
+            : v.audioTracks
+              ? v.audioTracks.length > 0
+              : null;
         finish({
           width: v.videoWidth || 1280,
           height: v.videoHeight || 720,
@@ -378,19 +377,22 @@
 
   // ── Helper Formatters (SRT / EDL / FCPXML / Markdown) ────────────
   function fmtTc(sec) {
-    const s = Math.max(0, Number(sec) || 0);
-    const mm = Math.floor(s / 60);
-    const ss = Math.floor(s % 60);
-    const ms = Math.round((s - Math.floor(s)) * 1000);
+    const totalMs = Math.round(Math.max(0, Number(sec) || 0) * 1000);
+    const ms = totalMs % 1000;
+    const totalS = Math.floor(totalMs / 1000);
+    const ss = totalS % 60;
+    const mm = Math.floor(totalS / 60);
     return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
   }
 
   function fmtSrt(sec) {
-    const s = Math.max(0, Number(sec) || 0);
-    const hh = Math.floor(s / 3600);
-    const mm = Math.floor((s % 3600) / 60);
-    const ss = Math.floor(s % 60);
-    const ms = Math.round((s - Math.floor(s)) * 1000);
+    const totalMs = Math.round(Math.max(0, Number(sec) || 0) * 1000);
+    const ms = totalMs % 1000;
+    const totalS = Math.floor(totalMs / 1000);
+    const ss = totalS % 60;
+    const totalM = Math.floor(totalS / 60);
+    const mm = totalM % 60;
+    const hh = Math.floor(totalM / 60);
     return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
   }
 
@@ -496,15 +498,26 @@
       v.playsInline = true;
       v.preload = 'auto';
       v.crossOrigin = 'anonymous';
-      const timer = setTimeout(() => reject(new Error('video load timeout')), 8000);
-      v.onloadeddata = () => {
+      let settled = false;
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
+        v.onloadeddata = null;
+        v.onerror = null;
+        disposeOffscreen(v);
+        reject(err);
+      };
+      const timer = setTimeout(() => fail(new Error('video load timeout')), 8000);
+      v.onloadeddata = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        v.onloadeddata = null;
+        v.onerror = null;
         resolve(v);
       };
-      v.onerror = () => {
-        clearTimeout(timer);
-        reject(new Error('video decode failed'));
-      };
+      v.onerror = () => fail(new Error('video decode failed'));
       v.src = url;
     });
   }
@@ -649,7 +662,14 @@
 
     let vMain = null, vCmp = null;
     try {
-      [vMain, vCmp] = await Promise.all([loadOffscreenVideo(mainEntry.mediaUrl), loadOffscreenVideo(cmpEntry.mediaUrl)]);
+      const [rMain, rCmp] = await Promise.allSettled([
+        loadOffscreenVideo(mainEntry.mediaUrl),
+        loadOffscreenVideo(cmpEntry.mediaUrl),
+      ]);
+      if (rMain.status === 'fulfilled') vMain = rMain.value;
+      if (rCmp.status === 'fulfilled') vCmp = rCmp.value;
+      if (rMain.status !== 'fulfilled') throw rMain.reason;
+      if (rCmp.status !== 'fulfilled') throw rCmp.reason;
       const dur = Math.max(0.5, Math.min(vMain.duration || mainEntry.meta.duration || 3, 60));
       const fps = mainEntry.meta.fps || 30;
       const sampleCount = Math.min(12, Math.max(6, Math.ceil(dur * 2)));
@@ -783,6 +803,9 @@
       disposeOffscreen(v);
     }
 
+    if (entry.file && entry.meta.has_audio === null) {
+      await computeBrowserWaveform(entry);
+    }
     const report = {
       ok: true,
       analyzed_at: new Date().toISOString(),
@@ -795,9 +818,9 @@
         freeze_frames: freezeCount,
         silence_gaps: 0,
         scene_cuts: scenes.length,
-        loudness_status: entry.meta.has_audio ? 'ok' : 'no_audio',
-        loudness_lufs: entry.meta.has_audio ? -16.0 : null,
-        true_peak_dbtp: entry.meta.has_audio ? -1.5 : null,
+        loudness_status: entry.meta.has_audio === true ? 'unavailable' : 'no_audio',
+        loudness_lufs: null,
+        true_peak_dbtp: null,
       },
       scenes,
       issues,
@@ -806,20 +829,22 @@
     return report;
   }
 
+  const MAX_WAVEFORM_DECODE_BYTES = 64 * 1024 * 1024;
   async function computeBrowserWaveform(entry) {
     if (waveformCache.has(entry.session_id)) return waveformCache.get(entry.session_id);
-    if (!entry.meta.has_audio || !entry.file) {
+    if (entry.meta.has_audio === false || !entry.file || entry.file.size > MAX_WAVEFORM_DECODE_BYTES) {
       const empty = { has_audio: false, peaks: [], ceiling_ratio: 0, detailRate: 0, detailB64: '' };
       waveformCache.set(entry.session_id, empty);
       return empty;
     }
+    let ac = null;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) throw new Error('no AudioContext');
-      const ac = new AC();
+      ac = new AC();
       const buf = await entry.file.arrayBuffer();
-      const decoded = await ac.decodeAudioData(buf.slice(0));
-      try { ac.close(); } catch {}
+      const decoded = await ac.decodeAudioData(buf);
+      entry.meta.has_audio = true;
       const ch = decoded.getChannelData(0);
       const bucketCount = 600;
       const step = Math.max(1, Math.floor(ch.length / bucketCount));
@@ -863,9 +888,14 @@
       waveformCache.set(entry.session_id, out);
       return out;
     } catch {
+      if (entry.meta.has_audio === null) entry.meta.has_audio = false;
       const empty = { has_audio: false, peaks: [], ceiling_ratio: 0, detailRate: 0, detailB64: '' };
       waveformCache.set(entry.session_id, empty);
       return empty;
+    } finally {
+      if (ac) {
+        try { ac.close(); } catch {}
+      }
     }
   }
 
@@ -1172,7 +1202,8 @@
     if (route === '/api/upload-ref-image' && method === 'POST') {
       const body = await readReqJson(init);
       const sid = body.sid || activeMainSid;
-      const fname = String(body.filename || `ref-${Date.now()}.png`).replace(/[^A-Za-z0-9_.-]/g, '_');
+      const rawName = String(body.filename || 'ref.png').replace(/[^A-Za-z0-9_.-]/g, '_') || 'ref.png';
+      const fname = `ref-${Date.now().toString(36)}-${++refUploadSeq}-${rawName}`;
       const dataUrl = String(body.data_url || '');
       if (!dataUrl.startsWith('data:image/')) return jsonResponse({ error: 'Invalid image data' }, 400);
       const mime = dataUrl.slice(5, dataUrl.indexOf(';')) || 'image/png';
@@ -1234,8 +1265,8 @@
     if (route === '/api/check-release' && method === 'GET') {
       return jsonResponse({
         ok: true,
-        current_version: '1.0.0',
-        latest_version: '1.0.0',
+        current_version: '1.1.0',
+        latest_version: '1.1.0',
         update_available: false,
         release_url: 'https://github.com/oldsixxiaolv/video-annotator/releases/latest',
         published_at: '',

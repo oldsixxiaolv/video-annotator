@@ -618,6 +618,7 @@ export function createTimelineController({
 
   // Timeline scrubbing
   let scrubbing = false;
+  let scrubPointerId = null;
   function scrubAt(e) {
     const r = timeline.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
@@ -626,21 +627,29 @@ export function createTimelineController({
     state.userViewLock = false;
     seekToTime(win.start + ratio * win.span);
   }
+  function endScrub(e) {
+    if (!scrubbing) return;
+    const pid = scrubPointerId;
+    scrubbing = false;
+    scrubPointerId = null;
+    if (pid !== null) {
+      try { timeline.releasePointerCapture(e?.pointerId ?? pid); } catch {}
+    }
+  }
   timeline.addEventListener('pointerdown', (e) => {
     if (e.target.classList.contains('pin')) return;
     player.pause();
     scrubbing = true;
-    timeline.setPointerCapture(e.pointerId);
+    scrubPointerId = e.pointerId;
+    try { timeline.setPointerCapture(e.pointerId); } catch {}
     scrubAt(e);
   });
   timeline.addEventListener('pointermove', (e) => {
     if (scrubbing) scrubAt(e);
   });
-  timeline.addEventListener('pointerup', (e) => {
-    if (!scrubbing) return;
-    scrubbing = false;
-    try { timeline.releasePointerCapture(e.pointerId); } catch {}
-  });
+  timeline.addEventListener('pointerup', endScrub);
+  timeline.addEventListener('pointercancel', endScrub);
+  timeline.addEventListener('lostpointercapture', endScrub);
 
   // Premiere-style Zoombar pointer interaction
   let zbDrag = null;
@@ -730,6 +739,7 @@ export function createTimelineController({
   }
   zoombar.addEventListener('pointerup', endZoombarDrag);
   zoombar.addEventListener('pointercancel', endZoombarDrag);
+  zoombar.addEventListener('lostpointercapture', endZoombarDrag);
   zoombar.addEventListener('dblclick', (e) => {
     e.preventDefault();
     setTimelineZoom(1, null, 0.5, true, false);

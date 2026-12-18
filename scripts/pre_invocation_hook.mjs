@@ -19,6 +19,28 @@ import {
 import { AnnotationStore, annotationsPathFor } from '../lib/store.mjs';
 
 const MAX_HOOK_PREVIEW = 10;
+const KNOWN_MCP_TOOLS = new Set([
+  'open_video_annotator',
+  'list_annotations',
+  'extract_annotation_frames',
+  'inspect_video_frames',
+  'compare_videos',
+  'update_annotation_status',
+  'export_annotations',
+  'inspect_video_qc',
+]);
+
+function isExtractToolExposed(spec = process.env.VIDEO_ANNOTATOR_MCP_TOOLS) {
+  const clean = String(spec || '').trim().toLowerCase();
+  if (!clean || clean === 'all') return true;
+  if (clean === 'lean') return false;
+  const matched = clean
+    .split(',')
+    .map((s) => s.trim())
+    .filter((t) => KNOWN_MCP_TOOLS.has(t));
+  if (!matched.length) return true;
+  return matched.includes('extract_annotation_frames');
+}
 
 function formatItemLine(idx, item) {
   const t0 = formatTimecode(Number(item.time) || 0);
@@ -57,11 +79,14 @@ function buildSystemMessage(entry, openItems) {
   const count = openItems.length;
   const plural = count === 1 ? 'Comment' : 'Comments';
   const videoName = String(entry.meta?.name || basename(entry.video_path));
+  const inspectInstruction = isExtractToolExposed()
+    ? 'Call `list_annotations` and `extract_annotation_frames` to inspect the exact frames, red boxes, and arrows, '
+    : 'Call `list_annotations` and `inspect_video_frames` (passing the annotated `timestamps` and `crop_box` when present) to inspect the exact frames at 1:1 native resolution, ';
   return (
     `[💬 ${count} ${plural} · ${videoName}]\n` +
     `The user has ${count} open video annotation(s) in Video Annotator for \`${entry.video_path}\`:\n` +
     lines.join('\n') +
-    '\n\nCall `list_annotations` and `extract_annotation_frames` to inspect the exact frames, red boxes, and arrows, ' +
+    `\n\n${inspectInstruction}` +
     'apply the requested changes if asked, and mark completed items `needs_review` via `update_annotation_status` (or pass `parent_video_path` to `open_video_annotator` if you rendered a new revision file).'
   );
 }
@@ -209,7 +234,11 @@ async function handleClaude(payload) {
   }
 
   const fingerprint = computeOpenFingerprint(found.entry.session_id, found.openItems);
-  if (readHookDelivered(dataDir)[dedupKey] === fingerprint) {
+  const delivered = readHookDelivered(dataDir);
+  if (
+    delivered[dedupKey] === fingerprint ||
+    delivered[`mcp_claude:${found.entry.session_id}`] === fingerprint
+  ) {
     writeEmpty();
     return;
   }

@@ -35,6 +35,15 @@ export function createCanvasEditorController({
   } = drawer;
 
   let lastOverlayKey = '';
+  let hoverDrawRaf = null;
+
+  function scheduleHoverDraw() {
+    if (hoverDrawRaf !== null) return;
+    hoverDrawRaf = requestAnimationFrame(() => {
+      hoverDrawRaf = null;
+      if (!state.boxDragging) drawOverlay(false);
+    });
+  }
 
   function invalidateOverlay() {
     lastOverlayKey = '';
@@ -320,15 +329,22 @@ export function createCanvasEditorController({
         showToast(t('eyedropFailed'));
         return;
       }
-      pushUndo();
-      state.draftColorSample = { hex, x: Number(pt.x.toFixed(4)), y: Number(pt.y.toFixed(4)) };
       const curVal = commentInput.value;
+      const snap = captureUndoState();
+      snap.eyedropText = curVal;
+      pushUndo(snap);
+      state.draftColorSample = { hex, x: Number(pt.x.toFixed(4)), y: Number(pt.y.toFixed(4)) };
       commentInput.value = curVal && !/\s$/.test(curVal) ? `${curVal} ${hex} ` : `${curVal}${hex} `;
+      state.lastAutoCommentVal = commentInput.value;
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(hex).catch(() => {});
       updateComposerControls();
       commentInput.focus();
       showToast(t('eyedropPicked', hex));
       return;
+    }
+    if (hoverDrawRaf !== null) {
+      cancelAnimationFrame(hoverDrawRaf);
+      hoverDrawRaf = null;
     }
     state.dragUndoSnap = captureUndoState();
     state.boxDragging = true;
@@ -368,7 +384,7 @@ export function createCanvasEditorController({
       const hit = hitTestDraftShape(cur, currentFrameIndex());
       overlay.style.cursor =
         state.drawTool === 'eyedropper' ? 'copy' : !hit ? 'crosshair' : hit.kind.endsWith('-move') ? 'move' : 'grab';
-      if (state.gridMode === 'auto' && (state.drawTool === 'box' || state.drawTool === 'move')) drawOverlay(false);
+      if (state.gridMode !== 'off' && (state.drawTool === 'box' || state.drawTool === 'move')) scheduleHoverDraw();
       return;
     }
     const mode = state.dragEditMode;
@@ -436,11 +452,43 @@ export function createCanvasEditorController({
   });
 
   overlay.addEventListener('pointerleave', () => {
+    if (hoverDrawRaf !== null) {
+      cancelAnimationFrame(hoverDrawRaf);
+      hoverDrawRaf = null;
+    }
     if (!state.boxDragging && state.hoverOverlayPt) {
       state.hoverOverlayPt = null;
       drawOverlay(true);
     }
   });
+
+  function cancelCanvasDrag(e) {
+    if (!state.boxDragging) return;
+    const preSnap = state.dragUndoSnap;
+    const pid = state.dragPointerId;
+    state.boxDragging = false;
+    state.dragPointerId = null;
+    state.dragUndoSnap = null;
+    state.dragEditMode = null;
+    state.activePenStroke = null;
+    if (pid !== null) {
+      try { overlay.releasePointerCapture(e?.pointerId ?? pid); } catch {}
+    }
+    if (preSnap) {
+      state.draftBox = preSnap.draftBox ? { ...preSnap.draftBox } : null;
+      state.draftBoxFrame = preSnap.draftBoxFrame ?? null;
+      state.draftTargetBox = preSnap.draftTargetBox ? { ...preSnap.draftTargetBox } : null;
+      state.draftTargetBoxFrame = preSnap.draftTargetBoxFrame ?? null;
+      state.draftArrow = preSnap.draftArrow ? { ...preSnap.draftArrow } : null;
+      state.draftArrowFrame = preSnap.draftArrowFrame ?? null;
+      state.draftStrokes = Array.isArray(preSnap.draftStrokes) ? structuredClone(preSnap.draftStrokes) : [];
+      state.draftStrokesFrame = preSnap.draftStrokesFrame ?? null;
+    }
+    updateComposerControls();
+    drawOverlay(true);
+  }
+  overlay.addEventListener('pointercancel', cancelCanvasDrag);
+  overlay.addEventListener('lostpointercapture', cancelCanvasDrag);
 
   overlay.addEventListener('pointerup', (e) => {
     if (!state.boxDragging) return;

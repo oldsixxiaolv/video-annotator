@@ -13,15 +13,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ["20", "22"]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Set up Node.js 20
-        uses: actions/setup-node@v4
+      - name: Set up Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v5
         with:
-          node-version: "20"
+          node-version: ${{ matrix.node }}
 
       - name: Install ffmpeg (Ubuntu)
         if: runner.os == 'Linux'
@@ -39,7 +40,7 @@ jobs:
         run: npm run lint
 
       - name: Run native Node test suite
-        run: node --test tests/video_annotator.test.mjs
+        run: npm test
 
       - name: Run headless browser E2E smoke test
-        run: node --test tests/browser_smoke.mjs
+        run: npm run test:browser

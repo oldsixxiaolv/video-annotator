@@ -197,6 +197,7 @@ const state = {
   draftColorSample: null,
   draftRefImage: null,
   draftRefPreviewUrl: '',
+  lastAutoCommentVal: null,
   qcReport: null,
   qcSid: null,
   qcInFlight: false,
@@ -460,7 +461,11 @@ function hasDirtyDraft() {
   return Boolean(
     commentInput.value.trim() ||
       state.draftBox ||
+      state.draftTargetBox ||
       state.draftArrow ||
+      state.draftStrokes.length ||
+      state.draftColorSample ||
+      state.draftRefImage ||
       state.spanStart !== null ||
       state.editingId !== null
   );
@@ -876,20 +881,49 @@ function captureDraft() {
     draftText: commentInput.value || '',
     draftBox: state.draftBox ? { ...state.draftBox } : null,
     draftBoxFrame: state.draftBoxFrame,
+    draftTargetBox: state.draftTargetBox ? { ...state.draftTargetBox } : null,
+    draftTargetBoxFrame: state.draftTargetBoxFrame,
     draftArrow: state.draftArrow ? { ...state.draftArrow } : null,
     draftArrowFrame: state.draftArrowFrame,
+    draftStrokes: Array.isArray(state.draftStrokes) ? structuredClone(state.draftStrokes) : [],
+    draftStrokesFrame: state.draftStrokesFrame,
+    draftColorSample: state.draftColorSample ? { ...state.draftColorSample } : null,
+    draftRefImage: state.draftRefImage || null,
+    draftRefPreviewUrl: state.draftRefPreviewUrl || '',
     spanStart: state.spanStart,
     spanEnd: state.spanEnd,
   };
 }
 
 function restoreDraft(d) {
-  if (!d || !(d.draftText || d.draftBox || d.draftArrow || d.spanStart !== null)) return;
+  if (
+    !d ||
+    !(
+      d.draftText ||
+      d.draftBox ||
+      d.draftTargetBox ||
+      d.draftArrow ||
+      d.draftStrokes?.length ||
+      d.draftColorSample ||
+      d.draftRefImage ||
+      d.spanStart !== null
+    )
+  ) {
+    return;
+  }
   commentInput.value = d.draftText;
   state.draftBox = d.draftBox;
   state.draftBoxFrame = d.draftBoxFrame;
+  state.draftTargetBox = d.draftTargetBox;
+  state.draftTargetBoxFrame = d.draftTargetBoxFrame;
   state.draftArrow = d.draftArrow;
   state.draftArrowFrame = d.draftArrowFrame;
+  state.draftStrokes = Array.isArray(d.draftStrokes) ? d.draftStrokes : [];
+  state.draftStrokesFrame = d.draftStrokesFrame;
+  state.draftColorSample = d.draftColorSample;
+  state.draftRefImage = d.draftRefImage;
+  state.draftRefPreviewUrl = d.draftRefPreviewUrl;
+  annotationsUi.renderRefPreview();
   state.spanStart = d.spanStart;
   state.spanEnd = d.spanEnd;
   annotationsUi.updateComposerControls();

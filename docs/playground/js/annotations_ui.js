@@ -66,7 +66,29 @@ export function createAnnotationsController({
 
   const undoStack = [];
   const redoStack = [];
+  const sidecarRefBlobUrls = new Set();
   let eyeDropperBusy = false;
+
+  function revokeUnusedRefBlobUrls(forceAll = false) {
+    if (!sidecarRefBlobUrls.size) return;
+    if (forceAll) {
+      for (const u of sidecarRefBlobUrls) {
+        try { URL.revokeObjectURL(u); } catch {}
+      }
+      sidecarRefBlobUrls.clear();
+      return;
+    }
+    const inUse = new Set();
+    if (state.draftRefPreviewUrl) inUse.add(state.draftRefPreviewUrl);
+    for (const s of undoStack) if (s?.draftRefPreviewUrl) inUse.add(s.draftRefPreviewUrl);
+    for (const s of redoStack) if (s?.draftRefPreviewUrl) inUse.add(s.draftRefPreviewUrl);
+    for (const u of Array.from(sidecarRefBlobUrls)) {
+      if (!inUse.has(u)) {
+        try { URL.revokeObjectURL(u); } catch {}
+        sidecarRefBlobUrls.delete(u);
+      }
+    }
+  }
 
   function closeExportMenu() {
     exportMenu.classList.remove('open');
@@ -125,6 +147,7 @@ export function createAnnotationsController({
     undoStack.length = 0;
     redoStack.length = 0;
     state.dragUndoSnap = null;
+    revokeUnusedRefBlobUrls(true);
   }
 
   function renderRefPreview() {
@@ -153,6 +176,7 @@ export function createAnnotationsController({
             .then((b) => {
               if (b && state.draftRefImage === expectedImg) {
                 const objUrl = URL.createObjectURL(b);
+                sidecarRefBlobUrls.add(objUrl);
                 state.draftRefPreviewUrl = objUrl;
                 if (refPreviewThumb) refPreviewThumb.src = objUrl;
               }
@@ -172,28 +196,38 @@ export function createAnnotationsController({
   function clearDraftRefImage() {
     state.draftRefImage = null;
     state.draftRefPreviewUrl = '';
+    revokeUnusedRefBlobUrls(false);
     if (refPreviewRow) refPreviewRow.classList.remove('visible');
     if (refPreviewThumb) refPreviewThumb.src = '';
     if (refPreviewName) refPreviewName.textContent = '';
   }
 
-  function applyHistoryState(snap, labelKey) {
-    const prevAnnJson = JSON.stringify(state.annotations);
-    state.annotations = structuredClone(snap.annotations);
+  function restoreDraftSnapshot(snap) {
+    if (!snap) return;
     state.draftBox = snap.draftBox ? { ...snap.draftBox } : null;
-    state.draftBoxFrame = snap.draftBoxFrame;
+    state.draftBoxFrame = snap.draftBoxFrame ?? null;
     state.draftTargetBox = snap.draftTargetBox ? { ...snap.draftTargetBox } : null;
     state.draftTargetBoxFrame = snap.draftTargetBoxFrame ?? null;
     state.draftArrow = snap.draftArrow ? { ...snap.draftArrow } : null;
-    state.draftArrowFrame = snap.draftArrowFrame;
+    state.draftArrowFrame = snap.draftArrowFrame ?? null;
     state.draftStrokes = Array.isArray(snap.draftStrokes) ? structuredClone(snap.draftStrokes) : [];
     state.draftStrokesFrame = snap.draftStrokesFrame ?? null;
     state.draftColorSample = snap.draftColorSample ? { ...snap.draftColorSample } : null;
     state.draftRefImage = snap.draftRefImage || null;
     state.draftRefPreviewUrl = snap.draftRefPreviewUrl || '';
     renderRefPreview();
-    state.spanStart = snap.spanStart;
-    state.spanEnd = snap.spanEnd;
+    state.spanStart = snap.spanStart ?? null;
+    state.spanEnd = snap.spanEnd ?? null;
+  }
+
+  function applyHistoryState(snap, labelKey) {
+    const prevAnnJson = JSON.stringify(state.annotations);
+    state.annotations = structuredClone(snap.annotations);
+    restoreDraftSnapshot(snap);
+    if (typeof snap.eyedropText === 'string') {
+      commentInput.value = snap.eyedropText;
+      state.lastAutoCommentVal = snap.eyedropText || null;
+    }
     if (state.activeId && !state.annotations.some((a) => a.id === state.activeId)) state.activeId = null;
     if (state.editingId && !state.annotations.some((a) => a.id === state.editingId)) {
       state.editingId = null;
@@ -208,17 +242,23 @@ export function createAnnotationsController({
 
   function performUndo() {
     if (!undoStack.length) return false;
-    redoStack.push(captureUndoState());
+    const target = undoStack.pop();
+    const redoSnap = captureUndoState();
+    if (typeof target.eyedropText === 'string') redoSnap.eyedropText = commentInput.value;
+    redoStack.push(redoSnap);
     if (redoStack.length > MAX_UNDO) redoStack.shift();
-    applyHistoryState(undoStack.pop(), 'undone');
+    applyHistoryState(target, 'undone');
     return true;
   }
 
   function performRedo() {
     if (!redoStack.length) return false;
-    undoStack.push(captureUndoState());
+    const target = redoStack.pop();
+    const undoSnap = captureUndoState();
+    if (typeof target.eyedropText === 'string') undoSnap.eyedropText = commentInput.value;
+    undoStack.push(undoSnap);
     if (undoStack.length > MAX_UNDO) undoStack.shift();
-    applyHistoryState(redoStack.pop(), 'redone');
+    applyHistoryState(target, 'redone');
     return true;
   }
 
@@ -322,7 +362,11 @@ export function createAnnotationsController({
           tag: pa.tag || '',
           text: pa.text || '',
           box: pa.box ? { ...pa.box } : null,
+          target_box: pa.target_box ? { ...pa.target_box } : null,
           arrow: pa.arrow ? { ...pa.arrow } : null,
+          strokes: Array.isArray(pa.strokes) && pa.strokes.length ? structuredClone(pa.strokes) : null,
+          color_sample: pa.color_sample ? { ...pa.color_sample } : null,
+          ref_image: pa.ref_image || null,
           status: 'open',
           resolution_note: '',
           created_at: now,
@@ -871,14 +915,17 @@ export function createAnnotationsController({
   function applySampledColor(hex, pt = null) {
     const cleanHex = String(hex || '').trim().toUpperCase();
     if (!/^#[0-9A-F]{6}$/.test(cleanHex)) return false;
-    pushUndo();
+    const curVal = commentInput.value;
+    const snap = captureUndoState();
+    snap.eyedropText = curVal;
+    pushUndo(snap);
     state.draftColorSample = {
       hex: cleanHex,
       x: pt && Number.isFinite(pt.x) ? Number(pt.x.toFixed(4)) : null,
       y: pt && Number.isFinite(pt.y) ? Number(pt.y.toFixed(4)) : null,
     };
-    const curVal = commentInput.value;
     commentInput.value = curVal && !/\s$/.test(curVal) ? `${curVal} ${cleanHex} ` : `${curVal}${cleanHex} `;
+    state.lastAutoCommentVal = commentInput.value;
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(cleanHex).catch(() => {});
     updateComposerControls();
     commentInput.focus();
@@ -995,8 +1042,20 @@ export function createAnnotationsController({
     if (btnExport.disabled) return;
     closeSendModeMenu();
     const open = !exportMenu.classList.contains('open');
+    exportMenu.style.left = '';
+    exportMenu.style.right = '';
     exportMenu.classList.toggle('open', open);
     btnExport.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      const r = exportMenu.getBoundingClientRect();
+      if (r.left < 6) {
+        exportMenu.style.left = '0';
+        exportMenu.style.right = 'auto';
+      } else if (r.right > window.innerWidth - 6) {
+        exportMenu.style.right = '0';
+        exportMenu.style.left = 'auto';
+      }
+    }
   };
   exportMenu.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-export]');
@@ -1006,7 +1065,10 @@ export function createAnnotationsController({
   document.addEventListener('click', (e) => {
     if (exportMenu.classList.contains('open') && !exportWrap.contains(e.target)) closeExportMenu();
   });
-  commentInput.addEventListener('input', updateComposerControls);
+  commentInput.addEventListener('input', () => {
+    state.lastAutoCommentVal = null;
+    updateComposerControls();
+  });
   commentInput.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -1020,6 +1082,7 @@ export function createAnnotationsController({
     captureUndoState,
     pushUndo,
     clearUndoHistory,
+    restoreDraftSnapshot,
     performUndo,
     performRedo,
     renderRefPreview,

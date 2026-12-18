@@ -147,13 +147,17 @@ export function createShortcutsController({
       return true;
     }
     if (state.boxDragging) {
+      const snap = state.dragUndoSnap;
       state.boxDragging = false;
       state.dragUndoSnap = null;
+      state.dragEditMode = null;
+      state.activePenStroke = null;
       if (state.dragPointerId !== null) {
         try { overlay.releasePointerCapture(state.dragPointerId); } catch {}
         state.dragPointerId = null;
       }
-      canvasEditor.clearShapes();
+      if (snap) annotationsUi.restoreDraftSnapshot(snap);
+      else canvasEditor.clearShapes();
       annotationsUi.updateComposerControls();
       canvasEditor.drawOverlay(true);
       showToast(t('escCancelDrag'));
@@ -219,10 +223,14 @@ export function createShortcutsController({
     const tag = document.activeElement?.tagName || '';
     const isTyping = ['TEXTAREA', 'INPUT', 'SELECT'].includes(tag) || Boolean(document.activeElement?.isContentEditable);
 
+    const allowCommentUndo =
+      document.activeElement === commentInput &&
+      (commentInput.value === '' ||
+        (state.lastAutoCommentVal !== null && commentInput.value === state.lastAutoCommentVal));
     if (
       (e.metaKey || e.ctrlKey) &&
       !e.altKey &&
-      !isTyping &&
+      (!isTyping || allowCommentUndo) &&
       !dom.pickerBackdrop.classList.contains('open') &&
       !dom.shortcutsBackdrop.classList.contains('open')
     ) {

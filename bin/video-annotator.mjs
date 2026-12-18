@@ -105,11 +105,11 @@ function fail(message, code = 1) {
 }
 
 function parseArgs(argv) {
-  if (argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
+  if (argv[0] === 'help' || argv[0] === '--help' || argv[0] === '-h') {
     process.stdout.write(HELP);
     process.exit(0);
   }
-  if (argv.includes('--version') || argv.includes('-v') || argv[0] === 'version') {
+  if (argv[0] === 'version' || argv[0] === '--version' || argv[0] === '-v') {
     process.stdout.write(`${PKG.version}\n`);
     process.exit(0);
   }
@@ -180,9 +180,21 @@ function parseArgs(argv) {
   const positionals = [];
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
+    if (cmd === 'status' && positionals.length >= 3) {
+      positionals.push(...rest.slice(i));
+      break;
+    }
     if (arg === '--') {
       positionals.push(...rest.slice(i + 1));
       break;
+    }
+    if (arg === '--help' || arg === '-h') {
+      process.stdout.write(HELP);
+      process.exit(0);
+    }
+    if (arg === '--version' || arg === '-v') {
+      process.stdout.write(`${PKG.version}\n`);
+      process.exit(0);
     }
     if (arg.startsWith('--')) {
       const eq = arg.indexOf('=');
@@ -196,7 +208,10 @@ function parseArgs(argv) {
         flags[name] = true;
       } else {
         const value = inline != null ? inline : rest[++i];
-        if (value == null || value.startsWith('-')) fail(`--${name} requires a value.`);
+        const isNegNum = typeof value === 'string' && /^-(?:\d+(?:\.\d+)?|\.\d+)$/.test(value);
+        if (value == null || (inline == null && value.startsWith('-') && !isNegNum)) {
+          fail(`--${name} requires a value.`);
+        }
         flags[name] = value;
       }
     } else if (arg.startsWith('-') && arg !== '-') {

@@ -19,6 +19,8 @@ import {
 import {
   capturePreRenderSnapshot,
   clearHookDeliveredForSession,
+  computeOpenFingerprint,
+  recordHookDelivered,
   resolveDataDir,
   SharedSessionRegistry,
 } from '../lib/registry.mjs';
@@ -86,7 +88,8 @@ export const TOOLS = [
       },
       wait_for_submit: {
         type: 'boolean',
-        description: 'Standalone mode: block until user clicks Send to AI and return submitted notes.',
+        description:
+          'Standalone mode: block until user clicks Send to AI and return submitted notes (default: true when open_browser is true; pass false to return immediately).',
       },
       wait_timeout_sec: {
         type: 'number',
@@ -327,49 +330,120 @@ export const TOOLS = [
 export function resolveExposedTools(spec = process.env.VIDEO_ANNOTATOR_MCP_TOOLS) {
   const clean = String(spec || '').trim().toLowerCase();
   if (!clean || clean === 'all') return TOOLS;
+  if (clean === 'lean') {
+    const leanSet = new Set(LEAN_TOOL_NAMES);
+    return TOOLS.filter((t) => leanSet.has(t.name));
+  }
   const allow = new Set(
-    clean === 'lean'
-      ? LEAN_TOOL_NAMES
-      : clean
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
+    clean
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
   );
-  return TOOLS.filter((t) => allow.has(t.name));
+  const filtered = TOOLS.filter((t) => allow.has(t.name));
+  if (filtered.length === 0) {
+    process.stderr.write(
+      `[video-annotator] Warning: VIDEO_ANNOTATOR_MCP_TOOLS="${String(spec || '')}" matched 0 tools; falling back to all tools.\n`
+    );
+    return TOOLS;
+  }
+  return filtered;
 }
 
 const MAX_INLINE_IMAGE_BYTES = 1536 * 1024;
+const MAX_INLINE_FRAMES = 4;
+
+function optNum(val, fallback = null) {
+  if (val === undefined || val === null || val === '') return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function formatToolErrorHint(name, message) {
+  const msg = String(message || '');
+  if (name === 'update_annotation_status' && /not found|unknown/i.test(msg)) {
+    return 'Hint: Call list_annotations first to inspect valid annotation IDs.';
+  }
+  if (name === 'update_annotation_status' && /status/i.test(msg)) {
+    return "Hint: Valid statuses are 'open', 'needs_review', or 'resolved'.";
+  }
+  if (/symbolic link/i.test(msg)) {
+    return 'Hint: Pass the resolved absolute path of the regular video file rather than a symlink.';
+  }
+  if (/Video file not found|ENOENT/i.test(msg)) {
+    return 'Hint: Verify that the absolute local video_path exists and is readable.';
+  }
+  if (/ffmpeg|ffprobe/i.test(msg)) {
+    return 'Hint: Install FFmpeg (e.g. brew install ffmpeg / winget install Gyan.FFmpeg) or open the workbench UI to install it.';
+  }
+  if (/outside|confine|output_dir|output_path|escapes/i.test(msg)) {
+    return "Hint: Omit output_dir/output_path to use the default sibling folder, or choose a path inside the video's parent directory.";
+  }
+  return '';
+}
 
 function buildToolContentBlocks(name, args, result) {
-  const blocks = [{ type: 'text', text: JSON.stringify(result) }];
-  if ((name === 'inspect_video_frames' || name === 'compare_videos') && args?.inline_image !== false && result && typeof result === 'object') {
-    let imgPath = null;
-    let mimeType = null;
-    if (result.contact_sheet_path) {
-      imgPath = result.contact_sheet_path;
-      mimeType = result.contact_sheet_mime_type;
-    } else if (result.diff_sheet_path) {
-      imgPath = result.diff_sheet_path;
-      mimeType = result.diff_sheet_mime_type;
-    } else if (result.mode === 'frames' && Array.isArray(result.frames) && result.frames.length === 1) {
-      imgPath = result.frames[0].crop_path || result.frames[0].image_path || null;
-      mimeType = 'image/png';
-    }
-    if (imgPath) {
+  const imageBlocks = [];
+  if (
+    (name === 'inspect_video_frames' || name === 'compare_videos') &&
+    args?.inline_image !== false &&
+    result &&
+    typeof result === 'object'
+  ) {
+    if (result.contact_sheet_path || result.diff_sheet_path) {
+      const imgPath = result.contact_sheet_path || result.diff_sheet_path;
+      const mimeType = result.contact_sheet_path ? result.contact_sheet_mime_type : result.diff_sheet_mime_type;
       const st = safeRegularFileStat(imgPath);
       if (st && st.size > 0 && st.size <= MAX_INLINE_IMAGE_BYTES) {
         try {
           const resolvedMime = mimeType || (imgPath.toLowerCase().endsWith('.jpg') ? 'image/jpeg' : 'image/png');
-          blocks.push({
+          imageBlocks.push({
             type: 'image',
             data: readFileSync(imgPath).toString('base64'),
             mimeType: resolvedMime,
           });
         } catch {}
+      } else if (st && st.size > MAX_INLINE_IMAGE_BYTES) {
+        result.inline_image_omitted_reason = `image size (${st.size} B) exceeds inline limit (${MAX_INLINE_IMAGE_BYTES} B); read file directly at ${imgPath}`;
+      }
+    } else if (result.mode === 'frames' && Array.isArray(result.frames) && result.frames.length > 0) {
+      let usedBytes = 0;
+      let omittedCount = 0;
+      let hitBudget = false;
+      const maxToInline = Math.min(result.frames.length, MAX_INLINE_FRAMES);
+      for (let i = 0; i < maxToInline; i++) {
+        const frame = result.frames[i];
+        const imgPath = frame?.crop_path || frame?.image_path || null;
+        if (!imgPath) continue;
+        const st = safeRegularFileStat(imgPath);
+        if (!st || st.size <= 0) continue;
+        if (usedBytes + st.size > MAX_INLINE_IMAGE_BYTES) {
+          hitBudget = true;
+          omittedCount += maxToInline - i;
+          break;
+        }
+        try {
+          const resolvedMime = imgPath.toLowerCase().endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+          imageBlocks.push({
+            type: 'image',
+            data: readFileSync(imgPath).toString('base64'),
+            mimeType: resolvedMime,
+          });
+          usedBytes += st.size;
+        } catch {}
+      }
+      if (result.frames.length > MAX_INLINE_FRAMES) {
+        omittedCount += result.frames.length - MAX_INLINE_FRAMES;
+      }
+      if (omittedCount > 0) {
+        const reasonParts = [];
+        if (result.frames.length > MAX_INLINE_FRAMES) reasonParts.push(`capped at ${MAX_INLINE_FRAMES} inline frames`);
+        if (hitBudget) reasonParts.push(`inline byte budget (${MAX_INLINE_IMAGE_BYTES} B) reached`);
+        result.inline_image_omitted_reason = `inlined ${imageBlocks.length}/${result.frames.length} frame(s) (${reasonParts.join('; ')}); read remaining image_path/crop_path files directly`;
       }
     }
   }
-  return blocks;
+  return [{ type: 'text', text: JSON.stringify(result) }, ...imageBlocks];
 }
 
 export class VideoAnnotatorMCP {
@@ -567,8 +641,10 @@ export class VideoAnnotatorMCP {
           isError: false,
         });
       } catch (err) {
+        const msg = String(err?.message || err);
+        const hint = formatToolErrorHint(name, msg);
         return this.ok(reqId, {
-          content: [{ type: 'text', text: `Error: ${err?.message || err}` }],
+          content: [{ type: 'text', text: hint ? `Error: ${msg}\n${hint}` : `Error: ${msg}` }],
           isError: true,
         });
       } finally {
@@ -579,10 +655,14 @@ export class VideoAnnotatorMCP {
     return this.error(reqId, -32601, `Method not found: ${method}`);
   }
 
-  async _awaitStandaloneSubmit(baseResult, { sid = '*', timeoutSec = 600, abortSignal = null, notifyProgress = null } = {}) {
+  async _awaitStandaloneSubmit(
+    baseResult,
+    { sid = '*', relatedSids = [], timeoutSec = 600, abortSignal = null, notifyProgress = null } = {}
+  ) {
     const { hostLabel: host } = this._resolveClientHost();
     const waited = await waitForSubmit({
       sid,
+      relatedSids,
       host,
       timeoutMs: Math.max(1, Math.min(3500, Number(timeoutSec) || 600)) * 1000,
       signal: abortSignal,
@@ -599,6 +679,7 @@ export class VideoAnnotatorMCP {
       };
     }
     const submittedVideo = waited.video_path || baseResult.video_path || null;
+    const submittedSid = waited.sid || baseResult.session_id || null;
     let openAnnotations = [];
     let annotationsPath = baseResult.annotations_path || null;
     if (submittedVideo) {
@@ -609,10 +690,26 @@ export class VideoAnnotatorMCP {
         openAnnotations = store.listSync('open');
       } catch {}
     }
+    // Suppress immediate duplicate UserPromptSubmit hook injection in Claude Code when MCP already delivered these open notes.
+    if (host === 'Claude' && submittedSid && openAnnotations.length > 0) {
+      try {
+        const dataDir = resolveDataDir();
+        const fp = computeOpenFingerprint(submittedSid, openAnnotations);
+        await recordHookDelivered(`mcp_claude:${submittedSid}`, fp, dataDir);
+        const claudeSessionId = String(process.env.CLAUDE_SESSION_ID || '').trim();
+        if (claudeSessionId) {
+          await recordHookDelivered(`claude:${claudeSessionId}`, fp, dataDir);
+        }
+      } catch {}
+    }
+    const hasExtractTool = resolveExposedTools().some((t) => t.name === 'extract_annotation_frames');
+    const inspectStep = hasExtractTool
+      ? 'Immediately call `extract_annotation_frames` to inspect the exact frames/crops/filmstrips, apply the requested edits, self-verify with `compare_with_previous=true`,'
+      : 'Immediately call `inspect_video_frames` with the annotated `timestamps` (and `crop_box` when present) to inspect the exact frames at 1:1 native pixels, apply the requested edits, self-verify with `compare_videos`,';
     return {
       ...baseResult,
-      session_id: waited.sid || baseResult.session_id,
-      shared_session_id: waited.sid || baseResult.shared_session_id || null,
+      session_id: submittedSid,
+      shared_session_id: submittedSid || baseResult.shared_session_id || null,
       video_path: submittedVideo,
       annotations_path: annotationsPath,
       submitted: true,
@@ -622,7 +719,7 @@ export class VideoAnnotatorMCP {
       open_annotations: openAnnotations,
       next_action:
         openAnnotations.length > 0
-          ? `User clicked Send to ${host} with ${openAnnotations.length} open annotation(s) on \`${submittedVideo}\`. Immediately call \`extract_annotation_frames\` to inspect the exact frames/crops/filmstrips, apply the requested edits, self-verify with \`compare_with_previous=true\`, mark fixed items \`needs_review\` via \`update_annotation_status\`, and call \`open_video_annotator\` with the updated video (and \`parent_video_path\` if a new revision file was rendered) for user A/B acceptance.`
+          ? `User clicked Send to ${host} with ${openAnnotations.length} open annotation(s) on \`${submittedVideo}\`. ${inspectStep} mark fixed items \`needs_review\` via \`update_annotation_status\`, and call \`open_video_annotator\` with the updated video (and \`parent_video_path\` if a new revision file was rendered) for user A/B acceptance.`
           : `User clicked Finish Review / Approve on \`${submittedVideo}\` with 0 open annotations. Summarize that the review is approved and do not call \`open_video_annotator\` again unless the user asks for another review.`,
     };
   }
@@ -713,7 +810,8 @@ export class VideoAnnotatorMCP {
         };
         if (shouldWait) {
           return await this._awaitStandaloneSubmit(standaloneResult, {
-            sid: '*',
+            sid: entry.session_id,
+            relatedSids: parentSessionId ? [parentSessionId] : [],
             timeoutSec: args.wait_timeout_sec,
             abortSignal: ctx.abortSignal,
             notifyProgress: ctx.notifyProgress,
@@ -775,8 +873,8 @@ export class VideoAnnotatorMCP {
         annotationIds: ids,
         allowExternalOutput: false,
         referenceVideoPath: refVideo,
-        timeOffsetSec: Number(args.time_offset_sec) || 0,
-        maxWidth: args.max_width !== undefined ? Number(args.max_width) : VISION_DEFAULTS.maxWidth,
+        timeOffsetSec: optNum(args.time_offset_sec, 0),
+        maxWidth: optNum(args.max_width, VISION_DEFAULTS.maxWidth),
       });
       return {
         video: meta.name,
@@ -808,7 +906,7 @@ export class VideoAnnotatorMCP {
           }
         }
       }
-      return Array.isArray(args.updates)
+      return Array.isArray(args.updates) && args.updates.length > 0
         ? { ok: true, annotations_path: store.path, updated_count: updatedList.length, annotations: updatedList }
         : { ok: true, annotations_path: store.path, annotation: updatedList[0] };
     }
@@ -830,15 +928,15 @@ export class VideoAnnotatorMCP {
         throw new Error('video_path is required');
       }
       return await inspectVideoFrames(args.video_path, {
-        count: args.count !== undefined ? Number(args.count) : VISION_DEFAULTS.sampleCount,
+        count: optNum(args.count, VISION_DEFAULTS.sampleCount),
         strategy: args.strategy || VISION_DEFAULTS.strategy,
-        startSec: args.start_sec !== undefined ? Number(args.start_sec) : null,
-        endSec: args.end_sec !== undefined ? Number(args.end_sec) : null,
+        startSec: optNum(args.start_sec, null),
+        endSec: optNum(args.end_sec, null),
         timestamps: Array.isArray(args.timestamps) ? args.timestamps : null,
         frames: Array.isArray(args.frames) ? args.frames : null,
         mode: args.mode || null,
         cropBox: args.crop_box || null,
-        maxWidth: args.max_width !== undefined ? Number(args.max_width) : VISION_DEFAULTS.maxWidth,
+        maxWidth: optNum(args.max_width, VISION_DEFAULTS.maxWidth),
         includeSubtitles: args.include_subtitles !== false,
         includeTranscript: Boolean(args.include_transcript),
         outputDir: args.output_dir || null,
@@ -851,15 +949,15 @@ export class VideoAnnotatorMCP {
         throw new Error('before_video_path and after_video_path are required');
       }
       return await compareVideos(args.before_video_path, args.after_video_path, {
-        topK: args.top_k !== undefined ? Number(args.top_k) : VISION_DEFAULTS.diffTopK,
-        timeOffsetSec: args.time_offset_sec !== undefined ? Number(args.time_offset_sec) : null,
-        autoRetime: args.auto_retime !== undefined ? Boolean(args.auto_retime) : null,
-        startSec: args.start_sec !== undefined ? Number(args.start_sec) : null,
-        endSec: args.end_sec !== undefined ? Number(args.end_sec) : null,
+        topK: optNum(args.top_k, VISION_DEFAULTS.diffTopK),
+        timeOffsetSec: optNum(args.time_offset_sec, null),
+        autoRetime: args.auto_retime != null ? Boolean(args.auto_retime) : null,
+        startSec: optNum(args.start_sec, null),
+        endSec: optNum(args.end_sec, null),
         timestamps: Array.isArray(args.timestamps) ? args.timestamps : null,
         roiBox: args.roi_box || null,
-        pixelThreshold: args.pixel_threshold !== undefined ? Number(args.pixel_threshold) : VISION_DEFAULTS.pixelThreshold,
-        maxWidth: args.max_width !== undefined ? Number(args.max_width) : VISION_DEFAULTS.maxWidth,
+        pixelThreshold: optNum(args.pixel_threshold, VISION_DEFAULTS.pixelThreshold),
+        maxWidth: optNum(args.max_width, VISION_DEFAULTS.maxWidth),
         outputDir: args.output_dir || null,
         allowExternalOutput: false,
       });
