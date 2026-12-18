@@ -488,42 +488,7 @@ export function createCanvasEditorController({
     drawOverlay(true);
   }
   overlay.addEventListener('pointercancel', cancelCanvasDrag);
-  overlay.addEventListener('lostpointercapture', () => {
-    if (!state.boxDragging) return;
-    const preSnap = state.dragUndoSnap;
-    const wasEdit = state.dragEditMode;
-    state.boxDragging = false;
-    state.dragPointerId = null;
-    state.dragUndoSnap = null;
-    state.dragEditMode = null;
-    state.activePenStroke = null;
-    const hasValidBox = Boolean(state.draftBox && state.draftBox.w >= 0.012 && state.draftBox.h >= 0.012);
-    const hasValidTarget = Boolean(state.draftTargetBox && state.draftTargetBox.w >= 0.012 && state.draftTargetBox.h >= 0.012);
-    const hasValidArrow = Boolean(
-      state.draftArrow && Math.hypot(state.draftArrow.x2 - state.draftArrow.x1, state.draftArrow.y2 - state.draftArrow.y1) >= 0.015
-    );
-    const hasValidPen = Boolean(state.draftStrokes.length && state.draftStrokes[state.draftStrokes.length - 1]?.points?.length >= 2);
-    const keepCurrent =
-      Boolean(wasEdit) ||
-      (state.drawTool === 'arrow' && hasValidArrow) ||
-      (state.drawTool === 'pen' && hasValidPen) ||
-      (state.drawTool === 'move' && (hasValidTarget || hasValidBox)) ||
-      (state.drawTool === 'box' && hasValidBox);
-    if (keepCurrent) {
-      if (preSnap) pushUndo(preSnap);
-    } else if (preSnap) {
-      state.draftBox = preSnap.draftBox ? { ...preSnap.draftBox } : null;
-      state.draftBoxFrame = preSnap.draftBoxFrame ?? null;
-      state.draftTargetBox = preSnap.draftTargetBox ? { ...preSnap.draftTargetBox } : null;
-      state.draftTargetBoxFrame = preSnap.draftTargetBoxFrame ?? null;
-      state.draftArrow = preSnap.draftArrow ? { ...preSnap.draftArrow } : null;
-      state.draftArrowFrame = preSnap.draftArrowFrame ?? null;
-      state.draftStrokes = Array.isArray(preSnap.draftStrokes) ? structuredClone(preSnap.draftStrokes) : [];
-      state.draftStrokesFrame = preSnap.draftStrokesFrame ?? null;
-    }
-    updateComposerControls();
-    drawOverlay(true);
-  });
+  window.addEventListener('blur', cancelCanvasDrag);
 
   overlay.addEventListener('pointerup', (e) => {
     if (!state.boxDragging) return;
