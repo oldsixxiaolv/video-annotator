@@ -536,6 +536,11 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', clickCount: 1 }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x2, y: y2, buttons: 1 }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 }, sessionId);
+    await waitUntil(
+      () => cdp.eval(`document.getElementById('btnClearSelection').style.display !== 'none'`, sessionId),
+      4000,
+      'step 4 drawn box visible before submit'
+    );
 
     await cdp.eval(
       `(() => {
@@ -553,12 +558,22 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     }, 6000, 'annotation persisted on disk');
     assert.equal(persisted.text, 'E2E browser smoke box');
     assert.ok(persisted.box && persisted.box.w > 0.2 && persisted.box.h > 0.2, `expected drawn box persisted, got ${JSON.stringify(persisted.box)}`);
+    await waitUntil(
+      () => cdp.eval(`document.getElementById('commentInput').value === '' && document.getElementById('btnClearSelection').style.display === 'none'`, sessionId),
+      4000,
+      'browser UI finished clearing step 4 submit draft'
+    );
 
     // 4b. Real mouse drag in Arrow tool + Loop I/O toggle check -> verify arrow persisted on disk!
     await cdp.eval(`document.getElementById('btnToolArrow').click()`, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x2, y: y1, button: 'left', clickCount: 1 }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y2, buttons: 1 }, sessionId);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y2, button: 'left', clickCount: 1 }, sessionId);
+    await waitUntil(
+      () => cdp.eval(`document.getElementById('btnClearSelection').style.display !== 'none'`, sessionId),
+      4000,
+      'step 4b drawn arrow visible before submit'
+    );
     await cdp.eval(
       `(() => {
         const inp = document.getElementById('commentInput');
