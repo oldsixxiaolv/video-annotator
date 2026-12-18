@@ -223,6 +223,16 @@ test('e2e-1. Clean-room npm pack tarball: boots CLI, frames, hook, and 8-tool st
     });
     assert.equal(verRes.stdout.trim(), pkg.version);
 
+    // 1b. CLI doctor --json from an empty working directory outside the repo
+    const docRes = await execFileAsync(process.execPath, [unpackedBin, 'doctor', '--json'], {
+      cwd: emptyCwd,
+      env: cleanEnv,
+      timeout: 15000,
+    });
+    const docJson = JSON.parse(docRes.stdout);
+    assert.equal(docJson.version, pkg.version);
+    assert.equal(typeof docJson.ffmpeg?.ready, 'boolean');
+
     // 2. CLI `frames` on bundled demo-v1.mp4 from the unpacked tarball
     const demoClip = join(pkgRoot, 'samples/demo-v1.mp4');
     const framesRes = await execFileAsync(process.execPath, [unpackedBin, 'frames', demoClip, '--count', '4'], {
@@ -374,6 +384,10 @@ test('e2e-2. Full live loop: blocked MCP open_video_annotator(wait_for_submit=tr
     assert.ok(extItem.image_path && statSync(extItem.image_path).size > 1000, 'marked frame PNG must exist and be non-empty');
     assert.ok(extItem.crop_path && statSync(extItem.crop_path).size > 500, '1:1 crop PNG must exist and be non-empty');
     assert.ok(extItem.diff_path && statSync(extItem.diff_path).size > 1000, 'before/after diff strip PNG must exist');
+    assert.ok(
+      extResp.result.content.some((c) => c.type === 'image' && c.data?.length > 200),
+      'extract_annotation_frames must return inline MCP image block by default'
+    );
 
     // 6. Agent runs autonomous compare_videos on v1 vs v2 and gets inline MCP image block
     const cmpResp = await mcp.send('tools/call', {

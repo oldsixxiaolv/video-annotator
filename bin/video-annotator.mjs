@@ -53,6 +53,8 @@ Usage:
   video-annotator mcp
   video-annotator hook
   video-annotator setup <claude|claude-desktop|codex|cursor|vscode|windsurf|all> [--dry-run] [--uninstall] [--force] [--json]
+  video-annotator doctor [--json]
+  video-annotator install-ffmpeg [--json]
   video-annotator --help
   video-annotator --version
 
@@ -69,7 +71,9 @@ Commands:
   status   Update an annotation's status (needs_review / resolved / open).
   mcp      Speak MCP over stdio. Sets VIDEO_ANNOTATOR_MODE=standalone when unset.
   hook     Run the PreInvocation / UserPromptSubmit annotation hook over stdio.
-  setup    Install or remove the skill and user-scoped MCP server (CLI & Desktop/IDE apps).
+  setup           Install or remove the skill and user-scoped MCP server (CLI & Desktop/IDE apps).
+  doctor          Check Node.js, FFmpeg/FFprobe availability, and local paths.
+  install-ffmpeg  Explicitly download integrity-verified portable FFmpeg + FFprobe into local plugin data dir.
 
 open options:
   video_path       Optional local video. Relative paths resolve against --cwd.
@@ -114,7 +118,9 @@ function parseArgs(argv) {
     process.exit(0);
   }
 
-  const known = new Set(['open', 'demo', 'watch', 'wait', 'list', 'extract', 'frames', 'diff', 'qc', 'status', 'mcp', 'hook', 'setup']);
+  const known = new Set([
+    'open', 'demo', 'watch', 'wait', 'list', 'extract', 'frames', 'diff', 'qc', 'status', 'mcp', 'hook', 'setup', 'doctor', 'install-ffmpeg',
+  ]);
   let cmd = 'open';
   let rest = argv;
   if (argv[0] && known.has(argv[0])) {
@@ -125,7 +131,9 @@ function parseArgs(argv) {
   const spec =
     cmd === 'setup'
       ? { 'dry-run': 'boolean', uninstall: 'boolean', force: 'boolean', json: 'boolean' }
-      : cmd === 'open' || cmd === 'demo'
+      : cmd === 'doctor' || cmd === 'install-ffmpeg'
+        ? { json: 'boolean' }
+        : cmd === 'open' || cmd === 'demo'
         ? {
             port: 'string',
             'no-open': 'boolean',
@@ -814,6 +822,54 @@ async function cmdWatch(flags, positionals) {
   process.on('SIGTERM', shutdown);
 }
 
+async function cmdDoctor(flags, positionals) {
+  if (positionals.length) fail(`doctor does not take positional arguments (got: ${positionals[0]}).`);
+  const { getFfmpegStatusSync } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'ffmpeg_installer.mjs')).href);
+  const { resolveDataDir } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'registry.mjs')).href);
+  const { resolveManagedBinDir } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'fs_atomic.mjs')).href);
+  const ff = getFfmpegStatusSync();
+  const report = {
+    ok: Boolean(ff.ready),
+    version: PKG.version,
+    node: process.version,
+    platform: `${process.platform}-${process.arch}`,
+    data_dir: resolveDataDir(),
+    managed_bin_dir: resolveManagedBinDir(),
+    ffmpeg: ff,
+  };
+  if (flags.json) {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    return;
+  }
+  process.stdout.write(`Video Annotator ${PKG.version} doctor\n`);
+  process.stdout.write(`  Node.js:  ${report.node} (${report.platform})\n`);
+  process.stdout.write(`  Data dir: ${report.data_dir}\n`);
+  process.stdout.write(`  FFmpeg:   ${ff.ready ? `ready (${ff.ffmpeg_path || 'PATH'})` : `MISSING — run 'video-annotator install-ffmpeg' or '${ff.manual_hint || 'install ffmpeg'}'`}\n`);
+  process.stdout.write(`  FFprobe:  ${ff.ffprobe_path || (ff.ready ? 'PATH' : 'missing')}\n`);
+}
+
+async function cmdInstallFfmpeg(flags, positionals) {
+  if (positionals.length) fail(`install-ffmpeg does not take positional arguments (got: ${positionals[0]}).`);
+  const { ensureFfmpegBinaries, getFfmpegStatusSync } = await import(
+    pathToFileURL(join(REPO_ROOT, 'lib', 'ffmpeg_installer.mjs')).href
+  );
+  const before = getFfmpegStatusSync();
+  if (before.ready) {
+    if (flags.json) process.stdout.write(`${JSON.stringify({ ok: true, already_ready: true, ...before }, null, 2)}\n`);
+    else process.stdout.write(`FFmpeg is already ready: ${before.ffmpeg_path}\n`);
+    return;
+  }
+  if (!flags.json) {
+    process.stderr.write('Downloading integrity-verified portable FFmpeg + FFprobe...\n');
+  }
+  const after = await ensureFfmpegBinaries({ userConfirmed: true });
+  if (flags.json) {
+    process.stdout.write(`${JSON.stringify({ ok: Boolean(after.ready), ...after }, null, 2)}\n`);
+  } else {
+    process.stdout.write(`FFmpeg ready: ${after.ffmpeg_path}\n`);
+  }
+}
+
 async function cmdDemo(flags, positionals) {
   if (positionals.length) fail(`demo does not take positional arguments (got: ${positionals[0]}).`);
   const { prepareBuiltInDemo } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'demo_seed.mjs')).href);
@@ -829,6 +885,10 @@ async function cmdDemo(flags, positionals) {
 const parsed = parseArgs(process.argv.slice(2));
 if (parsed.cmd === 'setup') {
   await cmdSetup(parsed.flags, parsed.positionals);
+} else if (parsed.cmd === 'doctor') {
+  await cmdDoctor(parsed.flags, parsed.positionals);
+} else if (parsed.cmd === 'install-ffmpeg') {
+  await cmdInstallFfmpeg(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'demo') {
   await cmdDemo(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'mcp') {

@@ -150,7 +150,7 @@ export function createTimelineController({
   }
 
   function syncZoomUI() {
-    btnZoomCycle.textContent = formatZoomLabel(state.timelineZoom);
+    btnZoomCycle.textContent = `🔍 ${formatZoomLabel(state.timelineZoom)}`;
     btnZoomCycle.classList.toggle('active', state.timelineZoom > 1.02);
   }
 
@@ -543,13 +543,14 @@ export function createTimelineController({
     trackFill.style.transform = `scaleX(${ratio})`;
     playhead.style.transform = `translateX(${ratio * (layoutCache.tlW || 1)}px)`;
 
-    const fIdx = currentFrameIndex();
-    const tc = fmtTime(tNow);
+    const hasRealDur = Boolean(state.sessionId) && ((Number.isFinite(player.duration) && player.duration > 0) || (state.meta.duration > 0));
+    const fIdx = hasRealDur ? currentFrameIndex() : 0;
+    const tc = hasRealDur ? fmtTime(tNow) : '--:--.---';
     if (tc !== lastText.now) {
       lastText.now = tc;
       timeNow.textContent = tc;
     }
-    const totalTxt = `/ ${fmtTime(dur)}`;
+    const totalTxt = hasRealDur ? `/ ${fmtTime(dur)}` : '/ --:--.---';
     if (totalTxt !== lastText.total) {
       lastText.total = totalTxt;
       timeTotal.textContent = totalTxt;

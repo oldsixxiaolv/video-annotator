@@ -44,6 +44,7 @@
     "mcp_server/",
     "samples/",
     "scripts/pre_invocation_hook.mjs",
+    "skills/",
     "web/",
     "LICENSE",
     "README.md",

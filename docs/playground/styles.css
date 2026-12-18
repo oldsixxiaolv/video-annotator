@@ -569,7 +569,7 @@
   .btn-subtle.qc-ok { color: #86efac; border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.10); }
   .btn-subtle.qc-warn { color: #fde68a; border-color: rgba(245, 158, 11, 0.42); background: rgba(245, 158, 11, 0.14); }
   .qc-panel {
-    display: none; flex-direction: column; gap: 6px; padding: 8px 10px;
+    display: none; flex-direction: column; flex-shrink: 0; gap: 6px; padding: 8px 10px;
     border-bottom: 1px solid var(--hairline); background: rgba(15, 23, 42, 0.55); max-height: 210px; overflow-y: auto;
   }
   .qc-panel.visible { display: flex; }

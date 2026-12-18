@@ -203,17 +203,24 @@ export function createHostSendController({
         curLang === 'en'
           ? `Review approved for \`${state.meta.path || state.meta.name}\` (${resolvedTotal} annotation${resolvedTotal === 1 ? '' : 's'} verified & resolved). No further edits needed.`
           : `视频 \`${state.meta.path || state.meta.name}\` 已验收通过（共 ${resolvedTotal} 条批注全部确认解决），本轮无需继续修改。`;
+      const leanMode = Boolean(state.mcpLean);
+      const inspectInstructionEn = leanMode
+        ? 'Please call `inspect_video_frames` at those timestamps (with `crop_box` when boxed) to inspect the marked frames, apply the requested edits, verify with `compare_videos`, mark fixed items `needs_review` via `update_annotation_status`, and if you render a new video file pass `parent_video_path` to `open_video_annotator`.'
+        : 'Please call `list_annotations` and `extract_annotation_frames` to inspect the marked frames, apply the requested edits, mark fixed items `needs_review` via `update_annotation_status`, and if you render a new video file pass `parent_video_path` to `open_video_annotator`.';
+      const inspectInstructionZh = leanMode
+        ? '请调用 `inspect_video_frames` 查看对应时间点帧图（有框选时传入 `crop_box`），逐项修改后用 `compare_videos` 自检并用 `update_annotation_status` 标为 `needs_review`（待我验收）；若渲染生成了新视频文件，请调用 `open_video_annotator` 并传入 `parent_video_path` 关联旧版。'
+        : '请调用 `list_annotations` 和 `extract_annotation_frames` 查看对应帧截图，逐项修改后用 `update_annotation_status` 标为 `needs_review`（待我验收）；若渲染生成了新视频文件，请调用 `open_video_annotator` 并传入 `parent_video_path` 关联旧版。';
       const msg =
         openItems.length > 0
           ? curLang === 'en'
             ? `Please address the video annotations (${openItems.length} item${openItems.length === 1 ? '' : 's'}):\n` +
               `- Video file: \`${state.meta.path || state.meta.name}\`\n` +
               lines.join('\n') +
-              `\n\nPlease call \`list_annotations\` and \`extract_annotation_frames\` to inspect the marked frames, apply the requested edits, mark fixed items \`needs_review\` via \`update_annotation_status\`, and if you render a new video file pass \`parent_video_path\` to \`open_video_annotator\`.`
+              `\n\n${inspectInstructionEn}`
             : `请处理我在视频中提交的 ${openItems.length} 条批注：\n` +
               `- 视频文件：\`${state.meta.path || state.meta.name}\`\n` +
               lines.join('\n') +
-              `\n\n请调用 \`list_annotations\` 和 \`extract_annotation_frames\` 查看对应帧截图，逐项修改后用 \`update_annotation_status\` 标为 \`needs_review\`（待我验收）；若渲染生成了新视频文件，请调用 \`open_video_annotator\` 并传入 \`parent_video_path\` 关联旧版。`
+              `\n\n${inspectInstructionZh}`
           : approvalMsg;
 
       const activeConvId = getCurrentConvId();

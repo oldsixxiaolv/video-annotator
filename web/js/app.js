@@ -507,7 +507,7 @@ function setPlaybackSpeed(rate, updateBase = true) {
   player.playbackRate = rate;
   if (cmp.sid) comparePlayer.playbackRate = rate;
   if (updateBase && rate <= 2) state.selectedBaseRate = rate;
-  dom.btnSpeedCycle.textContent = `${rate}×`;
+  dom.btnSpeedCycle.textContent = Number.isInteger(rate) ? `${rate}.0×` : `${rate}×`;
 }
 
 function seekToTime(sec, { ensureVisible = false, centerView = false, keepPendingStep = false } = {}) {
@@ -707,6 +707,7 @@ function renderAll() {
 async function activateSession({
   sid = '',
   videoPath = '',
+  parentVideoPath = '',
   forCompare = false,
   forceReload = false,
   restoreTime = null,
@@ -756,6 +757,7 @@ async function activateSession({
       body: JSON.stringify({
         sid,
         video_path: videoPath,
+        parent_video_path: parentVideoPath,
         conversationId: getCurrentConvId(),
         forceReload,
       }),
@@ -792,6 +794,7 @@ async function activateSession({
   setPendingFfmpegActivate(null);
 
   state.sessionsList = Array.isArray(data.sessions) ? data.sessions : [];
+  state.mcpLean = Boolean(data.mcp_lean);
   if (data.ai_waiter) annotationsUi.syncAiWaiter(data.ai_waiter);
   if (data.host_target) annotationsUi.syncHostTarget(data.host_target);
   if (typeof data.target_session_seq === 'number' && data.target_session_seq > state.lastTargetSessionSeq) {
@@ -799,7 +802,16 @@ async function activateSession({
   }
   state.lastKnownRev = data.rev || '';
   state.pendingHotReloadStamp = '';
-  handleFfmpegStatus(data.ffmpeg_status);
+  const hasPendingFfmpegBoot = Boolean(!data.session_id && data.pending_video_path && data.ffmpeg_status && !data.ffmpeg_status.ready);
+  if (hasPendingFfmpegBoot) {
+    setPendingFfmpegActivate({
+      videoPath: data.pending_video_path,
+      parentVideoPath: data.pending_parent_video_path || '',
+      autoCompareParent: Boolean(data.pending_parent_video_path),
+    });
+  }
+  handleFfmpegStatus(data.ffmpeg_status, { forceShow: hasPendingFfmpegBoot });
+  state.pendingFfmpegBoot = hasPendingFfmpegBoot;
 
   if (!data.session_id || !data.meta) {
     state.sessionId = null;
@@ -1154,7 +1166,7 @@ async function boot() {
   const requestedSid = qs.get('sid') || qs.get('session') || '';
   const autoCompare = qs.get('compare') === '1';
   await activateSession({ sid: requestedSid, autoCompareParent: autoCompare });
-  if (!state.sessionId) openVideoPicker('main');
+  if (!state.sessionId && !state.pendingFfmpegBoot) openVideoPicker('main');
 }
 
 window.__va = {

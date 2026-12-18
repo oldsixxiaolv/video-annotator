@@ -138,6 +138,11 @@ export const TOOLS = [
           default: VISION_DEFAULTS.maxWidth,
           description: `Max overview width in px (default: ${VISION_DEFAULTS.maxWidth}; 0 for native; crop_path stays 1:1).`,
         },
+        inline_image: {
+          type: 'boolean',
+          default: true,
+          description: 'Attach extracted frame image(s) directly as MCP image blocks (default: true; up to 4 frames within 1.5 MiB).',
+        },
       },
       ['video_path']
     ),
@@ -385,7 +390,7 @@ function formatToolErrorHint(name, message) {
 function buildToolContentBlocks(name, args, result) {
   const imageBlocks = [];
   if (
-    (name === 'inspect_video_frames' || name === 'compare_videos') &&
+    (name === 'inspect_video_frames' || name === 'compare_videos' || name === 'extract_annotation_frames') &&
     args?.inline_image !== false &&
     result &&
     typeof result === 'object'
@@ -406,22 +411,16 @@ function buildToolContentBlocks(name, args, result) {
       } else if (st && st.size > MAX_INLINE_IMAGE_BYTES) {
         result.inline_image_omitted_reason = `image size (${st.size} B) exceeds inline limit (${MAX_INLINE_IMAGE_BYTES} B); read file directly at ${imgPath}`;
       }
-    } else if (result.mode === 'frames' && Array.isArray(result.frames) && result.frames.length > 0) {
+    } else if ((result.mode === 'frames' || name === 'extract_annotation_frames') && Array.isArray(result.frames) && result.frames.length > 0) {
       let usedBytes = 0;
       let omittedCount = 0;
       let hitBudget = false;
       const maxToInline = Math.min(result.frames.length, MAX_INLINE_FRAMES);
-      for (let i = 0; i < maxToInline; i++) {
-        const frame = result.frames[i];
-        const imgPath = frame?.crop_path || frame?.image_path || null;
-        if (!imgPath) continue;
+      const tryPushImg = (imgPath) => {
+        if (!imgPath) return false;
         const st = safeRegularFileStat(imgPath);
-        if (!st || st.size <= 0) continue;
-        if (usedBytes + st.size > MAX_INLINE_IMAGE_BYTES) {
-          hitBudget = true;
-          omittedCount += maxToInline - i;
-          break;
-        }
+        if (!st || st.size <= 0) return false;
+        if (usedBytes + st.size > MAX_INLINE_IMAGE_BYTES) return 'budget';
         try {
           const resolvedMime = imgPath.toLowerCase().endsWith('.jpg') ? 'image/jpeg' : 'image/png';
           imageBlocks.push({
@@ -430,7 +429,26 @@ function buildToolContentBlocks(name, args, result) {
             mimeType: resolvedMime,
           });
           usedBytes += st.size;
-        } catch {}
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      for (let i = 0; i < maxToInline; i++) {
+        const frame = result.frames[i];
+        const primaryPath =
+          name === 'extract_annotation_frames'
+            ? frame?.diff_path || frame?.image_path || frame?.crop_path || null
+            : frame?.crop_path || frame?.image_path || null;
+        const res = tryPushImg(primaryPath);
+        if (res === 'budget') {
+          hitBudget = true;
+          omittedCount += maxToInline - i;
+          break;
+        }
+        if (name === 'extract_annotation_frames' && result.frames.length <= 2 && frame?.crop_path && frame.crop_path !== primaryPath) {
+          tryPushImg(frame.crop_path);
+        }
       }
       if (result.frames.length > MAX_INLINE_FRAMES) {
         omittedCount += result.frames.length - MAX_INLINE_FRAMES;

@@ -1281,6 +1281,18 @@
     return jsonResponse({ ok: true });
   };
 
+  // Hide local-FFmpeg-only burned MP4 option inside zero-install browser playground
+  const hideUnsupportedPlaygroundControls = () => {
+    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
+    const mp4Btn = document.querySelector('#exportMenu button[data-export="burned_mp4"]');
+    if (mp4Btn) mp4Btn.style.display = 'none';
+  };
+  if (typeof document !== 'undefined' && document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', hideUnsupportedPlaygroundControls, { once: true });
+  } else {
+    hideUnsupportedPlaygroundControls();
+  }
+
   // ── Outer Landing Page postMessage Bridge ─────────────────────────
   window.addEventListener('message', async (ev) => {
     const data = ev.data;

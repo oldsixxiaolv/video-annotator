@@ -4064,8 +4064,11 @@ test('37. CLI setup honors CODEX_HOME & CLAUDE_CONFIG_DIR and never prints REFUS
       PATH: dirname(process.execPath),
     };
     const res = await execFileAsync(process.execPath, [join(REPO_ROOT, 'bin', 'video-annotator.mjs'), 'setup', 'all'], { env });
-    assert.ok(!res.stdout.includes('REFUSE'), `setup output must not print REFUSE for skip-no-skill:\n${res.stdout}`);
-    assert.ok(res.stdout.includes('skipped'), `expected clean skipped message:\n${res.stdout}`);
+    assert.ok(!res.stdout.includes('REFUSE'), `setup output must not print REFUSE:\n${res.stdout}`);
+    assert.ok(
+      res.stdout.includes('symlink') || res.stdout.includes('copy') || res.stdout.includes('skipped'),
+      `expected clean skill install/skip message:\n${res.stdout}`
+    );
     assert.ok(existsSync(join(customCodexHome, 'config.toml')), 'must write to custom CODEX_HOME/config.toml');
     assert.ok(
       readFileSync(join(customCodexHome, 'config.toml'), 'utf8').includes('tool_timeout_sec = 3600'),

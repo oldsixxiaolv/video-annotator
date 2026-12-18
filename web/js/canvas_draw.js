@@ -157,8 +157,7 @@ export function createCanvasDrawer({ ctx, overlay, player, getMeta, getDrawState
       mode === 'thirds' ||
       (mode === 'auto' &&
         (getDrawState().boxDragging ||
-          Boolean(getDrawState().draftBox || getDrawState().draftTargetBox) ||
-          (getDrawState().hoverOverlayPt && (getDrawState().drawTool === 'box' || getDrawState().drawTool === 'move'))));
+          Boolean(getDrawState().draftBox || getDrawState().draftTargetBox)));
     if (!showGrid) return;
     const dpr = window.devicePixelRatio || 1;
     const w = overlay.width, h = overlay.height;

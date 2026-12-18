@@ -1174,14 +1174,17 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
         `(() => {
           const doc = document.getElementById('realWorkbenchFrame').contentDocument;
           const out = document.getElementById('pgLiveOutput')?.textContent || '';
+          const mp4Btn = doc.querySelector('#exportMenu button[data-export="burned_mp4"]');
           return {
             hasNoteInOutput: out.includes('Docs playground E2E note'),
             noteCount: doc.querySelectorAll('.comment-card').length,
+            mp4Hidden: Boolean(mp4Btn && mp4Btn.style.display === 'none'),
           };
         })()`,
         sessionId
       );
       assert.equal(pgStillIntact.hasNoteInOutput, true, 'Playground user note must survive /api/rev poll after parent review');
+      assert.equal(pgStillIntact.mp4Hidden, true, 'Playground must hide unsupported local-FFmpeg burned_mp4 export option');
       assert.ok(pgStillIntact.noteCount >= 1, `Playground comment card wiped after rev poll: ${JSON.stringify(pgStillIntact)}`);
       assert.deepEqual(docsNotFound, [], `Static docs/ playground had 404s: ${JSON.stringify(docsNotFound)}`);
     } finally {
