@@ -1,6 +1,6 @@
 {
   "name": "video-annotator",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "mcpName": "io.github.oldsixxiaolv/video-annotator",
   "description": "Frame-accurate video annotation, A/B compare, and Auto-QC workbench for AI coding agents (Antigravity, Codex, Claude, Cursor, VS Code, Windsurf). Pure Node.js 20+, zero dependencies.",
   "type": "module",
@@ -52,7 +52,7 @@
   ],
   "scripts": {
     "lint": "node scripts/lint_contracts.mjs",
-    "test": "node --test tests/video_annotator.test.mjs tests/v1_1_regressions.test.mjs",
+    "test": "node --test tests/video_annotator.test.mjs tests/v1_1_regressions.test.mjs tests/e2e_plugin_lifecycle.test.mjs",
     "test:browser": "node --test tests/browser_smoke.mjs"
   }
 }

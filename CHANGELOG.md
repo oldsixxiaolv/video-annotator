@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.1.0
+## Unreleased
 ### English
 - **Security & Path Boundary Hardening**: standalone `/api/browse-dir` and `/api/discover` now ignore client-supplied `workspaceUris`, while sidecar `workspaceUris` enforces forbidden/hidden segment checks (`lib/browse.mjs`); `confineToParent` (`lib/exporter.mjs`) now walks to the nearest existing ancestor to block symlink escapes on nested non-existent subdirs and eliminate macOS `/tmp -> /private/tmp` false rejections.
 - **Media Core Performance, Memory & Reliability**: eliminated the ~3s synchronous event-loop stall during `compareVideos` retime search (`computeRegions: false` fast path + coarse distance pre-filter + periodic `setImmediate` yields), added hashed atomic filenames & 48-file GC to `diff_cache/` plus VFR EOF fallback; downscaled `analyzeVideoQC` video analysis (`<= 480px`), stream-filtered FFmpeg stderr so EBU R128 loudness summaries are never truncated past 4 MiB, wired `AbortSignal` + in-flight dedup + 64-file `qc_cache/` GC, and parsed prefix-stripped multi-threaded `showinfo` lines; optimized `/api/rev` polling with zero-clone cache accessors and decoupled waveform vs HD waveform-detail cancellation; verified downloaded FFmpeg binaries with `-version` before atomic replacement (`atomicReplaceSync`) and fixed `withFileLock`'s `INPROC_QUEUES` Map leak & `DOC_MEM_CACHE` cap.

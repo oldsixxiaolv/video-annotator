@@ -587,6 +587,40 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     );
     assert.deepEqual(loopToggleOk, { on: true, off: true });
 
+    // 4c. Timeline zoom button click + '=' / '-' shortcuts (catches missing formatZoomLabel import!)
+    //     + immediate Cmd/Ctrl+Z undo right after drawing a box
+    const zoomAndUndoOk = await cdp.eval(
+      `(() => {
+        const zBtn = document.getElementById('btnZoomCycle');
+        zBtn.click();
+        const zoomedLabel = zBtn.textContent.trim();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: '=', code: 'Equal', bubbles: true, cancelable: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: '-', code: 'Minus', bubbles: true, cancelable: true }));
+        zBtn.click();
+        return { zoomedLabel };
+      })()`,
+      sessionId
+    );
+    assert.ok(zoomAndUndoOk.zoomedLabel.endsWith('×'), `expected zoom cycle label, got ${JSON.stringify(zoomAndUndoOk)}`);
+
+    await cdp.eval(`document.getElementById('btnToolBox').click()`, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', clickCount: 1 }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x2, y: y2, buttons: 1 }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 }, sessionId);
+    const undoRes = await cdp.eval(
+      `(() => {
+        const clearBtn = document.getElementById('btnClearSelection');
+        const hadBox = clearBtn.style.display !== 'none';
+        const inp = document.getElementById('commentInput');
+        const focusedEmpty = document.activeElement === inp && inp.value === '';
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true }));
+        const undone = clearBtn.style.display === 'none';
+        return { hadBox, focusedEmpty, undone };
+      })()`,
+      sessionId
+    );
+    assert.deepEqual(undoRes, { hadBox: true, focusedEmpty: true, undone: true });
+
     // 5. Export menu blocks single-key Space playback shortcut while open
     const exportGuardOk = await cdp.eval(
       `(() => {
@@ -717,6 +751,29 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
     for (const b of narrowAudit.btns) {
       assert.ok(b.w > 6 && b.h > 6 && b.insideTag && b.right <= 341, `A/B toolbar button clipped: ${JSON.stringify(b)}`);
     }
+
+    // 6b. Verify 340px transport buttons (Loop/Zoom/Speed) and Export menu stay inside viewport (x <= 341)
+    const narrowControls = await cdp.eval(
+      `(() => {
+        const ids = ['btnLoopRange', 'btnZoomCycle', 'btnSpeedCycle'];
+        const rects = ids.map((id) => {
+          const r = document.getElementById(id).getBoundingClientRect();
+          return { id, w: r.width, h: r.height, left: r.left, right: r.right };
+        });
+        document.getElementById('btnExport').click();
+        const em = document.getElementById('exportMenu').getBoundingClientRect();
+        document.getElementById('btnExport').click();
+        return { rects, exportLeft: em.left, exportRight: em.right, exportW: em.width };
+      })()`,
+      sessionId
+    );
+    for (const r of narrowControls.rects) {
+      assert.ok(r.w > 10 && r.h > 10 && r.left >= -1 && r.right <= 341, `340px transport button clipped: ${JSON.stringify(r)}`);
+    }
+    assert.ok(
+      narrowControls.exportW > 60 && narrowControls.exportLeft >= -1 && narrowControls.exportRight <= 341,
+      `340px export menu clipped: ${JSON.stringify(narrowControls)}`
+    );
 
     // 7. Real mouse drag on #compareDivider + real mouse click on #btnExitCompare
     //    (catches any z-index occlusion by #overlay canvas!)
@@ -1066,6 +1123,30 @@ test('E2E Browser Smoke: real Chromium MSE decode, canvas box draw+save, 340px l
         'static docs playground live MCP sync + parent approve + Auto-QC'
       );
       assert.deepEqual(pgAfter, { ok: true, pCards: 1, qcOpen: true });
+
+      // Playground regression guard: click timeline zoom (1x -> zoomed) AND wait past 2.6s /api/rev poll
+      // to verify parent-review approve NEVER wipes user notes and zoom throws zero errors
+      await cdp.eval(
+        `(() => {
+          const doc = document.getElementById('realWorkbenchFrame').contentDocument;
+          doc.getElementById('btnZoomCycle').click();
+        })()`,
+        sessionId
+      );
+      await new Promise((r) => setTimeout(r, 2700));
+      const pgStillIntact = await cdp.eval(
+        `(() => {
+          const doc = document.getElementById('realWorkbenchFrame').contentDocument;
+          const out = document.getElementById('pgLiveOutput')?.textContent || '';
+          return {
+            hasNoteInOutput: out.includes('Docs playground E2E note'),
+            noteCount: doc.querySelectorAll('.comment-card').length,
+          };
+        })()`,
+        sessionId
+      );
+      assert.equal(pgStillIntact.hasNoteInOutput, true, 'Playground user note must survive /api/rev poll after parent review');
+      assert.ok(pgStillIntact.noteCount >= 1, `Playground comment card wiped after rev poll: ${JSON.stringify(pgStillIntact)}`);
       assert.deepEqual(docsNotFound, [], `Static docs/ playground had 404s: ${JSON.stringify(docsNotFound)}`);
     } finally {
       try { docsSrv.close(); } catch {}
