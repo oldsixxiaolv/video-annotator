@@ -174,3 +174,47 @@ test('MCP server exposes verify_video_render as tool #10', async () => {
   assert.equal(names.length, 10, `expected 10 tools, got ${JSON.stringify(names)}`);
   assert.ok(names.includes('verify_video_render'));
 });
+
+test('remotion-regression-pr fixture catches $49->$48 typo with component attribution and ignores CRF26 re-encode', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-remotion-pr-'));
+  try {
+    const fx = join(REPO_ROOT, 'examples', 'remotion-regression-pr');
+    const v1 = join(dir, 'v1-baseline.mp4');
+    const v1Crf = join(dir, 'v1-reencode-crf26.mp4');
+    const v2 = join(dir, 'v2-regression.mp4');
+    const events = join(dir, 'events.json');
+    copyFileSync(join(fx, 'v1-baseline.mp4'), v1);
+    copyFileSync(join(fx, 'v1-reencode-crf26.mp4'), v1Crf);
+    copyFileSync(join(fx, 'v2-regression.mp4'), v2);
+    copyFileSync(join(fx, 'events.json'), events);
+
+    const failRes = await runVisualCheck(v2, {
+      againstPath: v1,
+      eventsPath: events,
+      renderStrips: false,
+      outputDir: join(dir, 'out-fail'),
+      failOn: ['localized_change', 'outside_roi_side_effect'],
+    });
+    assert.equal(failRes.status, 'fail');
+    assert.deepEqual(failRes.failed_checks, ['localized_change']);
+    assert.equal(failRes.diff?.verdict, 'localized_change');
+    assert.equal(failRes.defects?.summary?.total, 0);
+    assert.equal(
+      failRes.diff?.changed_segments?.[0]?.causal_context?.triggering_action?.component,
+      'PricingCard'
+    );
+
+    const passRes = await runVisualCheck(v1Crf, {
+      againstPath: v1,
+      eventsPath: events,
+      renderStrips: false,
+      outputDir: join(dir, 'out-pass'),
+      failOn: ['localized_change', 'outside_roi_side_effect'],
+    });
+    assert.equal(passRes.status, 'pass');
+    assert.deepEqual(passRes.failed_checks, []);
+    assert.equal(passRes.diff?.verdict, 'identical');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

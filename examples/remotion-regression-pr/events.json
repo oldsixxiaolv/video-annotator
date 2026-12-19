@@ -1,0 +1,19 @@
+{
+  "events": [
+    {
+      "time": 0.0,
+      "duration_ms": 3000,
+      "action": "remotion.mount",
+      "component": "PricingCard",
+      "source": "examples/remotion-regression-pr/PricingScene.tsx:25",
+      "selector": "[data-testid=\"pro-price\"]"
+    },
+    {
+      "time": 1.2,
+      "duration_ms": 1800,
+      "action": "remotion.sequence",
+      "component": "FooterSpec",
+      "source": "examples/remotion-regression-pr/PricingScene.tsx:33"
+    }
+  ]
+}
