@@ -114,10 +114,10 @@ npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread
 ---
 
 <details>
-<summary>MCP 工具、快捷键与 <code>main</code> 分支待发版能力</summary>
+<summary>MCP 工具、快捷键与验证 CLI</summary>
 
-- **npm `v1.0.0` 内置 8 个 stdio MCP 工具**（另支持 `VIDEO_ANNOTATOR_MCP_TOOLS=lean` 5 工具精简模式）：`open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`inspect_video_frames`、`compare_videos`、`inspect_video_qc`、`export_annotations`。
-- **`main` 分支新增（下次发版；当前可通过 `node bin/video-annotator.mjs` 使用）：** 统一渲染门禁（`check --against --events --trace` 及第 10 个 MCP 工具 `verify_video_render`，事件格式见 [`examples/events-schema/`](./examples/events-schema/)）、`extract_annotation_frames` 区间批注三帧条（`start | mid | end`）、时序 UI 缺陷检测（`defects --trace <trace.zip>` 及第 9 个 MCP 工具 `detect_temporal_defects`，示例见 [`examples/playwright-flicker-demo/`](./examples/playwright-flicker-demo/)）、单文件离线 HTML 审片报告（`export --format html`）、PR 视觉回归 GitHub Action（[`action.yml`](./action.yml)）、`doctor` 诊断与可复现基准测试（[`benchmarks/README.md`](./benchmarks/README.md)）。
+- **`v1.0.1` 内置 10 个 stdio MCP 工具**（另支持 `VIDEO_ANNOTATOR_MCP_TOOLS=lean` 5 工具精简模式）：`open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`inspect_video_frames`、`compare_videos`、`inspect_video_qc`、`export_annotations`、`detect_temporal_defects`、`verify_video_render`。
+- **验证与报告：** 统一渲染门禁（`check --against --events --trace`，事件格式见 [`examples/events-schema/`](./examples/events-schema/)，Remotion `$49 → $48` 回归复现夹具见 [`examples/remotion-regression-pr/`](./examples/remotion-regression-pr/)）、`extract_annotation_frames` 区间批注三帧条（`start | mid | end`）、时序 UI 缺陷检测（`defects --trace <trace.zip>`，示例见 [`examples/playwright-flicker-demo/`](./examples/playwright-flicker-demo/)）、单文件离线 HTML 审片报告（`export --format html`）、PR 视觉回归 GitHub Action（[`action.yml`](./action.yml)）、`doctor` 诊断与可复现基准测试（[`benchmarks/README.md`](./benchmarks/README.md)）。
 
 <p>
   <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/docs/assets/report-preview.png" alt="export --format html 生成的单文件 HTML 审片报告" width="100%" />

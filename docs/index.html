@@ -648,7 +648,7 @@
       <a class="nav-brand" href="#">
         <img src="./assets/logo.svg" alt="Video Annotator" />
         <span>Video Annotator</span>
-        <span class="ver-pill">v1.0.0</span>
+        <span class="ver-pill">v1.0.1</span>
       </a>
       <div class="nav-links">
         <a href="#workbench" data-i18n="nav_wb">Workbench</a>
@@ -879,7 +879,7 @@
         <div class="sec-label" data-i18n="ref_label">Reference</div>
         <h2 class="sec-title" data-i18n="ref_title">MCP tools</h2>
         <p class="sec-desc" data-i18n="ref_desc">
-          8 tools on npm v1.0.0 over stdio JSON-RPC (plus lean 5-tool mode via VIDEO_ANNOTATOR_MCP_TOOLS=lean). 1 tool added on main for the next release.
+          10 tools in v1.0.1 over stdio JSON-RPC (plus lean 5-tool mode via VIDEO_ANNOTATOR_MCP_TOOLS=lean).
         </p>
       </div>
 
@@ -914,11 +914,15 @@
         </div>
         <div class="ref-item">
           <div class="ref-name">export_annotations</div>
-          <p data-i18n="t_export">Export notes to Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, burned-in MP4, or single-file HTML report (<code>main</code>).</p>
+          <p data-i18n="t_export">Export notes to Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, burned-in MP4, or single-file HTML report.</p>
         </div>
         <div class="ref-item">
-          <div class="ref-name">detect_temporal_defects <span class="ref-tag">main</span></div>
-          <p data-i18n="t_defects">Catch <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code> frames, optionally correlated with Playwright <code>trace.zip</code>.</p>
+          <div class="ref-name">detect_temporal_defects</div>
+          <p data-i18n="t_defects">Catch <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code> frames, optionally correlated with Playwright <code>trace.zip</code> or generic <code>--events</code> JSON.</p>
+        </div>
+        <div class="ref-item">
+          <div class="ref-name">verify_video_render</div>
+          <p data-i18n="t_verify">Unified check gate combining probe, temporal defects, A/B pixel diff, optional QC, and causal attribution.</p>
         </div>
       </div>
 
@@ -975,14 +979,14 @@
           step_2_d: "Your agent receives the marked frame, a 1:1 crop of the boxed region, pixel deltas, and a 4× diff self-check.",
           step_3_t: "Compare v1 vs v2",
           step_3_d: "After re-rendering, drag the frame-locked A/B split across before and after, verify the fix, and click Approve.",
-          report_cap: "Single-file HTML review report — export --format html (on main, next release)",
+          report_cap: "Single-file HTML review report — export --format html",
           inst_label: "Install",
           inst_title: "Connect your coding agent",
           inst_desc: "Restart your client once after setup. Pass --dry-run to preview or --uninstall to remove cleanly.",
           inst_foot: "Terminal diff / watch:",
           ref_label: "Reference",
           ref_title: "MCP tools",
-          ref_desc: "8 tools on npm v1.0.0 over stdio JSON-RPC (plus lean 5-tool mode via VIDEO_ANNOTATOR_MCP_TOOLS=lean). 1 tool added on main for the next release.",
+          ref_desc: "10 tools in v1.0.1 over stdio JSON-RPC (plus lean 5-tool mode via VIDEO_ANNOTATOR_MCP_TOOLS=lean).",
           t_open: "Launch or refresh the local workbench, link <code>parent_video_path</code> for A/B compare, and optionally wait for submit.",
           t_list: "Fetch frame-accurate notes with normalized geometry, pixel move deltas, and status filters.",
           t_extract: "Render marked PNGs, 1:1 un-tinted ROI crops, 4-frame range strips, and <code>BEFORE | AFTER | 4× DIFF</code> triptychs.",
@@ -990,8 +994,9 @@
           t_frames: "Zero-annotation inspection: returns 1 deduplicated contact sheet PNG (with timestamps and subtitles) inline over MCP.",
           t_diff: "Re-encode-safe visual diff catching small text edits, detecting trim shifts, and rendering <code>BEFORE | AFTER | 4× DIFF</code>.",
           t_qc: "Local FFmpeg checks for black flashes, frozen frames, silence gaps, scene cuts, and EBU R128 loudness.",
-          t_export: "Export notes to Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, burned-in MP4, or single-file HTML report (<code>main</code>).",
-          t_defects: "Catch <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code> frames, optionally correlated with Playwright <code>trace.zip</code>."
+          t_export: "Export notes to Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, burned-in MP4, or single-file HTML report.",
+          t_defects: "Catch <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code> frames, optionally correlated with Playwright <code>trace.zip</code> or generic <code>--events</code> JSON.",
+          t_verify: "Unified check gate combining probe, temporal defects, A/B pixel diff, optional QC, and causal attribution."
         },
         zh: {
           nav_wb: "工作台",
@@ -1023,14 +1028,14 @@
           step_2_d: "AI 直接拿到带标注原帧、1:1 框选裁切、像素偏移量以及 4× 差异自检图。",
           step_3_t: "对比 v1 和 v2",
           step_3_d: "重渲染后拖动帧锁定 A/B 分屏滑块核对前后差异，确认没问题点通过。",
-          report_cap: "单文件离线 HTML 审片报告 — export --format html（main 分支待发版）",
+          report_cap: "单文件离线 HTML 审片报告 — export --format html",
           inst_label: "接入",
           inst_title: "接入你的 AI 编程客户端",
           inst_desc: "配置完成后重启一次客户端即可生效。加 --dry-run 可预览改动，加 --uninstall 可干净卸载。",
           inst_foot: "终端命令：",
           ref_label: "参考",
           ref_title: "MCP 工具列表",
-          ref_desc: "npm v1.0.0 内置 8 个 stdio JSON-RPC 工具（支持 VIDEO_ANNOTATOR_MCP_TOOLS=lean 5 工具精简模式）。main 分支新增 1 个待发版工具。",
+          ref_desc: "v1.0.1 内置 10 个 stdio JSON-RPC 工具（支持 VIDEO_ANNOTATOR_MCP_TOOLS=lean 5 工具精简模式）。",
           t_open: "打开或刷新本地工作台，传入 <code>parent_video_path</code> 自动开启 A/B 对比，并可等待提交。",
           t_list: "读取帧级批注、归一化几何坐标、像素位移量及状态筛选结果。",
           t_extract: "导出带标注 PNG、1:1 无遮罩区域裁切、时间段 4 帧条及 <code>BEFORE | AFTER | 4× DIFF</code> 三联图。",
@@ -1038,8 +1043,9 @@
           t_frames: "零批注看片：通过 MCP 内嵌返回 1 张去重智能网格拼图 PNG（含时间角标与字幕）。",
           t_diff: "抗重编码噪点的视觉比对：检出小字改动、识别片头裁切偏移并输出 <code>BEFORE | AFTER | 4× DIFF</code>。",
           t_qc: "本地 FFmpeg 自动体检：黑帧闪烁、冻帧、异常静音、切镜点与 EBU R128 响度。",
-          t_export: "导出为 Markdown、SRT、<code>.edl</code>、<code>.fcpxml</code>、烧录 MP4 或单文件 HTML 报告（<code>main</code>）。",
-          t_defects: "检出 <code>aba_flicker</code>、<code>motion_stall</code> 与 <code>instant_jump</code>，可选关联 Playwright <code>trace.zip</code>。"
+          t_export: "导出为 Markdown、SRT、<code>.edl</code>、<code>.fcpxml</code>、烧录 MP4 或单文件 HTML 报告。",
+          t_defects: "检出 <code>aba_flicker</code>、<code>motion_stall</code> 与 <code>instant_jump</code>，可选关联 Playwright <code>trace.zip</code> 或通用 <code>--events</code> JSON。",
+          t_verify: "统一渲染验证门禁：一次串联元数据检查、时序缺陷、A/B 像素比对、可选体检与组件因果归因。"
         }
       };
 
