@@ -53,7 +53,7 @@
   ],
   "scripts": {
     "lint": "node scripts/lint_contracts.mjs",
-    "test": "node --test tests/video_annotator.test.mjs tests/v1_1_regressions.test.mjs tests/e2e_plugin_lifecycle.test.mjs tests/temporal_defects.test.mjs",
+    "test": "node --test tests/video_annotator.test.mjs tests/v1_1_regressions.test.mjs tests/e2e_plugin_lifecycle.test.mjs tests/temporal_defects.test.mjs tests/visual_check.test.mjs",
     "test:browser": "node --test tests/browser_smoke.mjs"
   }
 }

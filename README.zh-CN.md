@@ -7,7 +7,8 @@
 
   <p>
     <strong>让 AI 编程工具看见视频。</strong><br />
-    在任意帧直接画框，把真实像素和偏移量通过 MCP 发给 Claude、Cursor 或 Codex，改完分屏对比 v1 和 v2。
+    在任意帧直接画框，把真实像素和偏移量通过 MCP 发给 Claude、Cursor 或 Codex，改完分屏对比 v1 和 v2。<br />
+    <sub>Remotion / HyperFrames / Playwright 负责生成视频，Video Annotator 负责验收像素。</sub>
   </p>
 
   <p>
@@ -116,7 +117,7 @@ npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread
 <summary>MCP 工具、快捷键与 <code>main</code> 分支待发版能力</summary>
 
 - **npm `v1.0.0` 内置 8 个 stdio MCP 工具**（另支持 `VIDEO_ANNOTATOR_MCP_TOOLS=lean` 5 工具精简模式）：`open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`inspect_video_frames`、`compare_videos`、`inspect_video_qc`、`export_annotations`。
-- **`main` 分支新增（下次发版；当前可通过 `node bin/video-annotator.mjs` 使用）：** 时序 UI 缺陷检测（`defects --trace <trace.zip>` 及第 9 个 MCP 工具 `detect_temporal_defects`，示例见 [`examples/playwright-flicker-demo/`](./examples/playwright-flicker-demo/)）、单文件离线 HTML 审片报告（`export --format html`）、PR 视觉回归 GitHub Action（[`action.yml`](./action.yml)）、`doctor` 诊断与可复现基准测试（[`benchmarks/README.md`](./benchmarks/README.md)）。
+- **`main` 分支新增（下次发版；当前可通过 `node bin/video-annotator.mjs` 使用）：** 统一渲染门禁（`check --against --events --trace` 及第 10 个 MCP 工具 `verify_video_render`，事件格式见 [`examples/events-schema/`](./examples/events-schema/)）、`extract_annotation_frames` 区间批注三帧条（`start | mid | end`）、时序 UI 缺陷检测（`defects --trace <trace.zip>` 及第 9 个 MCP 工具 `detect_temporal_defects`，示例见 [`examples/playwright-flicker-demo/`](./examples/playwright-flicker-demo/)）、单文件离线 HTML 审片报告（`export --format html`）、PR 视觉回归 GitHub Action（[`action.yml`](./action.yml)）、`doctor` 诊断与可复现基准测试（[`benchmarks/README.md`](./benchmarks/README.md)）。
 
 <p>
   <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/docs/assets/report-preview.png" alt="export --format html 生成的单文件 HTML 审片报告" width="100%" />

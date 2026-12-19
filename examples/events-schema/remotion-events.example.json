@@ -1,0 +1,23 @@
+[
+  {
+    "time": 0.4,
+    "action": "mount",
+    "component": "HeroTitle",
+    "source": "src/scenes/Intro.tsx:18",
+    "duration_ms": 320
+  },
+  {
+    "time": 1.2,
+    "action": "mount",
+    "component": "PricingBadge",
+    "source": "src/scenes/Pricing.tsx:42",
+    "duration_ms": 180
+  },
+  {
+    "time": 2.6,
+    "action": "spring",
+    "component": "PlanCard",
+    "source": "src/scenes/Pricing.tsx:87",
+    "duration_ms": 400
+  }
+]

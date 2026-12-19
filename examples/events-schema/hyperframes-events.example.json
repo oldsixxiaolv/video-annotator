@@ -1,0 +1,23 @@
+[
+  {
+    "time": 0.8,
+    "action": "gsap.to",
+    "component": "#cta-card",
+    "source": "index.html:118",
+    "duration_ms": 350
+  },
+  {
+    "time": 1.5,
+    "action": "gsap.fromTo",
+    "component": ".feature-grid",
+    "source": "index.html:164",
+    "duration_ms": 500
+  },
+  {
+    "time": 2.9,
+    "action": "class.toggle",
+    "component": "#nav-banner",
+    "source": "index.html:212",
+    "duration_ms": 120
+  }
+]

@@ -12,6 +12,7 @@ import { probeVideo } from '../lib/probe.mjs';
 import { analyzeVideoQC, QC_DEFAULTS } from '../lib/qc.mjs';
 import { correlateEventsWithTime, parsePlaywrightTrace } from '../lib/playwright_trace.mjs';
 import { detectTemporalDefects } from '../lib/temporal_defects.mjs';
+import { runVisualCheck } from '../lib/visual_check.mjs';
 import {
   compareVideos,
   inspectVideoFrames,
@@ -374,6 +375,47 @@ export const TOOLS = [
       ['video_path']
     ),
   },
+  {
+    name: 'verify_video_render',
+    description:
+      'Run a single-call visual verification check on a rendered video: probe + temporal defect detection + optional A/B diff against previous render + optional Auto-QC + optional trace/events correlation + fail_on gate.',
+    inputSchema: objSchema(
+      {
+        video_path: strProp('Absolute path to local video to verify.'),
+        against_path: strProp('Optional baseline/previous video path for A/B diff.'),
+        trace_path: strProp('Optional Playwright trace.zip path for causal event pinning.'),
+        events_path: strProp('Optional generic events JSON path (Remotion/HyperFrames/custom timeline events).'),
+        include_qc: {
+          type: 'boolean',
+          default: false,
+          description: 'Also run Auto-QC checks (black flashes, freeze, silence, loudness).',
+        },
+        render_strips: {
+          type: 'boolean',
+          default: false,
+          description: 'Render defect/diff proof strip PNGs on disk (default: false for fast token-lean MCP).',
+        },
+        max_frames: {
+          type: 'integer',
+          minimum: 3,
+          maximum: 3600,
+          default: 600,
+          description: 'Max frames to scan [3..3600] (default: 600).',
+        },
+        fail_on: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Defect kinds, diff verdicts, or QC flags that trigger status: "fail" (e.g. ["aba_flicker", "instant_jump"]).',
+        },
+        inline_image: {
+          type: 'boolean',
+          default: false,
+          description: 'Attach rendered diff/defect strip PNG(s) inline in the MCP response (default: false).',
+        },
+      },
+      ['video_path']
+    ),
+  },
 ];
 
 export function resolveExposedTools(spec = process.env.VIDEO_ANNOTATOR_MCP_TOOLS) {
@@ -434,6 +476,35 @@ function formatToolErrorHint(name, message) {
 function buildToolContentBlocks(name, args, result) {
   const imageBlocks = [];
   if (
+    name === 'verify_video_render' &&
+    args?.inline_image === true &&
+    result &&
+    typeof result === 'object'
+  ) {
+    let usedBytes = 0;
+    const tryPush = (imgPath, mimeHint) => {
+      if (!imgPath || imageBlocks.length >= MAX_INLINE_FRAMES) return;
+      const st = safeRegularFileStat(imgPath);
+      if (!st || st.size <= 0 || usedBytes + st.size > MAX_INLINE_IMAGE_BYTES) return;
+      try {
+        imageBlocks.push({
+          type: 'image',
+          data: readFileSync(imgPath).toString('base64'),
+          mimeType: mimeHint || (imgPath.toLowerCase().endsWith('.jpg') ? 'image/jpeg' : 'image/png'),
+        });
+        usedBytes += st.size;
+      } catch {}
+    };
+    if (result.diff?.diff_sheet_path) {
+      tryPush(result.diff.diff_sheet_path, result.diff.diff_sheet_mime_type);
+    }
+    const stripDefects = Array.isArray(result.defects?.defects)
+      ? result.defects.defects.filter((d) => d?.strip_path)
+      : [];
+    for (const d of stripDefects) {
+      tryPush(d.strip_path, 'image/png');
+    }
+  } else if (
     (name === 'inspect_video_frames' ||
       name === 'compare_videos' ||
       name === 'extract_annotation_frames' ||
@@ -1060,6 +1131,21 @@ export class VideoAnnotatorMCP {
         }));
       }
       return result;
+    }
+
+    if (name === 'verify_video_render') {
+      if (!args.video_path) {
+        throw new Error('video_path is required');
+      }
+      return await runVisualCheck(args.video_path, {
+        ...(args.against_path ? { againstPath: String(args.against_path) } : {}),
+        ...(args.trace_path ? { tracePath: String(args.trace_path) } : {}),
+        ...(args.events_path ? { eventsPath: String(args.events_path) } : {}),
+        includeQc: Boolean(args.include_qc),
+        renderStrips: Boolean(args.render_strips),
+        ...(args.max_frames !== undefined ? { maxFrames: optNum(args.max_frames, 600) } : {}),
+        ...(Array.isArray(args.fail_on) ? { failOn: args.fail_on.map(String) } : {}),
+      });
     }
 
     if (name === 'inspect_video_frames') {

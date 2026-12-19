@@ -29,6 +29,7 @@ const KNOWN_MCP_TOOLS = new Set([
   'export_annotations',
   'inspect_video_qc',
   'detect_temporal_defects',
+  'verify_video_render',
 ]);
 
 function isExtractToolExposed(spec = process.env.VIDEO_ANNOTATOR_MCP_TOOLS) {
