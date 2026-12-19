@@ -10,6 +10,8 @@ import { EXPORT_FORMATS, exportAnnotations, extractAnnotationFrames } from '../l
 import { safeRegularFileStat } from '../lib/fs_atomic.mjs';
 import { probeVideo } from '../lib/probe.mjs';
 import { analyzeVideoQC, QC_DEFAULTS } from '../lib/qc.mjs';
+import { correlateEventsWithTime, parsePlaywrightTrace } from '../lib/playwright_trace.mjs';
+import { detectTemporalDefects } from '../lib/temporal_defects.mjs';
 import {
   compareVideos,
   inspectVideoFrames,
@@ -291,6 +293,19 @@ export const TOOLS = [
         video_path: strProp('Absolute path to local video.'),
         format: strProp('Target export format.', { enum: [...EXPORT_FORMATS] }),
         output_path: strProp('Optional output file path inside video parent directory (html default: <stem>.review.html).'),
+        status: strProp('Optional status filter (default: all).', { enum: [...ANNOTATION_STATUSES, 'all'] }),
+        compare: {
+          type: 'boolean',
+          description: 'html: embed BEFORE|AFTER|DIFF strips against linked parent_video / last_snapshot (default: auto when parent_video exists).',
+        },
+        qc: {
+          type: 'boolean',
+          description: 'html: run Auto-QC and include QC pills in the report header (default: false).',
+        },
+        no_frames: {
+          type: 'boolean',
+          description: 'html: skip FFmpeg keyframe embedding (text/metadata-only cards, default: false).',
+        },
       },
       ['video_path', 'format']
     ),
@@ -325,6 +340,35 @@ export const TOOLS = [
           type: 'number',
           default: QC_DEFAULTS.silenceMinSec,
           description: `Min silence gap in sec (default: ${QC_DEFAULTS.silenceMinSec}).`,
+        },
+      },
+      ['video_path']
+    ),
+  },
+  {
+    name: 'detect_temporal_defects',
+    description:
+      'Deterministically detect temporal UI defects (aba_flicker, motion_stall, instant_jump), render t-1|t|t+1 proof strip PNGs, and optionally correlate with a Playwright trace.zip.',
+    inputSchema: objSchema(
+      {
+        video_path: strProp('Absolute path to local video.'),
+        trace_path: strProp('Optional absolute path to a Playwright trace.zip for causal event pinning.'),
+        max_frames: {
+          type: 'integer',
+          minimum: 3,
+          maximum: 3600,
+          default: 600,
+          description: 'Max frames to scan [3..3600] (default: 600).',
+        },
+        render_strips: {
+          type: 'boolean',
+          default: true,
+          description: 'Render t-1|t|t+1 proof strip PNGs next to the video (default: true).',
+        },
+        inline_image: {
+          type: 'boolean',
+          default: true,
+          description: 'Return rendered defect strip PNG(s) inline in the MCP response (default: true).',
         },
       },
       ['video_path']
@@ -390,12 +434,46 @@ function formatToolErrorHint(name, message) {
 function buildToolContentBlocks(name, args, result) {
   const imageBlocks = [];
   if (
-    (name === 'inspect_video_frames' || name === 'compare_videos' || name === 'extract_annotation_frames') &&
+    (name === 'inspect_video_frames' ||
+      name === 'compare_videos' ||
+      name === 'extract_annotation_frames' ||
+      name === 'detect_temporal_defects') &&
     args?.inline_image !== false &&
     result &&
     typeof result === 'object'
   ) {
-    if (result.contact_sheet_path || result.diff_sheet_path) {
+    if (name === 'detect_temporal_defects' && Array.isArray(result.defects) && result.defects.length > 0) {
+      let usedBytes = 0;
+      let omittedCount = 0;
+      let hitBudget = false;
+      const stripDefects = result.defects.filter((d) => d?.strip_path);
+      const maxToInline = Math.min(stripDefects.length, MAX_INLINE_FRAMES);
+      for (let i = 0; i < maxToInline; i++) {
+        const imgPath = stripDefects[i].strip_path;
+        const st = safeRegularFileStat(imgPath);
+        if (!st || st.size <= 0) continue;
+        if (usedBytes + st.size > MAX_INLINE_IMAGE_BYTES) {
+          hitBudget = true;
+          omittedCount += maxToInline - i;
+          break;
+        }
+        try {
+          imageBlocks.push({
+            type: 'image',
+            data: readFileSync(imgPath).toString('base64'),
+            mimeType: 'image/png',
+          });
+          usedBytes += st.size;
+        } catch {}
+      }
+      if (stripDefects.length > MAX_INLINE_FRAMES) omittedCount += stripDefects.length - MAX_INLINE_FRAMES;
+      if (omittedCount > 0) {
+        const reasonParts = [];
+        if (stripDefects.length > MAX_INLINE_FRAMES) reasonParts.push(`capped at ${MAX_INLINE_FRAMES} inline strips`);
+        if (hitBudget) reasonParts.push(`inline byte budget (${MAX_INLINE_IMAGE_BYTES} B) reached`);
+        result.inline_image_omitted_reason = `inlined ${imageBlocks.length}/${stripDefects.length} strip(s) (${reasonParts.join('; ')}); read remaining strip_path files directly`;
+      }
+    } else if (result.contact_sheet_path || result.diff_sheet_path) {
       const imgPath = result.contact_sheet_path || result.diff_sheet_path;
       const mimeType = result.contact_sheet_path ? result.contact_sheet_mime_type : result.diff_sheet_mime_type;
       const st = safeRegularFileStat(imgPath);
@@ -937,13 +1015,51 @@ export class VideoAnnotatorMCP {
       const store = new AnnotationStore(meta.path, meta.fps);
       const fmtArg = String(args.format);
       const isHtml = ['html', 'htm'].includes(fmtArg.trim().toLowerCase());
-      const doc = isHtml ? store.loadDocumentSync() : null;
-      return await exportAnnotations(meta, doc ? doc.annotations : store.listSync(), fmtArg, {
+      const doc = store.loadDocumentSync();
+      const statusFilter = args.status && args.status !== 'all' ? String(args.status) : null;
+      if (statusFilter && !ANNOTATION_STATUSES.includes(statusFilter)) {
+        throw new Error(`Invalid status ${args.status}. Expected: ${ANNOTATION_STATUSES.join(', ')}, all.`);
+      }
+      const items = statusFilter ? doc.annotations.filter((a) => a.status === statusFilter) : doc.annotations;
+      const extra = {};
+      if (isHtml) {
+        if (args.no_frames) extra.embedFrames = false;
+        if (args.compare !== false) {
+          const cand = args.compare ? doc.parent_video || doc.last_snapshot?.path || null : doc.parent_video || null;
+          if (cand && safeRegularFileStat(cand)) extra.referenceVideoPath = cand;
+        }
+        if (args.qc) {
+          try {
+            extra.qcReport = await analyzeVideoQC(meta.path, { forceRefresh: false });
+          } catch {}
+        }
+      }
+      return await exportAnnotations(meta, items, fmtArg, {
         outputPath: args.output_path || null,
         allowExternalOutput: false,
-        // HTML report: embed BEFORE|AFTER|DIFF strips automatically when a linked v1 parent exists
-        ...(doc?.parent_video ? { referenceVideoPath: doc.parent_video } : {}),
+        ...extra,
       });
+    }
+
+    if (name === 'detect_temporal_defects') {
+      if (!args.video_path) {
+        throw new Error('video_path is required');
+      }
+      const result = await detectTemporalDefects(args.video_path, {
+        ...(args.max_frames !== undefined ? { maxFrames: optNum(args.max_frames, 600) } : {}),
+        renderStrips: args.render_strips !== false,
+        allowExternalOutput: false,
+      });
+      if (args.trace_path) {
+        const traceData = parsePlaywrightTrace(resolve(String(args.trace_path)));
+        result.trace_path = traceData.trace_path;
+        result.trace_anchor_kind = traceData.anchor_kind;
+        result.defects = result.defects.map((d) => ({
+          ...d,
+          causal_context: correlateEventsWithTime(traceData, d.time),
+        }));
+      }
+      return result;
     }
 
     if (name === 'inspect_video_frames') {

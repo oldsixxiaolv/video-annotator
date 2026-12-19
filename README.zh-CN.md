@@ -23,7 +23,7 @@ npx video-annotator demo
   <img src="./docs/assets/demo-ab-diff.jpg" alt="compare_videos 在 demo-v1.mp4 与 demo-v2.mp4 上的真实输出，包含 BEFORE、AFTER 与 4x DIFF 及红色像素框" width="100%" />
 </p>
 
-<sub>基于内置 <code>samples/demo-v1.mp4</code> → <code>demo-v2.mp4</code> 的 <code>compare_videos</code> 真实输出（<code>localized_change</code>，最大像素变化 <code>1.91%</code>，3 个区域）。</sub>
+<sub>基于内置 <code>samples/demo-v1.mp4</code> → <code>demo-v2.mp4</code> 的 <code>compare_videos</code> 真实输出（<code>localized_change</code>，最大像素变化 <code>1.91%</code>，3 处改动——上方两处相邻改动在 4× Diff 面板中显示为重叠/相邻红框）。</sub>
 
 <a id="benchmarks"></a>
 
@@ -32,20 +32,30 @@ npx video-annotator demo
 ## 常用命令
 
 ```bash
+# npm 已发布版本（v1.0.0）
 npx video-annotator demo                                  # 用内置 v1/v2 示例片打开工作台
 npx video-annotator doctor                                # 检查 Node >= 20 与本机 ffmpeg/ffprobe
 npx video-annotator watch ./out                           # 监听渲染目录并自动关联上一版做 A/B 对比
-npx video-annotator defects ./bug.mp4 --trace ./trace.zip --fail-on aba_flicker,instant_jump
 npx video-annotator frames ./video.mp4                    # 智能去重拼图（mpdecimate + 峰值 + 角标）
 npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread_change
-npx video-annotator export ./video.mp4 --format html --compare --qc
+
+# main 分支（下个版本发布前请从本地克隆运行）
+node bin/video-annotator.mjs defects examples/playwright-flicker-demo/ui-flicker-bug.mp4 \
+  --trace examples/playwright-flicker-demo/trace.zip --fail-on aba_flicker,instant_jump
+node bin/video-annotator.mjs export ./demo-v2.mp4 --format html --compare --qc
 ```
 
-适用于 Playwright `.webm` 录屏、Remotion、Manim、HyperFrames 及任何 FFmpeg 可读视频。`defects` 使用纯 Node 内置模块解析 Playwright `trace.zip`，把触发操作、选择器与控制台错误挂到对应的缺陷时间戳上。
+适用于 Playwright `.webm` 录屏、Remotion、Manim、HyperFrames 及任何 FFmpeg 可读视频。`defects` 使用纯 Node 内置模块解析 Playwright `trace.zip`，把触发操作、选择器与控制台错误挂到对应的缺陷时间戳上。可复现示例：[`examples/playwright-flicker-demo/`](./examples/playwright-flicker-demo/README.md)。
+
+<p align="center">
+  <img src="./docs/assets/demo-flicker-strip.png" alt="examples/playwright-flicker-demo/ui-flicker-bug.mp4 的真实 t-1 | t | t+1 缺陷条带：F35 正常、F36 ABA_FLICKER 红框标出 Hydration failed 横幅、F38 恢复正常" width="100%" />
+</p>
+
+<sub>基于 <code>examples/playwright-flicker-demo/ui-flicker-bug.mp4</code> 的 <code>defects</code> 证据条带：<code>D01</code> <code>aba_flicker</code>（<code>f36–37</code>，<code>1.20s</code>），锚定到 <code>trace.zip</code> 中的 <code>locator.click button[data-testid="save-billing"]</code> 与 <code>Hydration failed</code> 控制台报错。</sub>
 
 <a id="github-action"></a>
 
-## GitHub Action
+## GitHub Action（`main` / 下个版本）
 
 将 [`examples/video-diff.yml`](./examples/video-diff.yml) 复制到 `.github/workflows/video-diff.yml`，即可在 PR 中对比基线与新渲染视频，并维护唯一一条去重 PR 评论：
 
@@ -59,13 +69,13 @@ npx video-annotator export ./video.mp4 --format html --compare --qc
     comment-pr: 'true'
 ```
 
-支持可选 `roi: 'x,y,w,h'`、固定 `offset`、自定义 `threshold` 与 `top` 行数。完整参数见 [`action.yml`](./action.yml)。
+支持可选 `roi: 'x,y,w,h'`、固定 `offset`、自定义 `threshold` 与 `top` 行数。完整参数见 [`action.yml`](./action.yml)（尚未包含在 npm `v1.0.0` 中）。
 
 <a id="shareable-report"></a>
 
-## 单文件离线报告
+## 单文件离线报告（`main` / 下个版本）
 
-`npx video-annotator export ./demo-v2.mp4 --format html --compare --qc` 生成单个独立 `.review.html` 文件，内嵌关键帧、1:1 ROI 裁切、`BEFORE | AFTER | DIFF ×4` 条带、Auto-QC 标签、状态筛选与复制 Agent 提示词按钮，无需服务器或登录。
+`node bin/video-annotator.mjs export ./demo-v2.mp4 --format html --compare --qc` 生成单个独立 `.review.html` 文件，内嵌关键帧、1:1 ROI 裁切、`BEFORE | AFTER | DIFF ×4` 条带、Auto-QC 标签、状态筛选与复制 Agent 提示词按钮，无需服务器或登录（尚未包含在 npm `v1.0.0` 中）。
 
 <p align="center">
   <img src="./docs/assets/demo-html-report.png" alt="独立单文件 demo-v2.review.html 离线报告" width="100%" />
@@ -104,7 +114,9 @@ npx video-annotator export ./video.mp4 --format html --compare --qc
 <details>
 <summary>MCP 工具与快捷键</summary>
 
-8 个 stdio MCP 工具（`VIDEO_ANNOTATOR_MCP_TOOLS=lean` 精简为 5 个）：`open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`inspect_video_frames`、`compare_videos`、`inspect_video_qc`、`export_annotations`。
+npm `v1.0.0` 提供 8 个 stdio MCP 工具（`VIDEO_ANNOTATOR_MCP_TOOLS=lean` 精简为 5 个）：`open_video_annotator`、`list_annotations`、`extract_annotation_frames`、`update_annotation_status`、`inspect_video_frames`、`compare_videos`、`inspect_video_qc`、`export_annotations`。
+
+`main`（下个版本）新增 `detect_temporal_defects`（支持可选 `trace_path` 关联 Playwright `trace.zip`），并为 `export_annotations` 增加 `format: "html"`、`compare`、`status` 与 `qc` 参数。
 
 | 按键 | 功能 |
 | :--- | :--- |

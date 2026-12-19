@@ -22,7 +22,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { cmdSetup } from '../lib/cli_setup.mjs';
+import { cmdSetup, fail } from '../lib/cli_setup.mjs';
 import { canonicalRealpathSync, safeRegularFileStat } from '../lib/fs_atomic.mjs';
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -46,7 +46,7 @@ Usage:
   video-annotator wait [--host <name>] [--timeout <sec>]
   video-annotator list <video_path> [--status <open|needs_review|resolved>]
   video-annotator extract <video_path> [--status <open|needs_review|resolved|all>] [--compare] [--max-width <px>]
-  video-annotator frames <video_path> [--count <n>] [--strategy <auto|uniform|scene>] [--start <sec>] [--end <sec>] [--timestamps <t1,t2>] [--frames <f1,f2>] [--mode <contact_sheet|frames>] [--crop <x,y,w,h>] [--max-width <px>] [--out <dir>]
+  video-annotator frames <video_path> [--count <n>] [--strategy <auto|uniform|scene>] [--start <sec>] [--end <sec>] [--timestamps <t1,t2>] [--frames <f1,f2>] [--mode <contact_sheet|frames>] [--crop <x,y,w,h>] [--max-width <px>] [--no-subtitles] [--transcript] [--out <dir>]
   video-annotator diff <before_video> <after_video> [--top <n>] [--offset <sec>] [--no-auto-retime] [--start <sec>] [--end <sec>] [--timestamps <t1,t2>] [--roi <x,y,w,h>] [--threshold <n>] [--max-width <px>] [--out <dir>] [--fail-on <verdicts>]
   video-annotator defects <video_path> [--trace <trace.zip>] [--max-frames <n>] [--out <dir>] [--no-strips] [--fail-on <kinds>]
   video-annotator qc <video_path> [--force]
@@ -116,11 +116,6 @@ Examples:
   video-annotator setup all --dry-run
   video-annotator setup claude --uninstall
 `;
-
-function fail(message, code = 1) {
-  process.stderr.write(`video-annotator: ${message}\n`);
-  process.exit(code);
-}
 
 function parseArgs(argv) {
   if (argv[0] === 'help' || argv[0] === '--help' || argv[0] === '-h') {
@@ -948,21 +943,27 @@ async function cmdDoctor(flags, positionals) {
   const { resolveDataDir } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'registry.mjs')).href);
   const { resolveManagedBinDir } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'fs_atomic.mjs')).href);
   const ff = getFfmpegStatusSync();
+  const nodeMajor = Number.parseInt(process.versions.node, 10);
+  const nodeOk = Number.isFinite(nodeMajor) && nodeMajor >= 20;
   const report = {
-    ok: Boolean(ff.ready),
+    ok: Boolean(ff.ready && nodeOk),
     version: PKG.version,
     node: process.version,
+    node_ok: nodeOk,
     platform: `${process.platform}-${process.arch}`,
     data_dir: resolveDataDir(),
     managed_bin_dir: resolveManagedBinDir(),
     ffmpeg: ff,
   };
+  if (!report.ok) {
+    process.exitCode = 1;
+  }
   if (flags.json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     return;
   }
   process.stdout.write(`Video Annotator ${PKG.version} doctor\n`);
-  process.stdout.write(`  Node.js:  ${report.node} (${report.platform})\n`);
+  process.stdout.write(`  Node.js:  ${report.node}${nodeOk ? '' : ' (requires Node >=20)'} (${report.platform})\n`);
   process.stdout.write(`  Data dir: ${report.data_dir}\n`);
   process.stdout.write(`  FFmpeg:   ${ff.ready ? `ready (${ff.ffmpeg_path || 'PATH'})` : `MISSING — run 'video-annotator install-ffmpeg' or '${ff.manual_hint || 'install ffmpeg'}'`}\n`);
   process.stdout.write(`  FFprobe:  ${ff.ffprobe_path || (ff.ready ? 'PATH' : 'missing')}\n`);
@@ -1003,41 +1004,48 @@ async function cmdDemo(flags, positionals) {
 }
 
 const parsed = parseArgs(process.argv.slice(2));
-if (parsed.cmd === 'setup') {
-  await cmdSetup(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'doctor') {
-  await cmdDoctor(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'install-ffmpeg') {
-  await cmdInstallFfmpeg(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'demo') {
-  await cmdDemo(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'mcp') {
-  if (parsed.positionals.length || Object.keys(parsed.flags).length) {
-    fail('mcp takes no arguments. Run video-annotator --help.');
+try {
+  if (parsed.cmd === 'setup') {
+    await cmdSetup(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'doctor') {
+    await cmdDoctor(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'install-ffmpeg') {
+    await cmdInstallFfmpeg(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'demo') {
+    await cmdDemo(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'mcp') {
+    if (parsed.positionals.length || Object.keys(parsed.flags).length) {
+      fail('mcp takes no arguments. Run video-annotator --help.');
+    }
+    await cmdMcp();
+  } else if (parsed.cmd === 'hook') {
+    if (parsed.positionals.length) {
+      fail('hook takes no arguments.');
+    }
+    await cmdHook();
+  } else if (parsed.cmd === 'watch') {
+    await cmdWatch(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'wait') {
+    await cmdWait(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'list') {
+    await cmdList(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'extract') {
+    await cmdExtract(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'frames') {
+    await cmdFrames(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'diff') {
+    await cmdDiff(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'defects') {
+    await cmdDefects(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'qc') {
+    await cmdQc(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'export') {
+    await cmdExport(parsed.flags, parsed.positionals);
+  } else if (parsed.cmd === 'status') {
+    await cmdStatus(parsed.positionals);
+  } else {
+    await cmdOpen(parsed.flags, parsed.positionals);
   }
-  await cmdMcp();
-} else if (parsed.cmd === 'hook') {
-  await cmdHook();
-} else if (parsed.cmd === 'watch') {
-  await cmdWatch(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'wait') {
-  await cmdWait(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'list') {
-  await cmdList(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'extract') {
-  await cmdExtract(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'frames') {
-  await cmdFrames(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'diff') {
-  await cmdDiff(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'defects') {
-  await cmdDefects(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'qc') {
-  await cmdQc(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'export') {
-  await cmdExport(parsed.flags, parsed.positionals);
-} else if (parsed.cmd === 'status') {
-  await cmdStatus(parsed.positionals);
-} else {
-  await cmdOpen(parsed.flags, parsed.positionals);
+} catch (err) {
+  fail(err?.message || String(err));
 }

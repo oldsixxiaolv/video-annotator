@@ -64,8 +64,6 @@ export function createCompareController({
     compareDivider.style.display = 'flex';
   }
 
-  function updateCompareOffsetUI() {}
-
   function syncCompareTime(force = false) {
     if (!cmp.sid || comparePlayer.style.display === 'none') return;
     const target = Math.max(0, (player.currentTime || 0) + cmp.offsetSec);
@@ -86,7 +84,6 @@ export function createCompareController({
 
   function stepCompareOffset(deltaSec) {
     cmp.offsetSec = Math.round((cmp.offsetSec + deltaSec) * 1e6) / 1e6;
-    updateCompareOffsetUI();
     syncCompareTime(true);
   }
 
@@ -180,7 +177,6 @@ export function createCompareController({
 
   function exitCompareMode() {
     resetCompareState();
-    updateCompareOffsetUI();
     resetPlayerStream(comparePlayer);
     comparePlayer.style.mixBlendMode = 'normal';
     comparePlayer.style.display = 'none';
@@ -260,7 +256,6 @@ export function createCompareController({
     cmp,
     resetCompareState,
     updateCompareClip,
-    updateCompareOffsetUI,
     syncCompareTime,
     stepCompareOffset,
     fetchAutoVideoDiff,

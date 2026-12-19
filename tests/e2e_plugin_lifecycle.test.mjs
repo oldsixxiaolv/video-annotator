@@ -256,7 +256,7 @@ test('e2e-1. Clean-room npm pack tarball: boots CLI, frames, hook, and 8-tool st
       mcp.notify('notifications/initialized', {});
       const list = await mcp.send('tools/list', {});
       const names = (list.result?.tools || []).map((t) => t.name);
-      assert.equal(names.length, 8, `expected 8 MCP tools from tarball, got ${JSON.stringify(names)}`);
+      assert.equal(names.length, 9, `expected 9 MCP tools from tarball, got ${JSON.stringify(names)}`);
       assert.ok(names.includes('open_video_annotator') && names.includes('compare_videos'));
     } finally {
       await mcp.close();

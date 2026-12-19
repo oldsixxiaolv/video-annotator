@@ -1636,7 +1636,7 @@ return { renderHtmlReport, escapeHtml, HTML_REPORT_LIMITS };
     }
 
     if (route === '/api/activate' && method === 'POST') {
-      const body = await readReqJson(init);
+      const body = readReqJson(init);
       let entry = null;
       if (body.sid && sessions.has(body.sid)) {
         entry = sessions.get(body.sid);
@@ -1753,7 +1753,7 @@ return { renderHtmlReport, escapeHtml, HTML_REPORT_LIMITS };
     }
 
     if (route === '/api/video-diff' && method === 'POST') {
-      const body = await readReqJson(init);
+      const body = readReqJson(init);
       const mainEntry = sessions.get(body.sid || activeMainSid);
       const cmpEntry = sessions.get(body.compare_sid);
       if (!mainEntry || !cmpEntry) return jsonResponse({ error: 'Compare session missing' }, 404);
@@ -1763,7 +1763,7 @@ return { renderHtmlReport, escapeHtml, HTML_REPORT_LIMITS };
     }
 
     if (route === '/api/qc' && method === 'POST') {
-      const body = await readReqJson(init);
+      const body = readReqJson(init);
       const entry = sessions.get(body.sid || activeMainSid);
       if (!entry) return jsonResponse({ error: 'Session not found' }, 404);
       const report = await computeBrowserQc(entry, Boolean(body.force));
@@ -1853,7 +1853,7 @@ return { renderHtmlReport, escapeHtml, HTML_REPORT_LIMITS };
     }
 
     if (route === '/api/upload-ref-image' && method === 'POST') {
-      const body = await readReqJson(init);
+      const body = readReqJson(init);
       const sid = body.sid || activeMainSid;
       const rawName = String(body.filename || 'ref.png').replace(/[^A-Za-z0-9_.-]/g, '_') || 'ref.png';
       const fname = `ref-${Date.now().toString(36)}-${++refUploadSeq}-${rawName}`;
@@ -1877,7 +1877,7 @@ return { renderHtmlReport, escapeHtml, HTML_REPORT_LIMITS };
     }
 
     if (route === '/api/export' && method === 'POST') {
-      const body = await readReqJson(init);
+      const body = readReqJson(init);
       const entry = sessions.get(body.sid || activeMainSid);
       if (!entry) return jsonResponse({ error: 'Session not found' }, 404);
       if (body.format === 'burned_mp4') {
@@ -1893,7 +1893,7 @@ return { renderHtmlReport, escapeHtml, HTML_REPORT_LIMITS };
     }
 
     if (route === '/api/session-submit' && method === 'POST') {
-      const body = await readReqJson(init);
+      const body = readReqJson(init);
       const msg = String(body.message || '');
       if (msg) {
         lastSubmittedPrompt = msg;

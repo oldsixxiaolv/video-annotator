@@ -399,7 +399,7 @@ test('7. MCP stdio server handles NDJSON + chunked Content-Length framing + all 
     assert.equal(initResp.result.serverInfo.version, expectedVersion);
 
     const toolsResp = await mcp.handleRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
-    assert.equal(toolsResp.result.tools.length, 8);
+    assert.equal(toolsResp.result.tools.length, 9);
     const toolNames = new Set(toolsResp.result.tools.map((t) => t.name));
     assert.ok(toolNames.has('inspect_video_frames') && toolNames.has('compare_videos'));
 

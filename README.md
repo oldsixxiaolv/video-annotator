@@ -23,7 +23,7 @@ Screenshot tools freeze animations (`animations: 'disabled'`). DOM replay misses
   <img src="./docs/assets/demo-ab-diff.jpg" alt="Real compare_videos output on demo-v1.mp4 and demo-v2.mp4 showing BEFORE, AFTER, and 4x DIFF panels with red bounding boxes" width="100%" />
 </p>
 
-<sub><code>compare_videos</code> output on bundled <code>samples/demo-v1.mp4</code> → <code>demo-v2.mp4</code> (<code>localized_change</code>, <code>1.91%</code> max pixel diff, 3 regions).</sub>
+<sub><code>compare_videos</code> output on bundled <code>samples/demo-v1.mp4</code> → <code>demo-v2.mp4</code> (<code>localized_change</code>, <code>1.91%</code> max pixel diff, 3 edits — top two neighboring edits draw overlapping diff boxes on the 4× panel).</sub>
 
 <a id="benchmarks"></a>
 
@@ -32,20 +32,30 @@ Screenshot tools freeze animations (`animations: 'disabled'`). DOM replay misses
 ## Commands
 
 ```bash
+# On npm (v1.0.0)
 npx video-annotator demo                                  # open workbench with bundled v1/v2 clips
 npx video-annotator doctor                                # check Node >= 20 and local ffmpeg/ffprobe
 npx video-annotator watch ./out                           # load new renders and link the prior cut for A/B compare
-npx video-annotator defects ./bug.mp4 --trace ./trace.zip --fail-on aba_flicker,instant_jump
 npx video-annotator frames ./video.mp4                    # smart contact sheet (mpdecimate + peaks + badges)
 npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread_change
-npx video-annotator export ./video.mp4 --format html --compare --qc
+
+# On main (next release — run from a local clone until published)
+node bin/video-annotator.mjs defects examples/playwright-flicker-demo/ui-flicker-bug.mp4 \
+  --trace examples/playwright-flicker-demo/trace.zip --fail-on aba_flicker,instant_jump
+node bin/video-annotator.mjs export ./demo-v2.mp4 --format html --compare --qc
 ```
 
-Works with Playwright `.webm` recordings, Remotion, Manim, HyperFrames, or any FFmpeg-readable clip. `defects` parses Playwright `trace.zip` with pure Node built-ins and attaches triggering actions, selectors, and console errors to each detected defect timestamp.
+Works with Playwright `.webm` recordings, Remotion, Manim, HyperFrames, or any FFmpeg-readable clip. `defects` parses Playwright `trace.zip` with pure Node built-ins and attaches triggering actions, selectors, and console errors to each detected defect timestamp. Reproducible fixture: [`examples/playwright-flicker-demo/`](./examples/playwright-flicker-demo/README.md).
+
+<p align="center">
+  <img src="./docs/assets/demo-flicker-strip.png" alt="Real t-1 | t | t+1 proof strip from examples/playwright-flicker-demo/ui-flicker-bug.mp4 showing F35 clean, F36 ABA_FLICKER red bbox on the Hydration failed banner, and F38 clean" width="100%" />
+</p>
+
+<sub><code>defects</code> proof strip on <code>examples/playwright-flicker-demo/ui-flicker-bug.mp4</code>: <code>D01</code> <code>aba_flicker</code> at <code>f36–37</code> (<code>1.20s</code>), pinned to <code>locator.click button[data-testid="save-billing"]</code> and the <code>Hydration failed</code> console error in <code>trace.zip</code>.</sub>
 
 <a id="github-action"></a>
 
-## GitHub Action
+## GitHub Action (`main` / next release)
 
 Copy [`examples/video-diff.yml`](./examples/video-diff.yml) into `.github/workflows/video-diff.yml` to compare baseline and candidate renders on pull requests and keep one deduplicated PR comment:
 
@@ -59,13 +69,13 @@ Copy [`examples/video-diff.yml`](./examples/video-diff.yml) into `.github/workfl
     comment-pr: 'true'
 ```
 
-Supports optional `roi: 'x,y,w,h'`, fixed `offset`, custom `threshold`, and `top` proof rows. Full reference: [`action.yml`](./action.yml).
+Supports optional `roi: 'x,y,w,h'`, fixed `offset`, custom `threshold`, and `top` proof rows. Full reference: [`action.yml`](./action.yml) (not yet included in npm `v1.0.0`).
 
 <a id="shareable-report"></a>
 
-## Offline HTML report
+## Offline HTML report (`main` / next release)
 
-`npx video-annotator export ./demo-v2.mp4 --format html --compare --qc` writes one self-contained `.review.html` file with embedded keyframes, 1:1 ROI crops, `BEFORE | AFTER | DIFF ×4` strips, Auto-QC badges, status filters, and a Copy Agent Prompt button. No server or login needed.
+`node bin/video-annotator.mjs export ./demo-v2.mp4 --format html --compare --qc` writes one self-contained `.review.html` file with embedded keyframes, 1:1 ROI crops, `BEFORE | AFTER | DIFF ×4` strips, Auto-QC badges, status filters, and a Copy Agent Prompt button. No server or login needed. Not yet included in npm `v1.0.0`.
 
 <p align="center">
   <img src="./docs/assets/demo-html-report.png" alt="Standalone demo-v2.review.html offline report" width="100%" />
@@ -104,7 +114,9 @@ Details: [`SECURITY.md`](./SECURITY.md) · [`CONTRIBUTING.md`](./CONTRIBUTING.md
 <details>
 <summary>MCP tools and keyboard shortcuts</summary>
 
-8 stdio MCP tools (`VIDEO_ANNOTATOR_MCP_TOOLS=lean` exposes 5): `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `inspect_video_frames`, `compare_videos`, `inspect_video_qc`, `export_annotations`.
+npm `v1.0.0` exposes 8 stdio MCP tools (`VIDEO_ANNOTATOR_MCP_TOOLS=lean` exposes 5): `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `inspect_video_frames`, `compare_videos`, `inspect_video_qc`, `export_annotations`.
+
+On `main` (next release), the server adds `detect_temporal_defects` (with optional `trace_path` for Playwright `trace.zip` pinning) and extends `export_annotations` with `format: "html"`, `compare`, `status`, and `qc`.
 
 | Key | Action |
 | :--- | :--- |

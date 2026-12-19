@@ -544,7 +544,7 @@
         <div class="cmd-shell">
           <div class="cmd-tabs" id="heroCmdTabs">
             <button class="cmd-tab active" data-cmd="npx video-annotator demo" type="button">demo</button>
-            <button class="cmd-tab" data-cmd="npx video-annotator defects ./bug.mp4 --trace ./trace.zip" type="button">defects</button>
+            <button class="cmd-tab" data-cmd="node bin/video-annotator.mjs defects examples/playwright-flicker-demo/ui-flicker-bug.mp4 --trace examples/playwright-flicker-demo/trace.zip" type="button">defects (main)</button>
             <button class="cmd-tab" data-cmd="npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread_change" type="button">diff</button>
             <button class="cmd-tab" data-cmd="npx video-annotator frames ./video.mp4" type="button">frames</button>
             <button class="cmd-tab" data-cmd="npx video-annotator setup claude" type="button">claude</button>
@@ -670,7 +670,7 @@
       <div class="sec-head">
         <h2 class="sec-title" data-i18n="pf_title">Captured output</h2>
         <p class="sec-desc" data-i18n="pf_desc">
-          Generated from the bundled <code>samples/demo-v1.mp4</code> and <code>samples/demo-v2.mp4</code> clips. Reproduce benchmarks with <code>node benchmarks/run_benchmark.mjs --json</code>.
+          Generated from the bundled <code>samples/demo-v1.mp4</code> / <code>demo-v2.mp4</code> and <a class="link" href="https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo" target="_blank" rel="noreferrer"><code>examples/playwright-flicker-demo/</code></a>. Reproduce benchmarks with <code>node benchmarks/run_benchmark.mjs --json</code>.
         </p>
       </div>
 
@@ -687,39 +687,48 @@
           </div>
           <div class="split-media">
             <img src="./assets/demo-ab-diff.jpg" alt="Real compare_videos output on demo-v1.mp4 and demo-v2.mp4" loading="lazy" />
-            <div class="split-caption">samples/demo-v1.mp4 -&gt; demo-v2.mp4 · localized_change · 1.91% max px diff · 3 regions</div>
+            <div class="split-caption">samples/demo-v1.mp4 -&gt; demo-v2.mp4 · localized_change · 1.91% max px diff · 3 edits (top two draw neighboring diff boxes)</div>
           </div>
         </div>
 
         <div class="split-row reverse">
           <div class="split-media">
             <img src="./assets/demo-html-report.png" alt="Standalone offline .review.html report" loading="lazy" />
-            <div class="split-caption">npx video-annotator export ./demo-v2.mp4 --format html --compare --qc</div>
+            <div class="split-caption">main (next release): node bin/video-annotator.mjs export ./demo-v2.mp4 --format html --compare --qc</div>
           </div>
           <div class="split-text">
-            <h3 data-i18n="p2_t">One offline review file</h3>
+            <h3 data-i18n="p2_t">One offline review file (main)</h3>
             <p data-i18n="p2_d">
               Export writes a single self-contained <code>.review.html</code> with embedded keyframes, 1:1 ROI crops, diff strips, Auto-QC flags, status filters, and a Copy Agent Prompt button.
             </p>
             <div class="split-meta" data-i18n="p2_m">
-              No server or login required. Attach it to a PR, Slack thread, or email.
+              On main (next release, not yet in npm v1.0.0). No server or login required; attach it to a PR, Slack thread, or email.
             </div>
           </div>
         </div>
 
         <div class="split-row">
           <div class="split-text">
-            <h3 data-i18n="p3_t">Before/after proof for every note</h3>
+            <h3 data-i18n="p3_t">Temporal defects pinned to trace.zip (main)</h3>
             <p data-i18n="p3_d">
-              After an agent re-renders, <code>extract_annotation_frames</code> generates a 3-panel verification triptych for each open note before moving it to <code>needs_review</code>.
+              <code>defects --trace</code> scans consecutive frames for transient UI bugs and attaches the triggering Playwright action, selector, and console error to the exact timestamp.
             </p>
+            <pre class="wb-mcp-pre" style="margin-top:12px;border:1px solid var(--border);border-radius:var(--radius);font-size:11.5px;max-height:none;">{
+  "id": "D01",
+  "kind": "aba_flicker",
+  "frame": 36, "end_frame": 37, "time": 1.2,
+  "causal_context": {
+    "triggering_action": "locator.click button[data-testid=\"save-billing\"]",
+    "console_error": "Hydration failed: server rendered text did not match client"
+  }
+}</pre>
             <div class="split-meta" data-i18n="p3_m">
-              Open notes, crops, and approval state persist alongside the video as local JSON.
+              On main (next release, not yet in npm v1.0.0). Fixture: <a class="link" href="https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo" target="_blank" rel="noreferrer"><code>examples/playwright-flicker-demo/</code></a>.
             </div>
           </div>
           <div class="split-media">
-            <img src="./assets/triptych-control-room.png" alt="BEFORE | AFTER | 4x DIFF triptych generated by extract_annotation_frames" loading="lazy" />
-            <div class="split-caption">extract_annotation_frames · BEFORE | AFTER | 4x PIXEL DIFF</div>
+            <img src="./assets/demo-flicker-strip.png" alt="Real t-1 | t | t+1 defect proof strip showing F35 clean, F36 ABA_FLICKER red bbox on Hydration failed banner, and F38 clean" loading="lazy" />
+            <div class="split-caption">examples/playwright-flicker-demo/ui-flicker-bug.mp4 · F35 clean | F36 ABA_FLICKER | F38 clean</div>
           </div>
         </div>
       </div>
@@ -772,8 +781,12 @@
               <td data-i18n="t_qc">Runs local FFmpeg checks for black frames, freezes, silence gaps, scene cuts, and EBU R128 loudness (LUFS / dBTP).</td>
             </tr>
             <tr>
+              <td class="name">detect_temporal_defects</td>
+              <td data-i18n="t_defects"><code>main</code> (next release): scans consecutive frames for <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code>, and optionally pins timestamps to Playwright <code>trace.zip</code> actions and console errors.</td>
+            </tr>
+            <tr>
               <td class="name">export_annotations</td>
-              <td data-i18n="t_export">Exports Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, standalone <code>.review.html</code>, or burned-in MP4.</td>
+              <td data-i18n="t_export">Exports Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, or burned-in MP4. On <code>main</code> (next release): adds <code>format: "html"</code>, <code>compare</code>, <code>status</code>, and <code>qc</code>.</td>
             </tr>
           </tbody>
         </table>
@@ -821,8 +834,8 @@
             </tr>
             <tr>
               <td class="name">VS Code / Windsurf</td>
-              <td class="cmd-cell">npx video-annotator setup all</td>
-              <td class="copy-cell"><button class="btn-flat copy-btn" data-copy="npx video-annotator setup all" type="button" data-i18n="copy">Copy</button></td>
+              <td class="cmd-cell">npx video-annotator setup vscode / windsurf</td>
+              <td class="copy-cell"><button class="btn-flat copy-btn" data-copy="npx video-annotator setup vscode" type="button" data-i18n="copy">Copy</button></td>
             </tr>
             <tr>
               <td class="name">Antigravity</td>
@@ -919,16 +932,16 @@
           w4_b: "Hard to tell codec noise from a real 10 px edit across v1 and v2 exports.",
           w4_c: "Runs <code>diff</code> with re-encode tolerance (<code>0/6</code> CRF 18–28 false positives) and renders a frame-locked A/B split curtain.",
           pf_title: "Captured output",
-          pf_desc: "Generated from the bundled <code>samples/demo-v1.mp4</code> and <code>samples/demo-v2.mp4</code> clips. Reproduce benchmarks with <code>node benchmarks/run_benchmark.mjs --json</code>.",
+          pf_desc: "Generated from the bundled <code>samples/demo-v1.mp4</code> / <code>demo-v2.mp4</code> and <a class=\"link\" href=\"https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo\" target=\"_blank\" rel=\"noreferrer\"><code>examples/playwright-flicker-demo/</code></a>. Reproduce benchmarks with <code>node benchmarks/run_benchmark.mjs --json</code>.",
           p1_t: "Re-encode-safe visual diff",
           p1_d: "<code>compare_videos</code> aligns two clips, ignores CRF compression noise, flags localized pixel shifts with bounding boxes, and writes a <code>BEFORE | AFTER | 4x DIFF</code> sheet.",
           p1_m: "Measured (Apple M1 Max, Node v26.12.1, FFmpeg 9.0.2): 0/6 false positives on CRF 18–28, 10x14 px body typo caught on 1280x720, 60 s overview 60 -> 1 image (12.31 MiB -> 132.5 KiB, -98.7% est. Claude tokens).",
-          p2_t: "One offline review file",
+          p2_t: "One offline review file (main)",
           p2_d: "Export writes a single self-contained <code>.review.html</code> with embedded keyframes, 1:1 ROI crops, diff strips, Auto-QC flags, status filters, and a Copy Agent Prompt button.",
-          p2_m: "No server or login required. Attach it to a PR, Slack thread, or email.",
-          p3_t: "Before/after proof for every note",
-          p3_d: "After an agent re-renders, <code>extract_annotation_frames</code> generates a 3-panel verification triptych for each open note before moving it to <code>needs_review</code>.",
-          p3_m: "Open notes, crops, and approval state persist alongside the video as local JSON.",
+          p2_m: "On main (next release, not yet in npm v1.0.0). No server or login required; attach it to a PR, Slack thread, or email.",
+          p3_t: "Temporal defects pinned to trace.zip (main)",
+          p3_d: "<code>defects --trace</code> scans consecutive frames for transient UI bugs and attaches the triggering Playwright action, selector, and console error to the exact timestamp.",
+          p3_m: "On main (next release, not yet in npm v1.0.0). Fixture: <a class=\"link\" href=\"https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo\" target=\"_blank\" rel=\"noreferrer\"><code>examples/playwright-flicker-demo/</code></a>.",
           mcp_title: "MCP tools",
           mcp_desc: "Pure Node.js 20+ stdio MCP server with strict JSON schemas (<code>additionalProperties: false</code>). Set <code>VIDEO_ANNOTATOR_MCP_TOOLS=lean</code> for a 5-tool subset.",
           mcp_col_desc: "Behavior",
@@ -939,7 +952,8 @@
           t_extract: "Writes marked PNGs, un-tinted 1:1 ROI crops, 4-frame time-range strips, and before/after verification triptychs.",
           t_update: "Updates one or more annotations to <code>needs_review</code> with a resolution note, or <code>resolved</code> on approval.",
           t_qc: "Runs local FFmpeg checks for black frames, freezes, silence gaps, scene cuts, and EBU R128 loudness (LUFS / dBTP).",
-          t_export: "Exports Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, standalone <code>.review.html</code>, or burned-in MP4.",
+          t_defects: "<code>main</code> (next release): scans consecutive frames for <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code>, and optionally pins timestamps to Playwright <code>trace.zip</code> actions and console errors.",
+          t_export: "Exports Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, or burned-in MP4. On <code>main</code> (next release): adds <code>format: \"html\"</code>, <code>compare</code>, <code>status</code>, and <code>qc</code>.",
           inst_title: "Install",
           inst_desc: "Restart your client after running setup. Append <code>--dry-run</code> to preview or <code>--uninstall</code> to remove cleanly.",
           inst_col_client: "Client",
@@ -997,16 +1011,16 @@
           w4_b: "很难区分重编码噪点与真实的 10 px 改动。",
           w4_c: "运行抗重编码的 <code>diff</code>（CRF 18–28 误报 <code>0/6</code>），并在播放器内提供帧锁定 A/B 分屏卷帘。",
           pf_title: "真实输出",
-          pf_desc: "基于仓库内置的 <code>samples/demo-v1.mp4</code> 与 <code>samples/demo-v2.mp4</code> 生成。复现基准：<code>node benchmarks/run_benchmark.mjs --json</code>。",
+          pf_desc: "基于仓库内置的 <code>samples/demo-v1.mp4</code> / <code>demo-v2.mp4</code> 与 <a class=\"link\" href=\"https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo\" target=\"_blank\" rel=\"noreferrer\"><code>examples/playwright-flicker-demo/</code></a> 生成。复现基准：<code>node benchmarks/run_benchmark.mjs --json</code>。",
           p1_t: "抗重编码视觉 Diff",
           p1_d: "<code>compare_videos</code> 对齐两段视频，忽略 CRF 压缩噪点，用红框标出局部像素偏移并输出 <code>BEFORE | AFTER | 4x DIFF</code>。",
           p1_m: "实测（Apple M1 Max，Node v26.12.1，FFmpeg 9.0.2）：CRF 18–28 误报 0/6，1280x720 下检出 10x14 px 正文错别字，60 秒总览 60 -> 1 张图（12.31 MiB -> 132.5 KiB，Claude 视觉 Token 估算 -98.7%）。",
-          p2_t: "单文件离线审查报告",
+          p2_t: "单文件离线审查报告（main）",
           p2_d: "导出单个自包含 <code>.review.html</code>，内嵌关键帧、1:1 ROI 裁切、差异条带、Auto-QC 状态、筛选器与复制 Agent 提示词按钮。",
-          p2_m: "无需服务器或登录，直接附在 PR、Slack 或邮件里。",
-          p3_t: "每条批注的前后对照证据",
-          p3_d: "Agent 重渲染后，<code>extract_annotation_frames</code> 会为每条待改批注生成三联验证图，再标记为 <code>needs_review</code>。",
-          p3_m: "批注、裁切图和通过状态以本地 JSON 形式保存在视频旁边。",
+          p2_m: "位于 main（下个版本，尚未包含在 npm v1.0.0 中）。无需服务器或登录，直接附在 PR、Slack 或邮件里。",
+          p3_t: "锚定 trace.zip 的瞬态缺陷证据（main）",
+          p3_d: "<code>defects --trace</code> 逐帧扫描瞬态 UI 缺陷，并将触发该画面的 Playwright 操作、选择器与控制台报错挂到精确时间戳上。",
+          p3_m: "位于 main（下个版本，尚未包含在 npm v1.0.0 中）。示例：<a class=\"link\" href=\"https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo\" target=\"_blank\" rel=\"noreferrer\"><code>examples/playwright-flicker-demo/</code></a>。",
           mcp_title: "MCP 工具",
           mcp_desc: "纯 Node.js 20+ stdio MCP 服务，严格 JSON Schema（<code>additionalProperties: false</code>）。设置 <code>VIDEO_ANNOTATOR_MCP_TOOLS=lean</code> 可切换 5 工具精简模式。",
           mcp_col_desc: "作用",
@@ -1017,7 +1031,8 @@
           t_extract: "输出标注 PNG、无遮罩 1:1 ROI 裁切、4 帧时间段条带及前后验收三联图。",
           t_update: "将单条或批量批注更新为 <code>needs_review</code>（附说明），或在通过时设为 <code>resolved</code>。",
           t_qc: "调用本机 FFmpeg 检测黑帧、冻帧、静音、切镜点与 EBU R128 响度（LUFS / dBTP）。",
-          t_export: "导出 Markdown、SRT、<code>.edl</code>、<code>.fcpxml</code>、独立 <code>.review.html</code> 或烧录 MP4。",
+          t_defects: "<code>main</code>（下个版本）：逐帧扫描 <code>aba_flicker</code>、<code>motion_stall</code> 与 <code>instant_jump</code>，可选关联 Playwright <code>trace.zip</code> 操作与控制台报错。",
+          t_export: "导出 Markdown、SRT、<code>.edl</code>、<code>.fcpxml</code> 或烧录 MP4。<code>main</code>（下个版本）新增 <code>format: \"html\"</code>、<code>compare</code>、<code>status</code> 与 <code>qc</code>。",
           inst_title: "安装",
           inst_desc: "配置完成后重启客户端。追加 <code>--dry-run</code> 可预览，<code>--uninstall</code> 可卸载。",
           inst_col_client: "客户端",

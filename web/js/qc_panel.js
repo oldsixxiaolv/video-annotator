@@ -30,6 +30,7 @@ export function createQcController({
     btnQc.classList.remove('qc-ok', 'qc-warn');
     if (state.qcInFlight) {
       qcBtnLabel.textContent = t('qcScanning');
+      btnQc.dataset.qcBadge = '…';
     } else if (activeReport) {
       qcBtnLabel.textContent =
         alertCount > 0
@@ -37,11 +38,15 @@ export function createQcController({
           : visibleIssues.length > 0
             ? `${t('qcBtn')} · ${visibleIssues.length}`
             : `${t('qcBtn')} ✓`;
+      btnQc.dataset.qcBadge =
+        alertCount > 0 ? String(alertCount) : visibleIssues.length > 0 ? String(visibleIssues.length) : '✓';
       btnQc.classList.add(alertCount > 0 ? 'qc-warn' : 'qc-ok');
     } else {
       qcBtnLabel.textContent = t('qcBtn');
+      delete btnQc.dataset.qcBadge;
     }
     btnQc.title = t('qcTitle');
+    btnQc.setAttribute('aria-label', qcBtnLabel.textContent || t('qcTitle'));
 
     qcPanel.replaceChildren();
     if (!state.qcPanelOpen || !activeReport) {
@@ -111,41 +116,48 @@ export function createQcController({
           })
         );
       }
-      btns.appendChild(
-        el('button', 'btn-primary', t('qcToNote'), {
-          onclick: async () => {
-            pushUndo();
-            const fps = state.meta.fps || 30;
-            const now = new Date().toISOString();
-            const item = {
-              id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              time: Number((iss.time || 0).toFixed(6)),
-              frame: iss.frame ?? Math.floor((iss.time || 0) * fps + 1e-4),
-              end_time: iss.end_time && iss.end_time > iss.time ? Number(iss.end_time.toFixed(6)) : null,
-              end_frame: iss.end_frame && iss.end_time > iss.time ? iss.end_frame : null,
-              tag: `qc:${iss.kind}`,
-              text: iss.suggested_note || iss.label,
-              box: null,
-              target_box: null,
-              arrow: null,
-              strokes: null,
-              color_sample: null,
-              ref_image: null,
-              status: 'open',
-              resolution_note: '',
-              created_at: now,
-              updated_at: now,
-            };
-            state.annotations.push(item);
-            state.annotations.sort((a, b) => a.time - b.time);
-            state.activeId = item.id;
-            renderAll();
-            const ok = await persistAnnotations();
-            if (ok) attachCommentChip(item);
-            showToast(t('qcAddedNote'));
-          },
-        })
+      const issTag = `qc:${iss.kind}`;
+      const issTime = Number(iss.time) || 0;
+      const alreadyAdded = state.annotations.some(
+        (a) => a.tag === issTag && Math.abs((Number(a.time) || 0) - issTime) <= 0.05
       );
+      const addBtn = el('button', alreadyAdded ? 'btn-subtle' : 'btn-primary', alreadyAdded ? t('qcAddedBtn') : t('qcToNote'), {
+        disabled: alreadyAdded,
+        onclick: async () => {
+          if (alreadyAdded) return;
+          pushUndo();
+          const fps = state.meta.fps || 30;
+          const now = new Date().toISOString();
+          const item = {
+            id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            time: Number(issTime.toFixed(6)),
+            frame: iss.frame ?? Math.floor(issTime * fps + 1e-4),
+            end_time: iss.end_time && iss.end_time > iss.time ? Number(iss.end_time.toFixed(6)) : null,
+            end_frame: iss.end_frame && iss.end_time > iss.time ? iss.end_frame : null,
+            tag: issTag,
+            text: iss.suggested_note || iss.label,
+            box: null,
+            target_box: null,
+            arrow: null,
+            strokes: null,
+            color_sample: null,
+            ref_image: null,
+            status: 'open',
+            resolution_note: '',
+            created_at: now,
+            updated_at: now,
+          };
+          state.annotations.push(item);
+          state.annotations.sort((a, b) => a.time - b.time);
+          state.activeId = item.id;
+          renderAll();
+          renderQcUI();
+          const ok = await persistAnnotations();
+          if (ok) attachCommentChip(item);
+          showToast(t('qcAddedNote'));
+        },
+      });
+      btns.appendChild(addBtn);
       btns.appendChild(
         el('button', 'btn-subtle', '×', {
           title: t('qcDismissTitle'),

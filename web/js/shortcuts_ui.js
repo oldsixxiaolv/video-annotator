@@ -64,10 +64,13 @@ export function createShortcutsController({
     dom.btnOpenPicker.title = t('openTitle');
     dom.compareBtnLabel.textContent = cmp.sid ? t('comparing') : t('compare');
     dom.btnCompare.title = t('compareTitle');
+    dom.btnCompare.setAttribute('aria-label', t('compareTitle'));
     dom.refreshBtnLabel.textContent = t('refresh');
     dom.btnRefresh.title = t('refreshTitle');
     dom.exportBtnLabel.textContent = state.exportInFlight ? t('exporting') : t('export');
-    dom.btnExport.title = t('exportTitle');
+    const exportTitle = t(window.__VA_BROWSER_PLAYGROUND__ ? 'exportTitlePlayground' : 'exportTitle');
+    dom.btnExport.title = exportTitle;
+    dom.btnExport.setAttribute('aria-label', exportTitle);
     dom.exportMenu.querySelector('button[data-export="markdown"]').textContent = t('exportMd');
     const htmlExportBtn = dom.exportMenu.querySelector('button[data-export="html"]');
     if (htmlExportBtn) htmlExportBtn.textContent = t('exportHtml');
@@ -169,6 +172,10 @@ export function createShortcutsController({
       showToast(t('escCancelDrag'));
       return true;
     }
+    if (state.editingId !== null) {
+      annotationsUi.cancelEdit();
+      return true;
+    }
     if (canvasEditor.hasAnyDraftShape() || state.spanStart !== null || state.spanEnd !== null) {
       annotationsUi.pushUndo();
       canvasEditor.clearShapes();
@@ -178,10 +185,6 @@ export function createShortcutsController({
       canvasEditor.invalidateOverlay();
       timelineUi.updateTimelineVisual();
       showToast(t('escClearSel'));
-      return true;
-    }
-    if (state.editingId !== null) {
-      annotationsUi.cancelEdit();
       return true;
     }
     if (document.activeElement === commentInput) {

@@ -575,6 +575,14 @@
   }
   @media (max-width: 560px) {
     #compareBtnLabel, #qcBtnLabel, #refreshBtnLabel, #exportBtnLabel { display: none; }
+    #btnQc[data-qc-badge]::after {
+      content: attr(data-qc-badge);
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      margin-left: 1px;
+    }
     .header-actions-left > .btn-subtle, .export-wrap > .btn-subtle { padding-left: 8px; padding-right: 8px; }
     .send-wrap { min-width: 0; flex-shrink: 1; }
     header .send-wrap #btnSendToAI { min-width: 0; flex-shrink: 1; overflow: hidden; }

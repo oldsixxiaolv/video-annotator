@@ -812,7 +812,7 @@ export function createAnnotationsController({
         text:
           text ||
           (state.draftTargetBox
-            ? `Move ${formatMoveBadge(state.draftBox, state.draftTargetBox)}`
+            ? t('defaultMove', formatMoveBadge(state.draftBox, state.draftTargetBox))
             : state.draftBox && state.draftArrow
               ? t('defaultBoxArrow')
               : state.draftArrow
@@ -845,11 +845,11 @@ export function createAnnotationsController({
   async function uploadReferenceFile(file) {
     if (!file || !state.sessionId) return;
     if (!/^image\/(png|jpeg|jpg|webp)$/i.test(file.type || '')) {
-      showToast(t('refUploadFail', 'PNG / JPEG / WebP only'));
+      showToast(t('refUploadFail', t('refTypeOnly')));
       return;
     }
     if (file.size > 4 * 1024 * 1024) {
-      showToast(t('refUploadFail', 'Max 4 MiB'));
+      showToast(t('refUploadFail', t('refMaxSize')));
       return;
     }
     const dataUrl = await new Promise((resolveData, rejectData) => {

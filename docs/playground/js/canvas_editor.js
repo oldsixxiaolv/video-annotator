@@ -566,7 +566,13 @@ export function createCanvasEditorController({
       } else if (!state.draftBox || state.draftBox.w < 0.012 || state.draftBox.h < 0.012) {
         state.draftBox = preSnap ? preSnap.draftBox : null;
         state.draftBoxFrame = preSnap ? preSnap.draftBoxFrame : null;
-        togglePlayPause();
+        const hitAnn = hitTestSavedAnnotation(state.dragOrigin, currentFrameIndex());
+        if (hitAnn) {
+          state.activeId = hitAnn.id;
+          renderAll();
+        } else {
+          togglePlayPause();
+        }
       } else {
         drewShape = true;
         showToast(t('moveNeedSource'), 2800);
