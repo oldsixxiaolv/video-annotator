@@ -33,6 +33,11 @@ const dom = {
   videoFrame: $('videoFrame'),
   overlay: $('overlay'),
   ctx: $('overlay').getContext('2d'),
+  // Empty-stage onboarding dropzone
+  stageEmptyTitle: $('stageEmptyTitle'),
+  stageEmptyDesc: $('stageEmptyDesc'),
+  btnStageLoadDemo: $('btnStageLoadDemo'),
+  btnStageOpenVideo: $('btnStageOpenVideo'),
   // Timeline, Waveform & Transport
   waveformCanvas: $('waveformCanvas'),
   wfCtx: $('waveformCanvas').getContext('2d'),
@@ -134,6 +139,8 @@ const dom = {
 };
 
 const { player, comparePlayer, overlay, liveDot, toastEl, sessionSelect, btnRefresh, commentInput } = dom;
+let stageBooting = true;
+let stageDemoInFlight = false;
 
 // ── Single-Source Reactive Application State ────────────────────────
 let currentConvId =
@@ -276,6 +283,12 @@ const drawer = createCanvasDrawer({
     hoverOverlayPt: state.hoverOverlayPt,
     drawTool: state.drawTool,
     gridMode: state.gridMode,
+  }),
+  getLabelContext: () => ({
+    annotations: state.annotations,
+    activeId: state.activeId,
+    editingId: state.editingId,
+    frameIndex: currentFrameIndex(),
   }),
   t,
 });
@@ -694,8 +707,47 @@ function renderSessionDropdown() {
   sessionSelect.title = (sel && sel.textContent) || state.meta.name || '';
 }
 
+function syncStageEmpty() {
+  const hasVideo = Boolean(state.sessionId);
+  dom.videoFrame.classList.toggle('has-video', hasVideo);
+  dom.videoFrame.classList.toggle('booting', stageBooting);
+  // While the stage is empty, the in-stage CTA is THE built-in demo entry point (`#btnLoadBuiltInDemo`);
+  // once a video is active it steps aside so the picker's own demo row owns that id.
+  const emptyReady = !hasVideo && !stageBooting;
+  if (dom.btnStageLoadDemo) dom.btnStageLoadDemo.id = emptyReady ? 'btnLoadBuiltInDemo' : 'btnStageLoadDemo';
+}
+
+async function loadBuiltInDemoFromStage() {
+  if (stageDemoInFlight) return;
+  stageDemoInFlight = true;
+  if (dom.btnStageLoadDemo) dom.btnStageLoadDemo.disabled = true;
+  try {
+    const res = await apiFetch('/api/load-demo', {
+      method: 'POST',
+      body: JSON.stringify({ conversationId: getCurrentConvId() }),
+      timeoutMs: 10000,
+    });
+    const data = await res.json();
+    if (!res.ok || data.error || !data.session_id) {
+      showToast(data.error || t('openVideoFail'));
+      return;
+    }
+    closePicker();
+    const ok = await activateSession({ sid: data.session_id, autoCompareParent: true });
+    if (ok) showToast(t('demoLoadedToast'));
+  } catch {
+    showToast(t('openVideoFail'));
+  } finally {
+    stageDemoInFlight = false;
+    if (dom.btnStageLoadDemo) dom.btnStageLoadDemo.disabled = false;
+  }
+}
+dom.btnStageLoadDemo?.addEventListener('click', () => loadBuiltInDemoFromStage());
+dom.btnStageOpenVideo?.addEventListener('click', () => openVideoPicker('main'));
+
 function renderAll() {
   state.annVersion++;
+  syncStageEmpty();
   renderSessionDropdown();
   timelineUi.renderPins();
   annotationsUi.renderComments();
@@ -1166,7 +1218,9 @@ async function boot() {
   const requestedSid = qs.get('sid') || qs.get('session') || '';
   const autoCompare = qs.get('compare') === '1';
   await activateSession({ sid: requestedSid, autoCompareParent: autoCompare });
-  if (!state.sessionId && !state.pendingFfmpegBoot) openVideoPicker('main');
+  // Cold start with no video: reveal the in-stage onboarding card (demo + open) instead of a modal.
+  stageBooting = false;
+  syncStageEmpty();
 }
 
 window.__va = {

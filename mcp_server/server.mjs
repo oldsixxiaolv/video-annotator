@@ -285,12 +285,12 @@ export const TOOLS = [
   {
     name: 'export_annotations',
     description:
-      "Export annotations to 'markdown', 'srt', 'edl' (DaVinci Resolve), 'fcpxml' (Final Cut / Premiere), or 'burned_mp4'.",
+      "Export annotations to 'markdown', 'srt', 'edl' (DaVinci Resolve), 'fcpxml' (Final Cut / Premiere), 'html' (zero-dependency single-file shareable review report with embedded keyframes, status filters and 1-click Copy Agent Prompt; works offline), or 'burned_mp4'.",
     inputSchema: objSchema(
       {
         video_path: strProp('Absolute path to local video.'),
         format: strProp('Target export format.', { enum: [...EXPORT_FORMATS] }),
-        output_path: strProp('Optional output file path inside video parent directory.'),
+        output_path: strProp('Optional output file path inside video parent directory (html default: <stem>.review.html).'),
       },
       ['video_path', 'format']
     ),
@@ -935,9 +935,14 @@ export class VideoAnnotatorMCP {
       }
       const meta = await probeVideo(args.video_path);
       const store = new AnnotationStore(meta.path, meta.fps);
-      return await exportAnnotations(meta, store.listSync(), String(args.format), {
+      const fmtArg = String(args.format);
+      const isHtml = ['html', 'htm'].includes(fmtArg.trim().toLowerCase());
+      const doc = isHtml ? store.loadDocumentSync() : null;
+      return await exportAnnotations(meta, doc ? doc.annotations : store.listSync(), fmtArg, {
         outputPath: args.output_path || null,
         allowExternalOutput: false,
+        // HTML report: embed BEFORE|AFTER|DIFF strips automatically when a linked v1 parent exists
+        ...(doc?.parent_video ? { referenceVideoPath: doc.parent_video } : {}),
       });
     }
 

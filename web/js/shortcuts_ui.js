@@ -69,11 +69,17 @@ export function createShortcutsController({
     dom.exportBtnLabel.textContent = state.exportInFlight ? t('exporting') : t('export');
     dom.btnExport.title = t('exportTitle');
     dom.exportMenu.querySelector('button[data-export="markdown"]').textContent = t('exportMd');
+    const htmlExportBtn = dom.exportMenu.querySelector('button[data-export="html"]');
+    if (htmlExportBtn) htmlExportBtn.textContent = t('exportHtml');
     dom.exportMenu.querySelector('button[data-export="srt"]').textContent = t('exportSrt');
     dom.exportMenu.querySelector('button[data-export="edl"]').textContent = t('exportEdl');
     dom.exportMenu.querySelector('button[data-export="fcpxml"]').textContent = t('exportFcpxml');
     dom.exportMenu.querySelector('button[data-export="burned_mp4"]').textContent = t('exportMp4');
     dom.btnShortcuts.title = t('shortcutsBtnTitle');
+    if (dom.stageEmptyTitle) dom.stageEmptyTitle.textContent = t('stageEmptyTitle');
+    if (dom.stageEmptyDesc) dom.stageEmptyDesc.textContent = t('stageEmptyDesc');
+    if (dom.btnStageLoadDemo) dom.btnStageLoadDemo.textContent = t('stageDemoBtn');
+    if (dom.btnStageOpenVideo) dom.btnStageOpenVideo.textContent = t('stageOpenBtn');
     annotationsUi.updateSendButtonUI();
     dom.compareTagA.textContent = t('compareA');
     dom.compareTagA.title = t('compareATitle', state.meta?.name || '');

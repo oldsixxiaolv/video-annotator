@@ -19,7 +19,115 @@ export function hitTestBoxHandles(box, pt, prefix) {
   return null;
 }
 
-export function createCanvasDrawer({ ctx, overlay, player, getMeta, getDrawState, t }) {
+export function createCanvasDrawer({ ctx, overlay, player, getMeta, getDrawState, getLabelContext, t }) {
+  let placedLabels = [];
+  let boxMeta = new Map();
+  let arrowMeta = new Map();
+
+  function resetLabelLayout() {
+    placedLabels = [];
+    boxMeta = new Map();
+    arrowMeta = new Map();
+    const lc = typeof getLabelContext === 'function' ? getLabelContext() : null;
+    if (!lc || !Array.isArray(lc.annotations)) return;
+    lc.annotations.forEach((a, i) => {
+      if (!a || a.id === lc.editingId || !isFrameInAnn(a, lc.frameIndex)) return;
+      const info = { num: i + 1, active: a.id === lc.activeId };
+      if (a.box) boxMeta.set(a.box, info);
+      if (a.arrow) arrowMeta.set(a.arrow, info);
+    });
+  }
+
+  function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh, gap) {
+    return ax < bx + bw + gap && ax + aw + gap > bx && ay < by + bh + gap && ay + ah + gap > by;
+  }
+
+  function hasCollision(x, y, w, h, gap) {
+    for (const r of placedLabels) {
+      if (rectsOverlap(x, y, w, h, r.x, r.y, r.w, r.h, gap)) return true;
+    }
+    return false;
+  }
+
+  function placeLabelPill(prefX, prefY, tw, th, canvasW, canvasH, dpr) {
+    const gap = 2 * dpr;
+    const maxX = Math.max(0, canvasW - tw);
+    const maxY = Math.max(0, canvasH - th);
+    const baseX = Math.min(maxX, Math.max(0, prefX));
+    const baseY = Math.min(maxY, Math.max(0, prefY));
+    if (!hasCollision(baseX, baseY, tw, th, gap)) {
+      const slot = { x: baseX, y: baseY, w: tw, h: th };
+      placedLabels.push(slot);
+      return slot;
+    }
+    const candidatesY = [];
+    const preferDown = baseY <= th + gap;
+    const step = th + gap;
+    const pushY = (y) => {
+      const cy = Math.min(maxY, Math.max(0, y));
+      if (!candidatesY.some((v) => Math.abs(v - cy) < 0.5)) candidatesY.push(cy);
+    };
+    for (let k = 1; k <= placedLabels.length + 2; k++) {
+      if (preferDown) {
+        pushY(baseY + k * step);
+        pushY(baseY - k * step);
+      } else {
+        pushY(baseY - k * step);
+        pushY(baseY + k * step);
+      }
+    }
+    for (const r of placedLabels) {
+      if (preferDown) {
+        pushY(r.y + r.h + gap);
+        pushY(r.y - th - gap);
+      } else {
+        pushY(r.y - th - gap);
+        pushY(r.y + r.h + gap);
+      }
+    }
+    candidatesY.sort((a, b) => Math.abs(a - baseY) - Math.abs(b - baseY));
+    for (const cy of candidatesY) {
+      if (!hasCollision(baseX, cy, tw, th, gap)) {
+        const slot = { x: baseX, y: cy, w: tw, h: th };
+        placedLabels.push(slot);
+        return slot;
+      }
+    }
+    // Horizontal fallback only if the vertical column is completely packed.
+    for (let k = 1; k <= placedLabels.length + 2; k++) {
+      const rx = Math.min(maxX, baseX + k * (tw + gap));
+      const lx = Math.max(0, baseX - k * (tw + gap));
+      if (!hasCollision(rx, baseY, tw, th, gap)) {
+        const slot = { x: rx, y: baseY, w: tw, h: th };
+        placedLabels.push(slot);
+        return slot;
+      }
+      if (!hasCollision(lx, baseY, tw, th, gap)) {
+        const slot = { x: lx, y: baseY, w: tw, h: th };
+        placedLabels.push(slot);
+        return slot;
+      }
+    }
+    const slot = { x: baseX, y: baseY, w: tw, h: th };
+    placedLabels.push(slot);
+    return slot;
+  }
+
+  function drawLabelPill(label, prefX, prefY, bg, padX, dpr) {
+    ctx.font = `600 ${11 * dpr}px ui-monospace, Menlo, monospace`;
+    const tw = ctx.measureText(label).width + padX * 2;
+    const th = 18 * dpr;
+    const pos = placeLabelPill(prefX, prefY, tw, th, overlay.width, overlay.height, dpr);
+    ctx.fillStyle = bg;
+    traceRoundedRect(pos.x, pos.y, tw, th, 4 * dpr);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.32)';
+    ctx.lineWidth = 1 * dpr;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(label, pos.x + padX, pos.y + 12.5 * dpr);
+  }
+
   function traceRoundedRect(x, y, w, h, r) {
     ctx.beginPath();
     if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, r);
@@ -34,18 +142,11 @@ export function createCanvasDrawer({ ctx, overlay, player, getMeta, getDrawState
     ctx.fillStyle = fill; ctx.strokeStyle = stroke; ctx.lineWidth = 2 * dpr;
     traceRoundedRect(x, y, bw, bh, 4 * dpr);
     ctx.fill(); ctx.stroke();
-    if (label) {
-      ctx.font = `500 ${11 * dpr}px ui-monospace, Menlo, monospace`;
-      const padX = 6 * dpr;
-      const tw = ctx.measureText(label).width + padX * 2;
-      const th = 18 * dpr;
-      const lx = Math.min(Math.max(0, w - tw), Math.max(0, x));
-      const ly = Math.max(0, y - th - 3 * dpr);
-      ctx.fillStyle = stroke;
-      traceRoundedRect(lx, ly, tw, th, 4 * dpr);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.fillText(label, lx + padX, ly + 12.5 * dpr);
+    const meta = boxMeta.get(box);
+    const pillText = meta ? `#${meta.num}` : label;
+    if (pillText) {
+      const padX = meta ? 5.5 * dpr : 6 * dpr;
+      drawLabelPill(pillText, x, y - 18 * dpr - 3 * dpr, stroke, padX, dpr);
     }
     ctx.restore();
   }
@@ -74,17 +175,12 @@ export function createCanvasDrawer({ ctx, overlay, player, getMeta, getDrawState
     ctx.lineTo(x2 - headLen * Math.cos(angle + spread), y2 - headLen * Math.sin(angle + spread));
     ctx.closePath(); ctx.fill();
     if (label) {
-      ctx.font = `500 ${11 * dpr}px ui-monospace, Menlo, monospace`;
-      const padX = 6 * dpr;
-      const tw = ctx.measureText(label).width + padX * 2;
-      const th = 18 * dpr;
-      const lx = Math.min(w - tw, Math.max(0, x1 - tw / 2));
-      const ly = Math.max(0, y1 - th - 6 * dpr);
-      ctx.fillStyle = stroke;
-      traceRoundedRect(lx, ly, tw, th, 4 * dpr);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.fillText(label, lx + padX, ly + 12.5 * dpr);
+      const meta = arrowMeta.get(arrow);
+      const pillText = meta ? `#${meta.num}` : label;
+      const padX = meta ? 5.5 * dpr : 6 * dpr;
+      ctx.font = `600 ${11 * dpr}px ui-monospace, Menlo, monospace`;
+      const estW = ctx.measureText(pillText).width + padX * 2;
+      drawLabelPill(pillText, x1 - estW / 2, y1 - 18 * dpr - 6 * dpr, stroke, padX, dpr);
     }
     ctx.restore();
   }
@@ -152,6 +248,7 @@ export function createCanvasDrawer({ ctx, overlay, player, getMeta, getDrawState
   }
 
   function drawAlignmentGrid(mode, activeGuideBox = null, cursorPt = null) {
+    resetLabelLayout();
     const showGrid =
       mode === 'fine' ||
       mode === 'thirds' ||
@@ -276,6 +373,7 @@ export function createCanvasDrawer({ ctx, overlay, player, getMeta, getDrawState
   }
 
   return {
+    resetLabelLayout,
     traceRoundedRect,
     drawBox,
     drawArrow,

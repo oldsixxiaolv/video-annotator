@@ -49,6 +49,7 @@ Usage:
   video-annotator frames <video_path> [--count <n>] [--strategy <auto|uniform|scene>] [--start <sec>] [--end <sec>] [--timestamps <t1,t2>] [--frames <f1,f2>] [--mode <contact_sheet|frames>] [--crop <x,y,w,h>] [--max-width <px>] [--out <dir>]
   video-annotator diff <before_video> <after_video> [--top <n>] [--offset <sec>] [--no-auto-retime] [--start <sec>] [--end <sec>] [--timestamps <t1,t2>] [--roi <x,y,w,h>] [--threshold <n>] [--max-width <px>] [--out <dir>] [--fail-on <verdicts>]
   video-annotator qc <video_path> [--force]
+  video-annotator export <video_path> [--format markdown|srt|edl|fcpxml|html|burned_mp4] [--out <path>] [--status <s>] [--compare] [--qc] [--no-frames]
   video-annotator status <video_path> <annotation_id> <open|needs_review|resolved> [note]
   video-annotator mcp
   video-annotator hook
@@ -68,6 +69,8 @@ Commands:
   frames   Zero-annotation visual overview (1 low-token contact-sheet PNG + detected change peaks) or exact timestamp/crop extraction.
   diff     Autonomously compare two videos (v1 vs v2) and emit changed segments, verdict, and a stacked BEFORE|AFTER|4x-DIFF sheet PNG.
   qc       Run automated FFmpeg quality control (black frames, freezes, silence, LUFS loudness, scene cuts).
+  export   Export saved annotations (default --format markdown). --format html writes ONE shareable,
+           offline <stem>.review.html (embedded keyframes, status filters, 1-click Copy Agent Prompt).
   status   Update an annotation's status (needs_review / resolved / open).
   mcp      Speak MCP over stdio. Sets VIDEO_ANNOTATOR_MODE=standalone when unset.
   hook     Run the PreInvocation / UserPromptSubmit annotation hook over stdio.
@@ -93,10 +96,19 @@ setup options:
   --force            Register even if a native Claude/Codex plugin is already installed.
   --json             Also print the action list as JSON.
 
+export options:
+  --format <f>       markdown (default) | srt | edl | fcpxml | html | burned_mp4.
+  --out <path>       Output file (default: next to the video, e.g. <stem>.review.html for html).
+  --status <s>       Only export open | needs_review | resolved notes (default: all).
+  --compare          html: embed BEFORE|AFTER|DIFF strips against the linked v1 / last snapshot.
+  --qc               html: run Auto-QC and show QC pills in the report header.
+  --no-frames        html: skip FFmpeg keyframe embedding (text/metadata-only cards).
+
 Examples:
   video-annotator demo
   video-annotator
   video-annotator open ./cut.mp4
+  video-annotator export ./cut.mp4 --format html
   video-annotator --port 8765 --no-open
   video-annotator mcp
   video-annotator setup all --dry-run
@@ -119,7 +131,7 @@ function parseArgs(argv) {
   }
 
   const known = new Set([
-    'open', 'demo', 'watch', 'wait', 'list', 'extract', 'frames', 'diff', 'qc', 'status', 'mcp', 'hook', 'setup', 'doctor', 'install-ffmpeg',
+    'open', 'demo', 'watch', 'wait', 'list', 'extract', 'frames', 'diff', 'qc', 'export', 'status', 'mcp', 'hook', 'setup', 'doctor', 'install-ffmpeg',
   ]);
   let cmd = 'open';
   let rest = argv;
@@ -183,7 +195,16 @@ function parseArgs(argv) {
                       }
                     : cmd === 'qc'
                       ? { force: 'boolean' }
-                      : {};
+                      : cmd === 'export'
+                        ? {
+                            format: 'string',
+                            out: 'string',
+                            status: 'string',
+                            compare: 'boolean',
+                            qc: 'boolean',
+                            'no-frames': 'boolean',
+                          }
+                        : {};
   const flags = {};
   const positionals = [];
   for (let i = 0; i < rest.length; i++) {
@@ -638,6 +659,59 @@ async function cmdQc(flags, positionals) {
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
 
+async function cmdExport(flags, positionals) {
+  if (positionals.length !== 1) fail('export requires <video_path>.');
+  const { EXPORT_FORMATS, exportAnnotations } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'exporter.mjs')).href);
+  const aliases = { md: 'markdown', htm: 'html', mp4: 'burned_mp4' };
+  const rawFmt = String(flags.format || 'markdown').trim().toLowerCase();
+  const format = aliases[rawFmt] || rawFmt;
+  if (!EXPORT_FORMATS.includes(format)) {
+    fail(`Unsupported --format ${flags.format}. Expected: ${EXPORT_FORMATS.join(', ')}.`);
+  }
+  const statuses = ['open', 'needs_review', 'resolved'];
+  if (flags.status && flags.status !== 'all' && !statuses.includes(flags.status)) {
+    fail(`Invalid --status ${flags.status}. Expected: ${statuses.join(', ')}, all.`);
+  }
+  if (format !== 'html' && (flags.compare || flags.qc || flags['no-frames'])) {
+    fail('--compare, --qc and --no-frames only apply to --format html.');
+  }
+  const { probeVideo } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'probe.mjs')).href);
+  const { AnnotationStore } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'store.mjs')).href);
+  const meta = await probeVideo(resolve(positionals[0]));
+  const store = new AnnotationStore(meta.path, meta.fps);
+  const doc = store.loadDocumentSync();
+  const items =
+    flags.status && flags.status !== 'all' ? doc.annotations.filter((a) => a.status === flags.status) : doc.annotations;
+  const extra = {};
+  if (format === 'html') {
+    if (flags['no-frames']) extra.embedFrames = false;
+    if (flags.compare) {
+      const cand = doc.parent_video || doc.last_snapshot?.path || null;
+      if (cand && safeRegularFileStat(cand)) extra.referenceVideoPath = cand;
+      else process.stderr.write('video-annotator: --compare: no linked v1 / snapshot found; exporting without diff strips.\n');
+    }
+    if (flags.qc) {
+      try {
+        const { analyzeVideoQC } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'qc.mjs')).href);
+        extra.qcReport = await analyzeVideoQC(meta.path, { forceRefresh: false });
+      } catch (err) {
+        process.stderr.write(`video-annotator: --qc skipped: ${err?.message || err}\n`);
+      }
+    }
+  }
+  let result;
+  try {
+    result = await exportAnnotations(meta, items, format, {
+      outputPath: flags.out ? resolve(flags.out) : null,
+      allowExternalOutput: Boolean(flags.out),
+      ...extra,
+    });
+  } catch (err) {
+    fail(err?.message || String(err));
+  }
+  process.stdout.write(`${JSON.stringify({ ok: true, video: meta.path, ...result }, null, 2)}\n`);
+}
+
 async function cmdStatus(positionals) {
   if (positionals.length < 3) fail('status requires <video_path> <annotation_id> <open|needs_review|resolved> [note].');
   const [videoArg, annId, nextStatus, ...noteParts] = positionals;
@@ -912,6 +986,8 @@ if (parsed.cmd === 'setup') {
   await cmdDiff(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'qc') {
   await cmdQc(parsed.flags, parsed.positionals);
+} else if (parsed.cmd === 'export') {
+  await cmdExport(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'status') {
   await cmdStatus(parsed.positionals);
 } else {

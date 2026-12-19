@@ -1,0 +1,106 @@
+name: 'Video Annotator Visual Regression'
+description: 'Frame-accurate before/after video diff for CI: verdict, changed time ranges, pixel boxes, BEFORE|AFTER|4x DIFF sheet, and one PR comment.'
+author: 'oldsixxiaolv'
+branding:
+  icon: 'film'
+  color: 'blue'
+
+inputs:
+  before:
+    description: 'Path to the baseline (before) video, relative to the workspace or absolute.'
+    required: true
+  after:
+    description: 'Path to the candidate (after) video, relative to the workspace or absolute.'
+    required: true
+  fail-on:
+    description: 'Comma-separated verdicts that fail the step (identical, retime_only, localized_change, widespread_change, localized_to_roi, outside_roi_side_effect, no_change_in_roi_but_outside_changed, no_overlap, any_change). Use "none" to only report.'
+    required: false
+    default: 'localized_change,widespread_change'
+  roi:
+    description: 'Optional region of interest "x,y,w,h" as 0..1 fractions or source pixels. Enables inside/outside-ROI verdicts.'
+    required: false
+    default: ''
+  offset:
+    description: 'Optional fixed time offset in seconds (after = before + offset). Disables auto-retime when non-zero.'
+    required: false
+    default: ''
+  top:
+    description: 'Maximum number of proof rows in the diff sheet (clamped to 1..8).'
+    required: false
+    default: '6'
+  threshold:
+    description: 'Optional per-pixel change threshold (0..255, default 18).'
+    required: false
+    default: ''
+  max-width:
+    description: 'Maximum diff sheet width in pixels.'
+    required: false
+    default: '1280'
+  comment-pr:
+    description: 'Create or update a single PR comment with the report when running on a pull request.'
+    required: false
+    default: 'true'
+  github-token:
+    description: 'Token used to post the PR comment (needs pull-requests: write).'
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  verdict:
+    description: 'Diff verdict (identical, retime_only, localized_change, widespread_change, localized_to_roi, outside_roi_side_effect, no_change_in_roi_but_outside_changed, no_overlap, error).'
+    value: ${{ steps.diff.outputs.verdict }}
+  changed-segments:
+    description: 'Number of changed time segments.'
+    value: ${{ steps.diff.outputs.changed-segments }}
+  diff-sheet-path:
+    description: 'Absolute path of the BEFORE | AFTER | 4x DIFF sheet image (empty when none was rendered).'
+    value: ${{ steps.diff.outputs.diff-sheet-path }}
+  report-markdown-path:
+    description: 'Absolute path of the Markdown report.'
+    value: ${{ steps.diff.outputs.report-markdown-path }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Check Node.js >= 20
+      id: node
+      shell: bash
+      run: |
+        major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+        if [ "${major}" -ge 20 ] 2>/dev/null; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+
+    - name: Set up Node.js 20
+      if: steps.node.outputs.ok != 'true'
+      uses: actions/setup-node@v5
+      with:
+        node-version: '20'
+
+    - name: Ensure FFmpeg
+      shell: bash
+      run: |
+        if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+          ffmpeg -hide_banner -version | head -n 1
+          exit 0
+        fi
+        case "${RUNNER_OS}" in
+          Linux) sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg ;;
+          macOS) brew install ffmpeg ;;
+          Windows) choco install ffmpeg -y --no-progress ;;
+          *) echo "::error::FFmpeg not found and RUNNER_OS=${RUNNER_OS} is unsupported; install ffmpeg before this step."; exit 1 ;;
+        esac
+
+    - name: Compare videos
+      id: diff
+      shell: bash
+      env:
+        INPUT_BEFORE: ${{ inputs.before }}
+        INPUT_AFTER: ${{ inputs.after }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_ROI: ${{ inputs.roi }}
+        INPUT_OFFSET: ${{ inputs.offset }}
+        INPUT_TOP: ${{ inputs.top }}
+        INPUT_THRESHOLD: ${{ inputs.threshold }}
+        INPUT_MAX_WIDTH: ${{ inputs.max-width }}
+        INPUT_COMMENT_PR: ${{ inputs.comment-pr }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: node "${GITHUB_ACTION_PATH}/scripts/github_action_diff.mjs"

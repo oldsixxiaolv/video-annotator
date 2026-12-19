@@ -26,9 +26,12 @@ function readJson(relPath) {
 const entrypoints = [
   'sidecars/workbench/main.mjs',
   'mcp_server/server.mjs',
+  'lib/html_report.mjs',
   'scripts/pre_invocation_hook.mjs',
   'scripts/lint_contracts.mjs',
   'scripts/sync_docs_playground.mjs',
+  'scripts/github_action_diff.mjs',
+  'benchmarks/run_benchmark.mjs',
   'docs/playground/playground-shim.js',
   'bin/video-annotator.mjs',
 ];
@@ -108,9 +111,20 @@ try {
   errors.push(`Web asset contract check failed: ${err?.message || err}`);
 }
 
-// 2. Zero external runtime dependencies
+// 2. Zero external runtime dependencies & shipped package files
 const pkg = readJson('package.json');
 check(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0, 'package.json must have zero runtime dependencies');
+check(Array.isArray(pkg.files) && pkg.files.includes('skills/'), 'package.json "files" must include "skills/" so SKILL.md ships on npm');
+
+// 2b. GitHub Action manifest contract
+const actionYmlPath = join(REPO_ROOT, 'action.yml');
+check(existsSync(actionYmlPath), 'action.yml must exist at repository root');
+if (existsSync(actionYmlPath)) {
+  const actionYml = readFileSync(actionYmlPath, 'utf8');
+  const scriptRef = 'scripts/github_action_diff.mjs';
+  check(actionYml.includes(scriptRef), `action.yml must reference ${scriptRef}`);
+  check(existsSync(join(REPO_ROOT, scriptRef)), `action.yml referenced entrypoint ${scriptRef} is missing`);
+}
 
 // 3. Manifest & MCP Registry version/description parity
 const manifests = [

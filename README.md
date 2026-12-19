@@ -1,153 +1,174 @@
 <div align="center">
   <a href="https://github.lvyihang.top/video-annotator/">
-    <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/logo.svg" width="76" alt="Video Annotator Logo" />
+    <img src="./logo.svg" width="76" alt="Video Annotator Logo" />
   </a>
 
   <h1>Video Annotator</h1>
 
   <p>
-    <strong>Give coding agents eyes on video — draw on any frame to show what's wrong, let AI inspect &amp; diff renders on its own, and compare before vs after side by side.</strong>
+    <strong>Visual Feedback &amp; Video Diff MCP for Coding Agents.</strong>
   </p>
 
   <p>
-    Works with <b>Claude Code</b>, <b>Cursor</b>, <b>Codex</b>, <b>VS Code</b>, <b>Windsurf</b>, and <b>Antigravity</b> — for screen recordings, Playwright tests, product demos, Manim, or Remotion.<br />
-    100% local (<code>127.0.0.1</code>) · Pure Node.js 20+ · Zero dependencies.
+    Draw on any frame, diff <code>v1 ↔ v2</code> renders, and inspect clips with <b>Claude Code</b>, <b>Cursor</b>, <b>Codex</b>, <b>VS Code</b>, <b>Windsurf</b>, and <b>Antigravity</b>.<br />
+    Local-first (<code>127.0.0.1</code>) · Node.js 20+ · Zero npm runtime deps · Local FFmpeg.
   </p>
 
   <p>
-    <a href="https://www.npmjs.com/package/video-annotator"><img src="https://img.shields.io/npm/v/video-annotator?style=flat-square&color=3b82f6&label=npm" alt="npm version" /></a>
-    <a href="https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/oldsixxiaolv/video-annotator/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square&label=License" alt="License: MIT" /></a>
+    <a href="https://www.npmjs.com/package/video-annotator"><img src="https://img.shields.io/npm/v/video-annotator?style=flat-square&amp;color=3b82f6&amp;label=npm" alt="npm version" /></a>
+    <a href="https://github.com/oldsixxiaolv/video-annotator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/oldsixxiaolv/video-annotator/ci.yml?style=flat-square&amp;label=CI" alt="CI" /></a>
+    <a href="https://github.com/oldsixxiaolv/video-annotator/releases/latest"><img src="https://img.shields.io/badge/Releases-v1.0.0-334155?style=flat-square" alt="Latest release" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square&amp;label=License" alt="License: MIT" /></a>
+    <img src="https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&amp;logo=node.js&amp;logoColor=white" alt="Node >= 20" />
+    <img src="https://img.shields.io/badge/deps-0-0ea5e9?style=flat-square" alt="Zero runtime dependencies" />
+    <a href="https://glama.ai/mcp/servers"><img src="https://img.shields.io/badge/MCP-Glama-7c3aed?style=flat-square" alt="Glama MCP" /></a>
   </p>
 
   <h4>
-    <a href="https://github.lvyihang.top/video-annotator/">▶ Try Online (No Install)</a> ·
+    <a href="https://github.lvyihang.top/video-annotator/">Try Online</a> ·
     <a href="#quick-start">Quick Start</a> ·
-    <a href="#connect-agents">Connect Your Agent</a> ·
-    <a href="#how-it-works">How It Works</a> ·
+    <a href="#benchmarks">Benchmarks</a> ·
+    <a href="#github-action">GitHub Action</a> ·
+    <a href="#shareable-report">Shareable Report</a> ·
+    <a href="#connect-agents">Connect Agents</a> ·
     <a href="./README.zh-CN.md">简体中文</a>
   </h4>
-
-  <br />
-
-  <a href="https://github.lvyihang.top/video-annotator/">
-    <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/docs/assets/hero-demo.webp" alt="1. Draw right on the exact frame -> 2. Send real pixels to Claude / Cursor -> 3. Compare v1 vs v2 side by side" width="100%" />
-  </a>
 </div>
+
+> **Tell your agent:**  
+> Use https://github.com/oldsixxiaolv/video-annotator to review my video render (or Playwright recording) and fix the open notes.
+
+**Real output on the bundled <code>samples/demo-v1.mp4</code> → <code>demo-v2.mp4</code> pair:** instead of guessing from vague chat timestamps, your agent gets a crisp `BEFORE | AFTER | 4× DIFF` sheet with pixel bounding boxes — and reviewers can share one offline `.review.html` file.
+
+<p align="center">
+  <img src="./docs/assets/demo-ab-diff.jpg" alt="Real compareVideos output: BEFORE 00:01.0 | AFTER 00:01.0 F30 | DIFF 4X 1.9% with red bounding boxes on the shifted pill and latency card" width="100%" />
+</p>
+
+<p align="center">
+  <sub>Real <code>compare_videos</code> output on <code>samples/demo-v1.mp4</code> → <code>demo-v2.mp4</code> (<code>localized_change</code>, <code>1.91%</code> max px diff, 3 regions). See the <a href="#shareable-report">offline HTML report</a> below.</sub>
+</p>
+
+<a id="benchmarks"></a>
+
+**Measured on bundled clips** ([`./benchmarks/README.md`](./benchmarks/README.md), Apple M1 Max, Node `v26.12.1`, FFmpeg `9.0.2`): 60 s overview `60 → 1` image (`12.31 MiB → 132.5 KiB`, **`-98.7%` est. Claude vision tokens**), **`0/6` false positives** on CRF 18/23/26/28 re-encodes, **`10×14 px` body typo caught** on `1280×720`. Reproduce anytime: `node benchmarks/run_benchmark.mjs --json`.
 
 ---
 
 <a id="quick-start"></a>
 
-## ⚡ Try It in 10 Seconds
+## Quick Start
 
-Works in **any empty directory** — no sample video required:
-
-```bash
-npx video-annotator demo     # Opens immediately with a built-in v1/v2 sample clip
-npx video-annotator          # Or open empty and pick any local video
-```
-
-Already have a clip or two renders? Run autonomous inspection or visual CI diff right from the terminal:
+Runs in any empty directory — no sample video required (current release: `v1.0.0`):
 
 ```bash
-npx video-annotator frames ./video.mp4                                                  # 1 smart contact-sheet PNG
-npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread_change # Exit 1 on visual regression
+npx video-annotator demo     # Open the workbench with bundled v1/v2 demo clips
+npx video-annotator doctor   # Check Node.js >= 20, FFmpeg/FFprobe, and local paths
+npx video-annotator watch ./out  # Auto-load new renders & link previous cut for A/B compare
 ```
+
+Inspect, diff, or export straight from the terminal:
+
+```bash
+npx video-annotator frames ./video.mp4
+npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread_change
+npx video-annotator export ./video.mp4 --format html --compare --qc
+```
+
+- Works with **Remotion**, **HyperFrames**, **Manim**, **Playwright `.webm` recordings**, or any FFmpeg-readable clip.
+- Minimal compare bar in the player (`A` and `B ×` only) — drag the frame-locked curtain to verify edits before clicking **Approve**.
+
+---
+
+<a id="github-action"></a>
+
+## GitHub Action (PR Visual Regression Gate)
+
+Drop [`examples/video-diff.yml`](./examples/video-diff.yml) into `.github/workflows/video-diff.yml` to compare baseline vs candidate renders on every pull request and post one deduplicated comment with the verdict, changed time ranges, and pixel boxes:
+
+```yaml
+- name: Compare video renders
+  uses: oldsixxiaolv/video-annotator@main
+  with:
+    before: samples/demo-v1.mp4
+    after: samples/demo-v2.mp4
+    fail-on: localized_change,widespread_change
+    comment-pr: 'true'
+```
+
+Supports optional `roi: 'x,y,w,h'` (flags unintended changes outside your target region), fixed `offset`, custom `threshold`, and `top` proof rows. Full input/output reference: [`action.yml`](./action.yml).
+
+---
+
+<a id="shareable-report"></a>
+
+## Shareable Single-File Report
+
+`npx video-annotator export ./demo-v2.mp4 --format html --compare --qc` writes **one self-contained `.review.html` file** — no server, no login, works offline in Slack, PR attachments, or email. Includes embedded keyframes, 1:1 ROI crops, `BEFORE | AFTER | DIFF ×4` strips, status filters, Auto-QC badges, and a **Copy Agent Prompt** button.
+
+<p align="center">
+  <img src="./docs/assets/demo-html-report.png" alt="Standalone demo-v2.review.html report showing status filters, QC pill, red-boxed keyframe, 1:1 ROI crop, BEFORE | AFTER | DIFF strip, and Copy Agent Prompt button" width="100%" />
+</p>
 
 ---
 
 <a id="connect-agents"></a>
 
-## 🔌 Connect to Your Coding Agent
+## Connect to Your Agent
 
 <p>
   <a href="https://cursor.com/en/install-mcp?name=video-annotator&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19"><img src="https://img.shields.io/badge/Install_in-Cursor-0f172a?style=for-the-badge&amp;logo=cursor&amp;logoColor=white" alt="Install in Cursor" /></a>
   <a href="https://github.lvyihang.top/video-annotator/install.html?client=vscode"><img src="https://img.shields.io/badge/Install_in-VS_Code-007ACC?style=for-the-badge&amp;logo=visualstudiocode&amp;logoColor=white" alt="Install in VS Code" /></a>
 </p>
 
-| Client | Recommended Setup | Native Plugin (Optional) |
+| Client | Recommended Setup | Notes / Native Plugin |
 | :--- | :--- | :--- |
-| **Claude Code** | `npx video-annotator setup claude` *(MCP + `UserPromptSubmit` hook)* | `claude plugin marketplace add oldsixxiaolv/video-annotator && claude plugin install video-annotator@video-annotator` |
+| **Claude Code** | `npx video-annotator setup claude` | MCP + `UserPromptSubmit` hook (or `claude plugin marketplace add oldsixxiaolv/video-annotator && claude plugin install video-annotator@video-annotator`) |
 | **Cursor** | Click **Install in Cursor** above, or `npx video-annotator setup cursor` | Writes `~/.cursor/mcp.json` |
-| **OpenAI Codex** | `npx video-annotator setup codex` *(writes `~/.codex/config.toml`)* | `codex plugin marketplace add oldsixxiaolv/video-annotator && codex plugin add video-annotator@video-annotator` |
-| **Antigravity** | `agy plugin install https://github.com/oldsixxiaolv/video-annotator` | Right-pane Sidecar + MCP + hook (enable in **Customizations → Installed**) |
+| **OpenAI Codex** | `npx video-annotator setup codex` | Writes `~/.codex/config.toml` (or `codex plugin marketplace add oldsixxiaolv/video-annotator && codex plugin add video-annotator@video-annotator`) |
+| **Antigravity** | `agy plugin install https://github.com/oldsixxiaolv/video-annotator` | Right-pane Sidecar + MCP + hook (**Customizations → Installed**) |
 | **VS Code / Windsurf** | Click **Install in VS Code** above, or `npx video-annotator setup vscode` / `windsurf` | Writes VS Code `User/mcp.json` or Windsurf `mcp_config.json` |
 | **Claude Desktop / All** | `npx video-annotator setup claude-desktop` or `npx video-annotator setup all` | Configures every detected client at once |
+| **Skills CLI** | `npx skills add oldsixxiaolv/video-annotator` | Installs the `video-annotator` skill definition |
 
-Restart your client once after setup. Pass `--dry-run` to preview or `--uninstall` anytime to remove cleanly.  
-Prefer running from source? `git clone https://github.com/oldsixxiaolv/video-annotator.git && node video-annotator/bin/video-annotator.mjs demo`.
-
----
-
-<a id="how-it-works"></a>
-
-## 🎯 Two Core Workflows
-
-### 1. Visual Frame Pinpointing (Human → Agent)
-
-Stop pausing a video, pasting blurry screenshots, and typing *"around 0:12, move that pill left and brighten the dark card."*
-
-<table>
-  <tr>
-    <td width="33.3%" valign="top">
-      <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/docs/assets/step-1-draw.png" alt="1. Draw right on the exact frame" width="100%" />
-      <br />
-      <b>1. Draw on the frame</b><br />
-      <sub>Step frame by frame, draw a box, move-to target, or arrow directly on what's wrong, and add a 1-line note.</sub>
-    </td>
-    <td width="33.3%" valign="top">
-      <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/docs/assets/step-2-agent-mcp.png" alt="2. Send real pixels to Claude or Cursor" width="100%" />
-      <br />
-      <b>2. Send to your AI</b><br />
-      <sub>Over stdio MCP, your agent receives the marked frame, a 1:1 crop of the boxed region, pixel offsets, and a 4× diff self-check.</sub>
-    </td>
-    <td width="33.3%" valign="top">
-      <img src="https://raw.githubusercontent.com/oldsixxiaolv/video-annotator/main/docs/assets/step-3-ab-compare.png" alt="3. Compare v1 vs v2 side by side" width="100%" />
-      <br />
-      <b>3. Compare v1 vs v2</b><br />
-      <sub>After re-rendering, drag the frame-locked A/B curtain across before &amp; after, confirm the fix, and click Approve.</sub>
-    </td>
-  </tr>
-</table>
-
-### 2. Autonomous Agent Vision &amp; Visual Diff (Zero Human Drawing Needed)
-
-Even when nobody draws a box first — such as inspecting a failed **Playwright `.webm` recording**, verifying a freshly rendered clip, or gating visual regressions in CI — your agent can watch and diff videos by itself:
-
-- **1-Image Smart Contact Sheet (`inspect_video_frames` / `frames`):** deduplicates static UI padding via FFmpeg `mpdecimate`, injects motion/flash peaks, burns `#NN MM:SS.ms F<frame>` badges onto each tile, extracts embedded subtitles, supports 1:1 native-pixel ROI crop zoom, and returns the sheet inline as an MCP `image` block.
-- **Typo-Sensitive, Re-Encode-Safe Video Diff (`compare_videos` / `diff`):** catches `14×10 px` glyph edits on `1280×720` (`gblur` + overlapping `8×8` block diff) while ignoring CRF re-encoding noise, auto-detects temporal trim shifts (`retime_only`), renders a `BEFORE | AFTER | 4× DIFF` sheet, and overlays red diff boxes + timeline markers directly inside the A/B workbench.
+Restart your client after setup. Add `--dry-run` to preview or `--uninstall` to remove cleanly.
 
 ---
+
+<a id="privacy"></a>
+
+## How It Differs &amp; Privacy
+
+| Property | Video Annotator (`v1.0.0`) |
+| :--- | :--- |
+| **Hosting &amp; accounts** | Local-first (`127.0.0.1`) — no cloud backend, uploads, or accounts |
+| **Runtime &amp; deps** | Node.js `>= 20`, **zero** npm runtime dependencies |
+| **Media engine** | Local `ffmpeg` / `ffprobe` (optional Whisper only when `VIDEO_ANNOTATOR_WHISPER_MODEL` is set; no Web Speech API) |
+| **What leaves your machine** | The workbench itself never phones home or uploads video files; when you invoke MCP tools, your chosen MCP client sends the returned images/text to your configured LLM |
+| **CI integration** | Composite GitHub Action ([`action.yml`](./action.yml)) with deduplicated PR comment |
+| **Reports** | Single offline `.review.html`, Markdown, SRT, `.edl`, `.fcpxml`, burned-in MP4 |
+| **Known limit** | Very small transient edits (e.g., `6×12 px`, `0.008%` of frame for 1 s) fall below the default diff threshold — see [`benchmarks/README.md`](./benchmarks/README.md) |
+
+See [`SECURITY.md`](./SECURITY.md) for loopback/path-confinement details and [`CONTRIBUTING.md`](./CONTRIBUTING.md) for local checks.
 
 <details>
-<summary>🛠 More tools, 8 MCP tools &amp; keyboard shortcuts (press <code>?</code> in workbench)</summary>
+<summary>MCP tools, extra features &amp; keyboard shortcuts (press <code>?</code> in workbench)</summary>
 
-- **Watch a render folder:** `npx video-annotator watch ./out` auto-loads new renders and links the previous cut for A/B compare.
-- **Extra markup tools:** Move-To target box (`G`), freehand pen (`P`), `#HEX` eyedropper (`E`), paste reference images (`⌘/Ctrl+V`), 12×12 alignment grid (`Shift+G`), undo/redo (`⌘/Ctrl+Z`).
-- **Auto-QC, subtitles &amp; export:** optional local FFmpeg checks (black frames, frozen frames, silence gaps, LUFS loudness, scene cuts), opt-in local Whisper transcription (`VIDEO_ANNOTATOR_WHISPER_MODEL=/path/to/ggml.bin`, never auto-downloaded), HD audio waveform, and export to Markdown, SRT, DaVinci Resolve `.edl`, Final Cut / Premiere `.fcpxml`, or burned-in MP4.
-- **8 stdio MCP tools (plus `VIDEO_ANNOTATOR_MCP_TOOLS=lean` ~1,670-token 5-tool mode):** `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `inspect_video_frames`, `compare_videos`, `inspect_video_qc`, `export_annotations`.
+- **8 stdio MCP tools** (plus `VIDEO_ANNOTATOR_MCP_TOOLS=lean` 5-tool mode): `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `inspect_video_frames`, `compare_videos`, `inspect_video_qc`, `export_annotations`.
+- **Smart contact sheet (`frames`):** deduplicates static UI padding with FFmpeg `mpdecimate`, injects motion/flash peaks, burns `#NN MM:SS.ms F<frame>` tile badges, extracts embedded subtitles, and supports 1:1 ROI zoom.
+- **Extra markup:** Box (`B`), Move-To target (`G`), Arrow (`A`), Pen (`P`), `#HEX` Eyedropper (`E`), pasted reference images (`⌘/Ctrl+V`), 12×12 alignment grid (`Shift+G`), undo/redo (`⌘/Ctrl+Z`).
+- **Auto-QC &amp; export:** optional local FFmpeg checks (black frames, freezes, silence, LUFS loudness, scene cuts) and exports to `markdown`, `srt`, `edl`, `fcpxml`, `html`, or `burned_mp4`.
+- **Send mechanics:** over MCP (`wait_for_submit`), **Send** returns notes directly over stdio (no clipboard or Accessibility permission). Fallback clipboard/focus automation can be disabled with `VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION=1`.
 
 | Key | Action |
 | :--- | :--- |
 | `Space` / `K` | Play / Pause |
 | `←` `→` or `,` `.` | Step ±1 frame (`Shift` = ±5) |
-| `J` / `L` | Back 1s / Speed `1× → 4×` |
+| `J` / `L` | Back 1 s / Speed `1× → 4×` |
 | `B` / `G` / `A` / `P` / `E` | Box / Target box / Arrow / Pen / Eyedropper |
 | `I` / `O` / `X` | Set In / Out / Clear range |
 | `[` `]` / `C` | Prev/Next note / Toggle A/B compare |
 | `⌘/Ctrl + Z` / `⇧Z` | Undo / Redo |
 | `Esc` / `⌘/Ctrl + ↵` | Cancel / Add note |
-
-</details>
-
-<details>
-<summary>🔒 Local-only privacy, Send mechanics &amp; macOS Accessibility</summary>
-
-- **100% local (`127.0.0.1`):** nothing is uploaded to any server; zero telemetry; directory browser is confined to strict allowlisted workspace/media roots (use the native System Dialog for files anywhere else).
-- **MCP path (recommended, zero OS permissions):** when an MCP call (`open_video_annotator` with `wait_for_submit`) is waiting, clicking **Send** returns notes directly over stdio — no clipboard, no OS automation, no Accessibility permission.
-- **Best-effort clipboard / focus fallback:** when no MCP waiter is active, **Send** copies notes to your clipboard and focuses your host app. Optional macOS auto-paste checks `frontmostApplication.bundleIdentifier` first and can be disabled anytime via `VIDEO_ANNOTATOR_DISABLE_OS_AUTOMATION=1` or by not granting Accessibility. In Claude Code, the `UserPromptSubmit` hook injects open notes automatically with zero OS permissions.
-- **No silent downloads or self-updates:** portable FFmpeg is only downloaded if missing and explicitly confirmed; updates come from `npm`, `git pull`, or [Releases](https://github.com/oldsixxiaolv/video-annotator/releases/latest). Data is stored in your OS app-data folder (override with `VIDEO_ANNOTATOR_DATA_DIR`).
 
 </details>
 

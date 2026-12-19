@@ -1,0 +1,47 @@
+# Copy this file to .github/workflows/video-diff.yml in your repository.
+# Runs frame-accurate before/after visual diff on every PR and posts one
+# deduplicated summary comment (with verdict, time ranges, and pixel boxes).
+#
+# Full action reference: https://github.com/oldsixxiaolv/video-annotator/blob/main/action.yml
+
+name: Video visual diff
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  diff-renders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Replace these paths with your baseline and freshly rendered videos
+      # (Remotion, HyperFrames, Manim, Playwright .webm, or any FFmpeg-readable clip).
+      - name: Compare video renders
+        id: diff
+        uses: oldsixxiaolv/video-annotator@main
+        with:
+          before: samples/demo-v1.mp4
+          after: samples/demo-v2.mp4
+          fail-on: localized_change,widespread_change
+          # Optional: constrain expected edits to "x,y,w,h" (0..1 fractions or pixels)
+          # roi: '760,310,460,210'
+          # Optional: fixed shift in seconds (after = before + offset)
+          # offset: '0'
+          # Optional: max BEFORE | AFTER | 4x DIFF proof rows (1..8)
+          top: '6'
+          comment-pr: 'true'
+
+      - name: Upload diff sheet and report
+        if: always() && steps.diff.outputs.diff-sheet-path != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-diff-report
+          path: |
+            ${{ steps.diff.outputs.diff-sheet-path }}
+            ${{ steps.diff.outputs.report-markdown-path }}

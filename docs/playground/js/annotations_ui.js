@@ -514,6 +514,7 @@ export function createAnnotationsController({
       }
     }
 
+    const annNo = new Map(state.annotations.map((x, i) => [x, i + 1]));
     for (const a of visible) {
       const stCls = a.status === 'resolved' ? ' resolved' : a.status === 'needs_review' ? ' review' : '';
       const card = el('div', `comment-card${a.id === state.activeId ? ' active' : ''}${stCls}`, null, {
@@ -536,7 +537,9 @@ export function createAnnotationsController({
         badges.appendChild(cb);
       }
       if (a.ref_image) badges.appendChild(el('span', 'mini-badge ref', t('badgeRef')));
-      head.append(el('span', 'card-tc', fmtSpan(a)), badges);
+      const tcEl = el('span', 'card-tc', fmtSpan(a));
+      tcEl.prepend(el('span', 'card-num', `#${annNo.get(a) || 0}`));
+      head.append(tcEl, badges);
       card.appendChild(head);
       if (a.text) card.appendChild(el('div', 'card-body', a.text));
       if (a.resolution_note) card.appendChild(el('div', 'card-note', `✓ ${a.resolution_note}`));
@@ -1047,13 +1050,15 @@ export function createAnnotationsController({
     exportMenu.classList.toggle('open', open);
     btnExport.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) {
+      // Clamp the menu fully inside the viewport (narrow 340px Sidecars with icon-only header buttons).
       const r = exportMenu.getBoundingClientRect();
-      if (r.left < 6) {
-        exportMenu.style.left = '0';
+      const vw = window.innerWidth;
+      let left = r.left;
+      if (left + r.width > vw - 6) left = vw - 6 - r.width;
+      if (left < 6) left = Math.min(6, Math.max(0, vw - r.width));
+      if (Math.abs(left - r.left) > 0.5) {
+        exportMenu.style.left = `${Math.round(left - exportWrap.getBoundingClientRect().left)}px`;
         exportMenu.style.right = 'auto';
-      } else if (r.right > window.innerWidth - 6) {
-        exportMenu.style.right = '0';
-        exportMenu.style.left = 'auto';
       }
     }
   };

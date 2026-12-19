@@ -25,8 +25,9 @@ import { promisify } from 'node:util';
 import vm from 'node:vm';
 import { resolveAllowedRoots } from '../lib/browse.mjs';
 import { findExecutable } from '../lib/cli_setup.mjs';
-import { confineToParent } from '../lib/exporter.mjs';
+import { confineToParent, exportAnnotations } from '../lib/exporter.mjs';
 import { AUGMENTED_ENV, canonicalRealpathSync, getInprocLockQueueSize, whichBin, withFileLock } from '../lib/fs_atomic.mjs';
+import { renderHtmlReport } from '../lib/html_report.mjs';
 import {
   deliverPromptToClaudeComposer,
   deliverPromptToCursorComposer,
@@ -35,9 +36,12 @@ import {
   resolveClaudeMacBundleIds,
   triggerCodexComposerReturn,
 } from '../lib/host_delivery.mjs';
+import { probeVideo } from '../lib/probe.mjs';
 import { AnnotationStore } from '../lib/store.mjs';
 import { extractLocalWhisperTranscript, parseSrtCues } from '../lib/transcript.mjs';
+import { createWorkbenchCore } from '../lib/workbench_server.mjs';
 import { resolveExposedTools, TOOLS, VideoAnnotatorMCP } from '../mcp_server/server.mjs';
+import { COMMENT_MARKER, upsertPrComment } from '../scripts/github_action_diff.mjs';
 
 const execFileAsync = promisify(execFile);
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -659,18 +663,26 @@ test('v1.1-7. docs/playground/playground-shim.js: fmtTc/fmtSrt rollover, no fake
   assert.ok(Array.isArray(getJson.annotations) && getJson.annotations.length === 1, 'GET /api/session-annotations must return top-level annotations');
 
   // 2. fmtTc / fmtSrt rollover: 1.9999s must format as 00:02.000 / 00:00:02,000 (never .1000 or ,1000)
-  for (const format of ['markdown', 'srt']) {
+  for (const format of ['markdown', 'srt', 'html']) {
     const expRes = await sandboxWindow.fetch('/api/export', {
       method: 'POST',
       body: JSON.stringify({ sid: 'demo-v2', format }),
     });
-    assert.equal(expRes.status, 200);
+    assert.equal(expRes.status, 200, `playground /api/export format=${format} must return 200`);
   }
-  assert.equal(downloads.length, 2);
+  assert.equal(downloads.length, 3);
   const mdText = await downloads[0].blob.text();
   const srtText = await downloads[1].blob.text();
+  const htmlDownload = downloads[2];
+  const htmlText = await htmlDownload.blob.text();
   assert.ok(mdText.includes('00:02.000') && !mdText.includes('.1000'), `markdown rollover failed: ${mdText}`);
   assert.ok(srtText.includes('00:00:02,000') && !srtText.includes(',1000'), `srt rollover failed: ${srtText}`);
+  assert.ok(htmlDownload.filename.endsWith('.review.html'), `expected .review.html filename, got ${htmlDownload.filename}`);
+  assert.ok(htmlText.startsWith('<!DOCTYPE html>'), 'playground HTML report must start with <!DOCTYPE html>');
+  assert.ok(htmlText.includes('Content-Security-Policy') && htmlText.includes('Boundary frame'), 'playground HTML report must include CSP and note text');
+  const pgInlineScript = htmlText.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(pgInlineScript, 'playground HTML report must contain inline script');
+  new vm.Script(pgInlineScript[1], { filename: 'playground.review.html#inline' });
 
   // 3. Silent local video upload must NOT fabricate -16.0 LUFS in Auto-QC
   const silentFile = { name: 'silent_clip.mp4', size: 4096, lastModified: Date.now(), arrayBuffer: async () => new ArrayBuffer(0) };
@@ -712,4 +724,209 @@ test('v1.1-7. docs/playground/playground-shim.js: fmtTc/fmtSrt rollover, no fake
     Buffer.from(await fetch2.arrayBuffer()),
     'second pasted image.png must not overwrite first ref image bytes'
   );
+});
+
+test('v1.1-8. HTML review report: XSS escaping, CSP, vm.Script compile, exporter & CLI export --format html', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-v11-html-'));
+  const dataDir = join(dir, 'data');
+  try {
+    const xssNote = '<script>alert(1)</script><img src=x onerror=alert(2)>\u2028\u2029"quoted"';
+    const html = renderHtmlReport(
+      { path: '/tmp/</script><script>x.mp4', name: 'evil"name<script>.mp4', width: 1280, height: 720, fps: 30, duration: 3, total_frames: 90 },
+      [
+        {
+          id: 'xss-1',
+          time: 1.0,
+          frame: 30,
+          status: 'open',
+          tag: '<b>tag</b>',
+          text: xssNote,
+          resolution_note: '<svg onload=alert(3)>',
+          box: { x: 0.1, y: 0.2, w: 0.3, h: 0.2 },
+          target_box: { x: 0.2, y: 0.2, w: 0.3, h: 0.2 },
+          arrow: { x1: 0.1, y1: 0.1, x2: 0.5, y2: 0.5 },
+          color_sample: { hex: 'red;background:url(javascript:alert(1))' },
+          ref_image: 'javascript:alert(1)',
+        },
+        {
+          id: 'valid-1',
+          time: 1.5,
+          frame: 45,
+          status: 'resolved',
+          text: 'Valid color',
+          color_sample: { hex: '#38bdf8' },
+        },
+      ],
+      {
+        generatedAt: '2026-01-01T00:00:00Z',
+        extractedFrames: [
+          {
+            annotation_id: 'xss-1',
+            image_data_uri: 'javascript:alert(1)',
+            crop_data_uri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+            filmstrip_data_uri: 'data:text/html;base64,PHNjcmlwdD4=',
+            diff_data_uri: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          },
+        ],
+      }
+    );
+
+    // CSP + strict XSS escaping
+    assert.match(html, /<meta http-equiv="Content-Security-Policy" content="default-src 'none';[^"]*img-src data:/i);
+    assert.ok(!html.includes('<script>alert(1)</script>'), 'raw <script> must be escaped');
+    assert.ok(!html.includes('<img src=x onerror=alert(2)>'), 'raw onerror <img> must be escaped');
+    assert.ok(!html.includes('<svg onload=alert(3)>'), 'raw <svg onload> must be escaped');
+    assert.ok(!html.includes('src="javascript:'), 'javascript: image URI must be dropped');
+    assert.ok(!html.includes('data:image/svg+xml'), 'SVG data URI must be rejected');
+    assert.ok(!html.includes('data:text/html'), 'HTML data URI must be rejected');
+    assert.ok(!html.includes('background:red;background:url'), 'invalid hex color must be rejected');
+    assert.ok(html.includes('background:#38BDF8'), 'valid #RRGGBB hex swatch must render');
+    assert.ok(html.includes('data:image/png;base64,'), 'valid raster PNG data URI must be kept');
+
+    // Embedded JSON payload escapes U+2028/U+2029 and </script> and parses cleanly
+    const dataMatch = html.match(/<script type="application\/json" id="va-report-data">([\s\S]*?)<\/script>/);
+    assert.ok(dataMatch, 'expected embedded va-report-data JSON script');
+    assert.ok(!dataMatch[1].includes('\u2028') && !dataMatch[1].includes('\u2029'), 'JSON payload must escape U+2028 and U+2029');
+    assert.ok(!dataMatch[1].includes('</script'), 'JSON payload must escape </script');
+    const parsedData = JSON.parse(dataMatch[1]);
+    assert.equal(parsedData.items.length, 2);
+
+    // Inline script compiles cleanly in vm.Script
+    const jsMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(jsMatch, 'expected inline JS script');
+    new vm.Script(jsMatch[1], { filename: 'report.review.html#inline' });
+
+    // exportAnnotations(..., 'html') produces valid .review.html with embedded frames on demo-v2.mp4
+    const demoCopy = join(dir, 'demo-v2.mp4');
+    copyFileSync(join(REPO_ROOT, 'samples', 'demo-v2.mp4'), demoCopy);
+    const meta = await probeVideo(demoCopy);
+    const anns = [
+      { id: 'r1', time: 1.0, frame: 30, text: 'Check badge alignment', status: 'open', box: { x: 0.1, y: 0.1, w: 0.3, h: 0.12 } },
+    ];
+    const expRes = await exportAnnotations(meta, anns, 'html', { outputPath: join(dir, 'out.review.html') });
+    assert.equal(expRes.format, 'html');
+    assert.ok(existsSync(expRes.output_path));
+    if (FFMPEG) assert.ok(expRes.embedded_frames >= 1, `expected embedded frame(s), got ${JSON.stringify(expRes)}`);
+    const expHtml = readFileSync(expRes.output_path, 'utf8');
+    assert.ok(expHtml.startsWith('<!DOCTYPE html>') && expHtml.includes('Check badge alignment'));
+
+    // CLI `export --format html` succeeds
+    const env = { ...AUGMENTED_ENV, VIDEO_ANNOTATOR_DATA_DIR: dataDir, VIDEO_ANNOTATOR_NO_OPEN: '1' };
+    const store = new AnnotationStore(demoCopy, meta.fps || 30);
+    await store.replaceAll(anns);
+    const cliOut = join(dir, 'cli.review.html');
+    const cliRes = await execFileAsync(process.execPath, [BIN_PATH, 'export', demoCopy, '--format', 'html', '--out', cliOut], {
+      env,
+      timeout: 30000,
+    });
+    const cliJson = JSON.parse(cliRes.stdout);
+    assert.equal(cliJson.format, 'html');
+    assert.equal(cliJson.output_path, cliOut);
+    assert.ok(existsSync(cliOut));
+    assert.ok(readFileSync(cliOut, 'utf8').includes('data:image/'));
+  } finally {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});
+
+test('v1.1-9. GitHub Action diff runner: demo-v1 vs demo-v2 verdict, fail-on exit codes, outputs & PR comment dedupe', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-v11-gha-'));
+  try {
+    const v1 = join(REPO_ROOT, 'samples', 'demo-v1.mp4');
+    const v2 = join(REPO_ROOT, 'samples', 'demo-v2.mp4');
+    const actionScript = join(REPO_ROOT, 'scripts', 'github_action_diff.mjs');
+
+    // 1. Default fail-on matches `localized_change` -> non-zero exit + summary + outputs + marker
+    const summary1 = join(dir, 'summary1.md');
+    const output1 = join(dir, 'output1.txt');
+    const outDir1 = join(dir, 'out1');
+    let exit1 = 0;
+    try {
+      await execFileAsync(
+        process.execPath,
+        [actionScript, '--before', v1, '--after', v2, '--out', outDir1, '--comment-pr', 'false'],
+        { env: { ...AUGMENTED_ENV, GITHUB_STEP_SUMMARY: summary1, GITHUB_OUTPUT: output1 }, timeout: 30000 }
+      );
+    } catch (err) {
+      exit1 = err.code ?? 1;
+    }
+    assert.notEqual(exit1, 0, 'fail-on matching localized_change must exit non-zero');
+    const out1Text = readFileSync(output1, 'utf8');
+    const sum1Text = readFileSync(summary1, 'utf8');
+    assert.match(out1Text, /^verdict=localized_change$/m, `expected verdict=localized_change in GITHUB_OUTPUT:\n${out1Text}`);
+    assert.ok(sum1Text.includes(COMMENT_MARKER), 'summary must contain deduplicated PR comment marker');
+    assert.equal(COMMENT_MARKER, '<!-- video-annotator-diff-comment -->');
+
+    // 2. fail-on=none -> zero exit
+    const summary2 = join(dir, 'summary2.md');
+    const output2 = join(dir, 'output2.txt');
+    const outDir2 = join(dir, 'out2');
+    await execFileAsync(
+      process.execPath,
+      [actionScript, '--before', v1, '--after', v2, '--fail-on', 'none', '--out', outDir2, '--comment-pr', 'false'],
+      { env: { ...AUGMENTED_ENV, GITHUB_STEP_SUMMARY: summary2, GITHUB_OUTPUT: output2 }, timeout: 30000 }
+    );
+    assert.match(readFileSync(output2, 'utf8'), /^verdict=localized_change$/m);
+
+    // 3. upsertPrComment creates when marker absent, PATCH-updates when marker already present
+    const calls = [];
+    const created = await upsertPrComment({
+      token: 'tok',
+      repo: 'o/r',
+      prNumber: 7,
+      body: `${COMMENT_MARKER}\nrun 1`,
+      fetchImpl: async (url, init = {}) => {
+        calls.push({ url, method: init.method || 'GET', body: init.body });
+        if ((init.method || 'GET') === 'GET') return new Response(JSON.stringify([{ id: 1, body: 'other' }]), { status: 200 });
+        return new Response(JSON.stringify({ id: 42, html_url: 'https://example.test/c/42' }), { status: 201 });
+      },
+    });
+    assert.equal(created.action, 'created');
+    assert.equal(calls.at(-1).method, 'POST');
+
+    const updated = await upsertPrComment({
+      token: 'tok',
+      repo: 'o/r',
+      prNumber: 7,
+      body: `${COMMENT_MARKER}\nrun 2`,
+      fetchImpl: async (url, init = {}) => {
+        calls.push({ url, method: init.method || 'GET', body: init.body });
+        if ((init.method || 'GET') === 'GET') {
+          return new Response(JSON.stringify([{ id: 42, body: `${COMMENT_MARKER}\nrun 1` }]), { status: 200 });
+        }
+        return new Response(JSON.stringify({ id: 42, html_url: 'https://example.test/c/42' }), { status: 200 });
+      },
+    });
+    assert.equal(updated.action, 'updated');
+    assert.equal(calls.at(-1).method, 'PATCH');
+    assert.match(calls.at(-1).url, /\/issues\/comments\/42$/);
+  } finally {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});
+
+test('v1.1-10. workbench_server: /api/export handler accepts format="html"', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-v11-wb-html-'));
+  const prevData = process.env.VIDEO_ANNOTATOR_DATA_DIR;
+  process.env.VIDEO_ANNOTATOR_DATA_DIR = join(dir, 'data');
+  try {
+    const vid = join(dir, 'wb_demo.mp4');
+    copyFileSync(join(REPO_ROOT, 'samples', 'demo-v2.mp4'), vid);
+    const meta = await probeVideo(vid);
+    const store = new AnnotationStore(vid, meta.fps || 30);
+    await store.replaceAll([{ id: 'wb1', time: 0.5, frame: 15, text: 'Workbench HTML export', status: 'open' }]);
+
+    const core = createWorkbenchCore({ standaloneMode: true });
+    const activated = await core.handlers.activate({ video_path: vid });
+    assert.equal(activated.ok, true);
+    const res = await core.handlers.exportAnnotations({ sid: activated.session_id, format: 'html' });
+    assert.equal(res.ok, true, `workbench exportAnnotations(html) must succeed: ${JSON.stringify(res)}`);
+    assert.equal(res.format, 'html');
+    assert.ok(res.output_path.endsWith('.review.html') && existsSync(res.output_path));
+    assert.ok(readFileSync(res.output_path, 'utf8').includes('Workbench HTML export'));
+  } finally {
+    if (prevData === undefined) delete process.env.VIDEO_ANNOTATOR_DATA_DIR;
+    else process.env.VIDEO_ANNOTATOR_DATA_DIR = prevData;
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
 });
