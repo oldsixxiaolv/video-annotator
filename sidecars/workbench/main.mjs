@@ -8,13 +8,15 @@
  */
 import { Response, SidecarApp } from 'sidecar_sdk';
 import {
-  ALLOWED_LOOPBACK_HOSTS,
-  createWorkbenchCore,
-  isLocalOrigin,
-  MAX_BODY_BYTES,
-  parseHostName,
+  applyCorsHeaders,
+  ensureLoopbackHost,
+  handleCorsPreflight,
   sendJson,
   stripWorkbenchPrefix,
+} from '../../lib/workbench_http_utils.mjs';
+import {
+  createWorkbenchCore,
+  MAX_BODY_BYTES,
   validateLocalRequest,
 } from '../../lib/workbench_server.mjs';
 
@@ -86,36 +88,24 @@ server.headersTimeout = 66000;
 const sdkListeners = server.listeners('request');
 server.removeAllListeners('request');
 
-const SIDECAR_EXPOSE_HEADERS =
-  'X-Total-Bytes, X-Mime-Type, X-Seg-Offset, X-Seg-Pts, X-Seg-End, X-Seg-Transcoded, X-Seg-Cache';
-
 server.on('request', async (req, res) => {
   try {
     req.socket?.setNoDelay(true);
     const rawUrl = new URL(req.url || '/', 'http://127.0.0.1');
 
-    const hostName = parseHostName(req.headers.host);
-    if (!ALLOWED_LOOPBACK_HOSTS.has(hostName)) {
-      sendJson(res, 400, { error: 'Invalid Host header' });
+    if (!ensureLoopbackHost(req, res)) {
       return;
     }
 
     // Block untrusted external web origins before setting CORS headers, while allowing
     // Antigravity Sidecar webviews (`Origin: null` in `plugin://` / `SafeContentFrame` `blob:`,
     // `sidecar://`, `plugin://`, `vscode-webview://`, and loopback).
-    if (!isLocalOrigin(req.headers.origin, true)) {
+    if (!applyCorsHeaders(res, req.headers.origin, { allowNullOrigin: true })) {
       sendJson(res, 403, { error: 'Origin not allowed' });
       return;
     }
 
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token');
-    res.setHeader('Access-Control-Expose-Headers', SIDECAR_EXPOSE_HEADERS);
-
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204);
-      res.end();
+    if (handleCorsPreflight(req, res)) {
       return;
     }
 

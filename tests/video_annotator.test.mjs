@@ -3950,7 +3950,7 @@ test('36. Antigravity Sidecar ES Module CORS, Origin: null / sidecar:// / plugin
       headers: { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' },
     });
     assert.equal(htmlRes.status, 200);
-    assert.equal(htmlRes.headers.get('access-control-allow-origin'), '*');
+    assert.equal(htmlRes.headers.get('access-control-allow-origin'), 'null');
     const html = await htmlRes.text();
     assert.ok(html.includes('<script src="/preload.js"></script>'));
     assert.ok(html.includes('<style>') && !html.includes('href="./styles.css"'));
@@ -3967,7 +3967,7 @@ test('36. Antigravity Sidecar ES Module CORS, Origin: null / sidecar:// / plugin
         headers: { Origin: originHdr, 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Site': 'cross-site' },
       });
       assert.equal(r.status, 200, `expected 200 for ${assetPath} with Origin=${originHdr}, got ${r.status}`);
-      assert.equal(r.headers.get('access-control-allow-origin'), '*');
+      assert.equal(r.headers.get('access-control-allow-origin'), originHdr);
       assert.ok(String(r.headers.get('content-type') || '').includes(expectedMime));
     }
 
@@ -3993,7 +3993,7 @@ test('36. Antigravity Sidecar ES Module CORS, Origin: null / sidecar:// / plugin
       },
     });
     assert.equal(preflight.status, 204);
-    assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'null');
     assert.ok(String(preflight.headers.get('access-control-allow-headers') || '').toLowerCase().includes('x-sidecar-token'));
     assert.ok(String(preflight.headers.get('access-control-expose-headers') || '').includes('X-Total-Bytes'));
 
@@ -4036,7 +4036,7 @@ test('36. Antigravity Sidecar ES Module CORS, Origin: null / sidecar:// / plugin
       }
     );
     assert.equal(chunkRes.status, 200);
-    assert.equal(chunkRes.headers.get('access-control-allow-origin'), '*');
+    assert.equal(chunkRes.headers.get('access-control-allow-origin'), 'null');
     assert.ok(String(chunkRes.headers.get('access-control-expose-headers') || '').includes('X-Mime-Type'));
     assert.ok(Number(chunkRes.headers.get('x-total-bytes')) > 1000);
     assert.equal(chunkRes.headers.get('x-mime-type'), 'video/mp4');

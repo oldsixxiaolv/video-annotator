@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Video Annotator — Local Video Defect &amp; Visual Diff MCP</title>
-  <meta name="description" content="Detect transient UI flicker, motion stalls, and layout jumps, pin them to Playwright trace.zip actions, diff v1 vs v2 renders, and annotate frames over MCP." />
-  <meta property="og:title" content="Video Annotator" />
-  <meta property="og:description" content="Local video defect detection, trace correlation, and frame-accurate visual diff MCP for coding agents." />
+  <title>Video Annotator — Give coding agents eyes on video</title>
+  <meta name="description" content="Draw on any video frame, send 1:1 crops and pixel offsets to Claude Code, Cursor, Codex, or Antigravity over MCP, and compare v1 vs v2 side by side. Pure Node 20+, zero dependencies." />
+  <meta property="og:title" content="Video Annotator — Give coding agents eyes on video." />
+  <meta property="og:description" content="Local frame-accurate video review workbench and MCP server for Claude Code, Cursor, Codex, VS Code, Windsurf, and Antigravity." />
   <meta property="og:image" content="https://github.lvyihang.top/video-annotator/assets/social-preview.png" />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -14,249 +14,258 @@
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
   <style>
     :root {
-      --bg: #0d0f12;
-      --bg-bar: #111418;
-      --surface: #14181d;
-      --surface-hover: #1a1f26;
-      --border: #252b33;
-      --border-strong: #343c47;
-      --text: #f0f2f5;
-      --text-2: #b4bcc8;
-      --text-3: #8c96a6;
-      --accent: #2563eb;
-      --accent-text: #7fb2ff;
-      --ok: #3fb950;
+      --bg: #0a0a0b;
+      --panel: #111113;
+      --panel-hover: #17171a;
+      --border: #232327;
+      --border-strong: #323238;
+      --ink: #f4f4f5;
+      --ink-2: #a1a1aa;
+      --ink-3: #71717a;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --ok: #22c55e;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html {
-      scroll-behavior: smooth;
-      background: var(--bg);
-      color: var(--text);
-      overflow-x: clip;
-    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; background: var(--bg); color: var(--ink); overflow-x: clip; }
     body {
       font-family: var(--sans);
       background: var(--bg);
-      color: var(--text);
-      font-size: 15px;
-      line-height: 1.6;
+      color: var(--ink);
+      line-height: 1.5;
       -webkit-font-smoothing: antialiased;
       overflow-x: clip;
     }
     a { color: inherit; text-decoration: none; }
-    a.link { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(127, 178, 255, 0.4); }
-    a.link:hover { text-decoration-color: var(--accent-text); }
     button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
-    code {
-      font-family: var(--mono);
-      font-size: 0.88em;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 1px 5px;
-      color: var(--text);
-    }
+    code { font-family: var(--mono); }
 
     .container {
-      max-width: 1080px;
+      max-width: 1120px;
       margin: 0 auto;
       padding: 0 24px;
     }
 
-    /* Sticky hairline navigation */
+    /* Navigation */
     .nav {
       position: sticky;
       top: 0;
       z-index: 40;
-      background: var(--bg);
+      background: #0a0a0b;
       border-bottom: 1px solid var(--border);
     }
     .nav-inner {
-      max-width: 1080px;
+      max-width: 1120px;
       margin: 0 auto;
-      padding: 11px 24px;
+      padding: 12px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
     }
     .nav-brand {
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 10px;
-      font-weight: 600;
+      gap: 9px;
       font-size: 14.5px;
-      letter-spacing: -0.01em;
+      font-weight: 650;
+      letter-spacing: -0.02em;
       white-space: nowrap;
     }
-    .nav-brand img { width: 22px; height: 22px; border-radius: 4px; display: block; }
+    .nav-brand img {
+      width: 24px;
+      height: 24px;
+      border-radius: 5px;
+    }
     .ver-pill {
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 500;
-      color: var(--text-3);
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 1px 6px;
-      line-height: 1.4;
+      color: var(--ink-3);
     }
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 20px;
-      font-size: 13.5px;
-      color: var(--text-2);
+      gap: 24px;
+      font-size: 13px;
+      color: var(--ink-2);
     }
-    .nav-links a:hover { color: var(--text); }
-    .nav-actions { display: flex; align-items: center; gap: 8px; }
-    .btn-flat {
+    .nav-links a:hover { color: var(--ink); }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-subtle {
       font-family: var(--mono);
       font-size: 12px;
       font-weight: 500;
-      padding: 5px 10px;
-      border-radius: 5px;
-      background: var(--surface);
+      padding: 6px 11px;
+      border-radius: 6px;
+      background: var(--panel);
       border: 1px solid var(--border);
-      color: var(--text-2);
-      white-space: nowrap;
-      transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+      color: var(--ink-2);
+      transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
     }
-    .btn-flat:hover {
+    .btn-subtle:hover {
       border-color: var(--border-strong);
-      background: var(--surface-hover);
-      color: var(--text);
+      color: var(--ink);
+      background: var(--panel-hover);
     }
-    .btn-flat.primary {
+    .btn-gh {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 6px;
+      background: var(--ink);
+      color: #0a0a0b;
+      transition: opacity 0.15s ease;
+    }
+    .btn-gh:hover { opacity: 0.9; }
+
+    /* Section 1: Hero + Live Real Workbench */
+    .hero {
+      padding: 56px 0 32px;
+    }
+    .hero-copy {
+      max-width: 780px;
+    }
+    .hero h1 {
+      font-size: clamp(36px, 5.2vw, 58px);
+      font-weight: 700;
+      line-height: 1.06;
+      letter-spacing: -0.035em;
+      color: var(--ink);
+    }
+    .hero-sub {
+      margin-top: 16px;
+      font-size: clamp(16px, 1.8vw, 18px);
+      color: var(--ink-2);
+      line-height: 1.55;
+      max-width: 640px;
+    }
+    .hero-actions {
+      margin-top: 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .cmd-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 6px 6px 14px;
+      border-radius: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border-strong);
+      min-height: 44px;
+    }
+    .cmd-primary code {
+      font-size: 13.5px;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .cmd-primary .prompt-sym {
+      color: var(--ink-3);
+      margin-right: 6px;
+      user-select: none;
+    }
+    .copy-btn {
+      flex-shrink: 0;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 6px;
+      background: #1c1c20;
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .copy-btn:hover { background: #26262b; }
+    .copy-btn.copied {
+      border-color: var(--ok);
+      color: var(--ok);
+    }
+    .action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0 16px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      background: var(--panel);
+      color: var(--ink);
+      transition: background 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
+    }
+    .action-btn:hover { background: var(--panel-hover); }
+    .action-btn.primary {
       background: var(--accent);
       border-color: var(--accent);
       color: #fff;
     }
-    .btn-flat.primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
-    .btn-flat.copied {
-      border-color: var(--ok);
-      color: var(--ok);
+    .action-btn.primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
     }
-
-    /* Left-aligned restrained hero */
-    .hero {
-      padding: 56px 0 36px;
-      border-bottom: 1px solid var(--border);
-    }
-    .hero-top {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 14px;
-    }
-    .hero h1 {
-      font-size: clamp(28px, 4.2vw, 42px);
-      font-weight: 650;
-      line-height: 1.15;
-      letter-spacing: -0.028em;
-      max-width: 720px;
-      color: var(--text);
-    }
-    .hero-sub {
-      font-size: 16.5px;
-      color: var(--text-2);
-      max-width: 660px;
-      line-height: 1.5;
-    }
-
-    /* Plain command bar */
-    .cmd-shell {
-      width: 100%;
-      max-width: 700px;
-      margin-top: 8px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      overflow: hidden;
-    }
-    .cmd-tabs {
-      display: flex;
-      align-items: center;
-      gap: 0;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-bar);
-      overflow-x: auto;
-    }
-    .cmd-tab {
+    .hero-meta {
+      margin-top: 16px;
       font-family: var(--mono);
-      font-size: 11.5px;
-      font-weight: 500;
-      padding: 8px 12px;
-      color: var(--text-3);
-      border-right: 1px solid var(--border);
-      white-space: nowrap;
+      font-size: 12px;
+      color: var(--ink-3);
     }
-    .cmd-tab:hover { color: var(--text-2); background: var(--surface); }
-    .cmd-tab.active {
-      color: var(--text);
-      background: var(--surface);
-      box-shadow: inset 0 -2px 0 var(--accent);
+    .hero-demo {
+      margin-top: 28px;
     }
-    .cmd-line {
+    .hero-demo video {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #000;
+    }
+    .hero-demo-cap {
+      margin-top: 10px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 12px 14px;
-    }
-    .cmd-code {
-      font-family: var(--mono);
-      font-size: 13px;
-      color: var(--text);
-      overflow-x: auto;
-      white-space: nowrap;
-    }
-    .cmd-code .p { color: var(--text-3); margin-right: 8px; user-select: none; }
-
-    .hero-meta {
-      margin-top: 6px;
-      display: flex;
       flex-wrap: wrap;
-      align-items: center;
-      gap: 6px 18px;
+      gap: 8px 16px;
       font-family: var(--mono);
       font-size: 12px;
-      color: var(--text-3);
+      color: var(--ink-3);
     }
-    .hero-meta a { color: var(--text-2); border-bottom: 1px solid var(--border-strong); }
-    .hero-meta a:hover { color: var(--text); border-bottom-color: var(--text); }
-
-    /* Sections */
-    .section {
-      padding: 48px 0;
-      border-bottom: 1px solid var(--border);
-      scroll-margin-top: 64px;
+    .hero-demo-cap a {
+      color: var(--ink-2);
+      border-bottom: 1px solid var(--border-strong);
+      padding-bottom: 1px;
+      transition: color 0.15s ease, border-color 0.15s ease;
     }
-    .section:last-of-type { border-bottom: none; }
-    .sec-head {
-      margin-bottom: 22px;
-      max-width: 720px;
-    }
-    .sec-title {
-      font-size: 22px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      line-height: 1.25;
-      color: var(--text);
-    }
-    .sec-desc {
-      margin-top: 6px;
-      font-size: 14.5px;
-      color: var(--text-2);
+    .hero-demo-cap a:hover {
+      color: var(--ink);
+      border-bottom-color: var(--ink);
     }
 
-    /* Embedded live workbench */
+    /* Embedded Real Workbench */
+    .workbench-wrap {
+      margin-bottom: 16px;
+    }
     .workbench {
-      background: var(--bg-bar);
+      background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 10px;
       overflow: hidden;
     }
     .wb-topbar {
@@ -266,19 +275,41 @@
       flex-wrap: wrap;
       gap: 8px;
       padding: 8px 12px;
-      background: var(--bg-bar);
+      background: #141417;
       border-bottom: 1px solid var(--border);
     }
-    .wb-bar-group {
+    .wb-group {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
       gap: 6px;
     }
+    .wb-btn {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--ink-2);
+      transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+      white-space: nowrap;
+    }
+    .wb-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--ink);
+      background: var(--panel-hover);
+    }
+    .wb-btn.active {
+      border-color: var(--accent);
+      color: var(--ink);
+      background: #151d2e;
+    }
     .wb-frame-wrap {
       width: 100%;
-      height: 680px;
-      background: var(--bg);
+      height: 700px;
+      background: #0d0d0f;
       border-bottom: 1px solid var(--border);
     }
     .wb-frame {
@@ -286,200 +317,304 @@
       height: 100%;
       border: 0;
       display: block;
-      background: var(--bg);
+      background: #0d0d0f;
     }
-    .wb-mcp-drawer {
-      background: var(--bg-bar);
-      padding: 12px;
+    .wb-drawer {
+      padding: 12px 14px;
+      background: #0d0d0f;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
     }
-    .wb-mcp-head {
+    .wb-drawer-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 8px;
     }
-    .wb-mcp-title {
+    .wb-drawer-title {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       font-family: var(--mono);
-      font-size: 12px;
-      color: var(--text-2);
-    }
-    .wb-mcp-badge {
       font-size: 11.5px;
-      color: var(--text-3);
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 1px 6px;
+      font-weight: 600;
+      color: var(--ink-2);
     }
-    .tab-pair {
+    .wb-badge {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-3);
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .wb-tabs {
       display: inline-flex;
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: 6px;
       overflow: hidden;
     }
     .itab {
       font-family: var(--mono);
-      font-size: 11.5px;
-      padding: 4px 9px;
-      color: var(--text-3);
-      background: var(--bg);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 4px 10px;
+      color: var(--ink-3);
+      background: var(--panel);
     }
     .itab + .itab { border-left: 1px solid var(--border); }
-    .itab.active { background: var(--surface-hover); color: var(--text); }
-    .wb-mcp-pre {
+    .itab.active {
+      color: var(--ink);
+      background: #1c1c20;
+    }
+    .wb-pre {
       margin: 0;
       max-height: 180px;
       overflow: auto;
+      padding: 10px 12px;
+      border-radius: 6px;
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 10px 12px;
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 11.5px;
       line-height: 1.5;
-      color: var(--text-2);
+      color: #d4d4d8;
       white-space: pre-wrap;
       word-break: break-word;
     }
 
-    /* Hairline tables (replaces card grids) */
-    .table-wrap {
-      width: 100%;
-      overflow-x: auto;
+    /* Shared Section Rhythm */
+    .section {
+      padding: 80px 0;
       border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
+      scroll-margin-top: 64px;
     }
-    table.hair {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 14px;
-      text-align: left;
+    .section.no-border {
+      border-top: 0;
+      padding-top: 0;
     }
-    table.hair th {
+    .sec-head {
+      margin-bottom: 32px;
+      max-width: 680px;
+    }
+    .sec-label {
       font-family: var(--mono);
       font-size: 11.5px;
-      font-weight: 500;
-      color: var(--text-3);
-      padding: 10px 14px 10px 0;
-      border-bottom: 1px solid var(--border);
-      white-space: nowrap;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 8px;
     }
-    table.hair td {
-      padding: 12px 14px 12px 0;
-      border-bottom: 1px solid var(--border);
-      vertical-align: top;
-      color: var(--text-2);
+    .sec-title {
+      font-size: clamp(24px, 3vw, 32px);
+      font-weight: 650;
+      letter-spacing: -0.025em;
+      line-height: 1.18;
+      color: var(--ink);
     }
-    table.hair tr:last-child td { border-bottom: none; }
-    table.hair td.name {
-      font-family: var(--mono);
-      font-size: 13px;
-      color: var(--text);
-      white-space: nowrap;
-      width: 240px;
-    }
-    table.hair td.cmd-cell {
-      font-family: var(--mono);
-      font-size: 12.5px;
-      color: var(--text);
-    }
-    table.hair td.copy-cell {
-      width: 72px;
-      text-align: right;
-      padding-right: 0;
+    .sec-desc {
+      margin-top: 8px;
+      font-size: 15px;
+      color: var(--ink-2);
     }
 
-    /* 40/60 alternating real-capture rows */
-    .split-rows {
+    /* Section 2: 3-Step Loop */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .step-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
-      gap: 40px;
     }
-    .split-row {
-      display: grid;
-      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-      gap: 28px;
-      align-items: start;
+    .step-card img {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      display: block;
+      border-bottom: 1px solid var(--border);
+      background: #0d0d0f;
     }
-    .split-row.reverse {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    .step-body {
+      padding: 18px;
     }
-    .split-text h3 {
-      font-size: 16.5px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      margin-bottom: 8px;
-      color: var(--text);
-    }
-    .split-text p {
-      font-size: 14px;
-      color: var(--text-2);
-      margin-bottom: 10px;
-    }
-    .split-meta {
+    .step-num {
       font-family: var(--mono);
-      font-size: 12px;
-      color: var(--text-3);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-3);
+      letter-spacing: 0.06em;
+      margin-bottom: 6px;
+    }
+    .step-body h3 {
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      margin-bottom: 6px;
+    }
+    .step-body p {
+      font-size: 13.5px;
+      color: var(--ink-2);
       line-height: 1.5;
     }
-    .split-media {
+    .report-preview {
+      margin-top: 24px;
+      background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 5px;
+      border-radius: 10px;
       overflow: hidden;
-      background: var(--surface);
     }
-    .split-media img {
-      display: block;
+    .report-preview img {
       width: 100%;
-      height: auto;
-    }
-    .split-caption {
-      padding: 8px 12px;
-      border-top: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--text-3);
-      background: var(--bg-bar);
-    }
-
-    /* Plain prose list for limits & benchmark facts */
-    .plain-list {
-      list-style: none;
-      border-top: 1px solid var(--border);
-    }
-    .plain-list li {
-      padding: 11px 0;
+      display: block;
       border-bottom: 1px solid var(--border);
-      font-size: 14px;
-      color: var(--text-2);
-      display: grid;
-      grid-template-columns: 220px minmax(0, 1fr);
-      gap: 16px;
     }
-    .plain-list strong {
-      font-weight: 550;
-      color: var(--text);
+    .report-caption {
+      padding: 12px 16px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-2);
     }
 
-    .inline-actions {
+    /* Section 3: Install & Connect */
+    .install-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .inst-card {
+      padding: 18px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+    .inst-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .inst-head strong {
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+    .inst-note {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-3);
+    }
+    .inst-cmd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 8px 8px 12px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      min-width: 0;
+    }
+    .inst-cmd code {
+      font-size: 12px;
+      color: #e4e4e7;
+      overflow-x: auto;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .inst-foot {
+      margin-top: 20px;
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 10px;
-      margin-top: 18px;
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+    .inst-foot code {
+      font-size: 12px;
+      color: var(--ink);
+    }
+
+    /* Section 4: Compact Reference */
+    .ref-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 28px;
+    }
+    .ref-item {
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ref-name {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .ref-tag {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--accent);
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      padding: 1px 6px;
+    }
+    .ref-item p {
+      font-size: 13.5px;
+      color: var(--ink-2);
+      line-height: 1.5;
+    }
+    .ref-item code {
+      font-size: 12px;
+      color: var(--ink);
+    }
+    .ref-links {
+      margin-top: 28px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 22px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+    }
+    .ref-links a {
+      color: var(--ink-2);
+      border-bottom: 1px solid transparent;
+      padding-bottom: 2px;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+    .ref-links a:hover {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
     }
 
     /* Footer */
     footer {
-      padding: 28px 0 44px;
       border-top: 1px solid var(--border);
-      font-size: 13px;
-      color: var(--text-3);
+      padding: 28px 0 44px;
+      font-size: 12.5px;
+      color: var(--ink-3);
     }
     .foot-inner {
       display: flex;
@@ -488,25 +623,22 @@
       flex-wrap: wrap;
       gap: 12px;
     }
-    .foot-links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 18px;
-    }
-    .foot-links a:hover { color: var(--text); }
+    .foot-inner a:hover { color: var(--ink); }
 
-    @media (max-width: 860px) {
+    @media (max-width: 960px) {
+      .steps-grid { grid-template-columns: minmax(0, 1fr); }
+      .install-grid { grid-template-columns: minmax(0, 1fr); }
+      .ref-grid { grid-template-columns: minmax(0, 1fr); }
       .nav-links { display: none; }
-      .split-row, .split-row.reverse { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-      .plain-list li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-      table.hair td.name { white-space: normal; width: auto; }
-      .wb-frame-wrap { height: 740px; }
     }
-    @media (max-width: 560px) {
+    @media (max-width: 640px) {
       .container, .nav-inner { padding-left: 16px; padding-right: 16px; }
-      .hero { padding-top: 36px; }
-      .cmd-line { padding: 10px 12px; }
-      .cmd-code { font-size: 12px; }
+      .hero { padding-top: 44px; }
+      .ver-pill { display: none; }
+      .wb-frame-wrap { height: 780px; }
+      .cmd-primary { width: 100%; justify-content: space-between; }
+      .cmd-primary code { font-size: 12px; overflow-x: auto; }
+      .action-btn { flex: 1; }
     }
   </style>
 </head>
@@ -519,76 +651,65 @@
         <span class="ver-pill">v1.0.0</span>
       </a>
       <div class="nav-links">
-        <a href="#playground" data-i18n="nav_play">Workbench</a>
-        <a href="#why" data-i18n="nav_why">Why video</a>
-        <a href="#proof" data-i18n="nav_proof">Output</a>
-        <a href="#mcp" data-i18n="nav_mcp">MCP tools</a>
+        <a href="#workbench" data-i18n="nav_wb">Workbench</a>
+        <a href="#workflow" data-i18n="nav_workflow">Workflow</a>
         <a href="#install" data-i18n="nav_install">Install</a>
+        <a href="#reference" data-i18n="nav_ref">MCP Tools</a>
       </div>
       <div class="nav-actions">
-        <button class="btn-flat" id="langToggle" type="button">中文</button>
-        <a class="btn-flat primary" href="https://github.com/oldsixxiaolv/video-annotator" target="_blank" rel="noreferrer">GitHub</a>
+        <button class="btn-subtle" id="langToggle" type="button">中文</button>
+        <a class="btn-gh" href="https://github.com/oldsixxiaolv/video-annotator" target="_blank" rel="noreferrer">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.93c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.42.36.79 1.07.79 2.15v3.19c0 .31.21.66.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          <span>GitHub</span>
+        </a>
       </div>
     </div>
   </nav>
 
   <main class="container">
-    <!-- Hero: left-aligned, logo+name in nav, one factual sentence, immediate command -->
+    <!-- 1. Hero + Live Real Workbench -->
     <section class="hero">
-      <div class="hero-top">
-        <h1 data-i18n="hero_h1">Catch transient UI defects before shipping.</h1>
+      <div class="hero-copy">
+        <h1 data-i18n="hero_h1">Give coding agents eyes on video.</h1>
         <p class="hero-sub" data-i18n="hero_sub">
-          Local video defect detector, trace correlator, and visual diff MCP for coding agents.
+          Draw on any frame, send real pixels and offsets to Claude, Cursor, or Codex over MCP, and compare v1 vs v2 side by side.
         </p>
-
-        <div class="cmd-shell">
-          <div class="cmd-tabs" id="heroCmdTabs">
-            <button class="cmd-tab active" data-cmd="npx video-annotator demo" type="button">demo</button>
-            <button class="cmd-tab" data-cmd="node bin/video-annotator.mjs defects examples/playwright-flicker-demo/ui-flicker-bug.mp4 --trace examples/playwright-flicker-demo/trace.zip" type="button">defects (main)</button>
-            <button class="cmd-tab" data-cmd="npx video-annotator diff ./v1.mp4 ./v2.mp4 --fail-on localized_change,widespread_change" type="button">diff</button>
-            <button class="cmd-tab" data-cmd="npx video-annotator frames ./video.mp4" type="button">frames</button>
-            <button class="cmd-tab" data-cmd="npx video-annotator setup claude" type="button">claude</button>
-            <button class="cmd-tab" data-cmd="npx video-annotator setup cursor" type="button">cursor</button>
-            <button class="cmd-tab" data-cmd="npx video-annotator setup codex" type="button">codex</button>
-            <button class="cmd-tab" data-cmd="agy plugin install https://github.com/oldsixxiaolv/video-annotator" type="button">antigravity</button>
+        <div class="hero-actions">
+          <div class="cmd-primary">
+            <code><span class="prompt-sym">$</span>npx video-annotator demo</code>
+            <button class="copy-btn" id="heroCopyBtn" type="button" data-copy="npx video-annotator demo" data-i18n="copy">Copy</button>
           </div>
-          <div class="cmd-line">
-            <div class="cmd-code"><span class="p">$</span><span id="heroCmdText">npx video-annotator demo</span></div>
-            <button class="btn-flat copy-btn" id="heroCopyBtn" type="button" data-i18n="copy">Copy</button>
-          </div>
+          <a class="action-btn primary" href="https://cursor.com/en/install-mcp?name=video-annotator&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19" target="_blank" rel="noreferrer" data-i18n="cta_cursor">Install in Cursor</a>
+          <a class="action-btn" href="./install.html?client=vscode" target="_blank" rel="noreferrer" data-i18n="cta_vscode">Install in VS Code</a>
         </div>
-
-        <div class="hero-meta">
-          <span data-i18n="meta_local">127.0.0.1 local</span>
-          <span data-i18n="meta_deps">0 npm runtime deps</span>
-          <span data-i18n="meta_node">Node.js &gt;= 20</span>
-          <span data-i18n="meta_ff">local FFmpeg</span>
-          <a href="https://github.com/oldsixxiaolv/video-annotator/blob/main/benchmarks/README.md" target="_blank" rel="noreferrer" data-i18n="meta_bench">0/6 CRF false positives</a>
-          <a href="https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator" target="_blank" rel="noreferrer">Glama MCP</a>
+        <div class="hero-meta" data-i18n="hero_meta">
+          127.0.0.1 local only · Node.js 20+ · Zero runtime dependencies · MIT
         </div>
       </div>
+
+      <figure class="hero-demo">
+        <video autoplay loop muted playsinline controls poster="./assets/demo-poster.jpg" preload="metadata" aria-label="Real 4K60 Codex and Video Annotator session demo">
+          <source src="./assets/demo-12s.mp4" type="video/mp4" />
+        </video>
+        <figcaption class="hero-demo-cap">
+          <span data-i18n="hero_demo_cap">Real 4K60 recording · Codex + Video Annotator · 15.6s</span>
+          <a href="#workbench" data-i18n="hero_demo_cta">Try the live interactive workbench below ↓</a>
+        </figcaption>
+      </figure>
     </section>
 
-    <!-- Live Real Workbench -->
-    <section class="section" id="playground">
-      <div class="sec-head">
-        <h2 class="sec-title" data-i18n="pg_title">Try the workbench in your browser</h2>
-        <p class="sec-desc" data-i18n="pg_desc">
-          Runs the same frontend code shipped in npm and Antigravity Sidecar. Open any local MP4 or WebM; nothing leaves your browser.
-        </p>
-      </div>
-
+    <section class="section no-border workbench-wrap" id="workbench">
       <div class="workbench">
         <div class="wb-topbar">
-          <div class="wb-bar-group">
-            <button class="btn-flat" id="pgResetDemoBtn" type="button" data-i18n="pg_demo_btn">Demo v1/v2</button>
-            <button class="btn-flat" id="pgPickLocalBtn" type="button" data-i18n="pg_load_local">Open local video</button>
+          <div class="wb-group">
+            <button class="wb-btn active" id="pgResetDemoBtn" type="button" data-i18n="pg_demo_btn">Built-in v1/v2 Demo</button>
+            <button class="wb-btn" id="pgPickLocalBtn" type="button" data-i18n="pg_load_local">Open Local Video</button>
             <input type="file" id="pgLocalFileInput" accept="video/*,.mp4,.webm,.mov,.m4v,.mkv" hidden />
-            <button class="btn-flat" id="pgToggleCmpBtn" type="button" data-i18n="pg_toggle_cmp">A/B split diff</button>
-            <button class="btn-flat" id="pgRunQcBtn" type="button" data-i18n="pg_run_qc">Auto-QC</button>
+            <button class="wb-btn" id="pgToggleCmpBtn" type="button" data-i18n="pg_toggle_cmp">A/B Split + Diff</button>
+            <button class="wb-btn" id="pgRunQcBtn" type="button" data-i18n="pg_run_qc">Auto-QC</button>
           </div>
-          <div class="wb-bar-group">
-            <a class="btn-flat" id="pgFullscreenLink" href="./playground/index.html?sid=demo-v2&amp;compare=1" target="_blank" rel="noreferrer" data-i18n="pg_fullscreen">Open fullscreen</a>
+          <div class="wb-group">
+            <a class="wb-btn" id="pgFullscreenLink" href="./playground/index.html?sid=demo-v2&amp;compare=1" target="_blank" rel="noreferrer" data-i18n="pg_fullscreen">Fullscreen ↗</a>
           </div>
         </div>
 
@@ -602,287 +723,221 @@
           ></iframe>
         </div>
 
-        <div class="wb-mcp-drawer">
-          <div class="wb-mcp-head">
-            <div class="wb-mcp-title">
-              <span data-i18n="pg_live_mcp">Live MCP payload</span>
-              <span class="wb-mcp-badge" id="pgSyncBadge">demo-v2.mp4</span>
+        <div class="wb-drawer">
+          <div class="wb-drawer-head">
+            <div class="wb-drawer-title">
+              <span data-i18n="pg_live_mcp">LIVE MCP PAYLOAD</span>
+              <span class="wb-badge" id="pgSyncBadge">demo-v2.mp4</span>
             </div>
-            <div class="wb-bar-group">
-              <div class="tab-pair">
-                <button class="itab active" data-itab="prompt" type="button" data-i18n="tab_prompt">Agent prompt</button>
+            <div class="wb-group">
+              <div class="wb-tabs">
+                <button class="itab active" data-itab="prompt" type="button" data-i18n="tab_prompt">Agent Prompt</button>
                 <button class="itab" data-itab="json" type="button">MCP JSON</button>
               </div>
-              <button class="btn-flat" id="copyPayloadBtn" type="button" data-i18n="copy">Copy</button>
+              <button class="copy-btn" id="copyPayloadBtn" type="button" data-i18n="copy">Copy</button>
             </div>
           </div>
-          <pre class="wb-mcp-pre" id="pgLiveOutput">Loading workbench…</pre>
+          <pre class="wb-pre" id="pgLiveOutput">Loading workbench…</pre>
         </div>
       </div>
     </section>
 
-    <!-- Why Video Instead of Screenshots -->
-    <section class="section" id="why">
+    <!-- 2. 3-Step Loop -->
+    <section class="section" id="workflow">
       <div class="sec-head">
-        <h2 class="sec-title" data-i18n="why_title">What static tools miss</h2>
-        <p class="sec-desc" data-i18n="why_desc">
-          Screenshot regression disables animations. DOM replay skips GPU pixels. Text traces drop what flashed between events.
+        <div class="sec-label" data-i18n="wf_label">Workflow</div>
+        <h2 class="sec-title" data-i18n="wf_title">Three steps from frame to verified fix</h2>
+        <p class="sec-desc" data-i18n="wf_desc">
+          Works for screen recordings, Playwright test captures, Remotion, Manim, and Blender renders.
         </p>
       </div>
 
-      <div class="table-wrap">
-        <table class="hair">
-          <thead>
-            <tr>
-              <th data-i18n="why_col_a">Approach</th>
-              <th data-i18n="why_col_b">Blind spot</th>
-              <th data-i18n="why_col_c">What Video Annotator does instead</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td class="name" data-i18n="w1_a">Static screenshot diff</td>
-              <td data-i18n="w1_b">Runs with animations disabled, so 2-frame hydration flickers and mid-slide stalls never show up.</td>
-              <td data-i18n="w1_c">Scans consecutive frames for localized <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code> events and emits <code>t-1 | t | t+1</code> proof strips.</td>
-            </tr>
-            <tr>
-              <td class="name" data-i18n="w2_a">Text trace &amp; DOM replay</td>
-              <td data-i18n="w2_b">Logs actions and DOM mutations without rendered pixels, canvas output, or frame timing.</td>
-              <td data-i18n="w2_c">Parses Playwright <code>trace.zip</code> with zero npm deps and pins triggering actions, selectors, and console errors to defect timestamps.</td>
-            </tr>
-            <tr>
-              <td class="name" data-i18n="w3_a">Chat timestamps</td>
-              <td data-i18n="w3_b">Describing pixels in prose burns render cycles nudging layout values blindly.</td>
-              <td data-i18n="w3_c">Marks exact frames with boxes, arrows, or move targets and sends normalized coordinates plus 1:1 ROI crops over stdio MCP.</td>
-            </tr>
-            <tr>
-              <td class="name" data-i18n="w4_a">Manual tab switching</td>
-              <td data-i18n="w4_b">Hard to tell codec noise from a real 10 px edit across v1 and v2 exports.</td>
-              <td data-i18n="w4_c">Runs <code>diff</code> with re-encode tolerance (<code>0/6</code> CRF 18–28 false positives) and renders a frame-locked A/B split curtain.</td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="steps-grid">
+        <article class="step-card">
+          <img src="./assets/step-1-draw.png" alt="Step 1: Draw directly on the exact frame" loading="lazy" />
+          <div class="step-body">
+            <div class="step-num">01</div>
+            <h3 data-i18n="step_1_t">Draw on the exact frame</h3>
+            <p data-i18n="step_1_d">Step frame by frame, place a box, target move-to box, or arrow on what looks wrong, and add a short note.</p>
+          </div>
+        </article>
+        <article class="step-card">
+          <img src="./assets/step-2-agent-mcp.png" alt="Step 2: Send real pixels to your coding agent over MCP" loading="lazy" />
+          <div class="step-body">
+            <div class="step-num">02</div>
+            <h3 data-i18n="step_2_t">Send real pixels over MCP</h3>
+            <p data-i18n="step_2_d">Your agent receives the marked frame, a 1:1 crop of the boxed region, pixel deltas, and a 4× diff self-check.</p>
+          </div>
+        </article>
+        <article class="step-card">
+          <img src="./assets/workbench-preview.png" alt="Step 3: Compare v1 vs v2 side by side in the live workbench" loading="lazy" />
+          <div class="step-body">
+            <div class="step-num">03</div>
+            <h3 data-i18n="step_3_t">Compare v1 vs v2</h3>
+            <p data-i18n="step_3_d">After re-rendering, drag the frame-locked A/B split across before and after, verify the fix, and click Approve.</p>
+          </div>
+        </article>
       </div>
+
+      <figure class="report-preview">
+        <img src="./assets/report-preview.png" alt="Single-file HTML review report generated by export --format html" loading="lazy" />
+        <figcaption class="report-caption" data-i18n="report_cap">Single-file HTML review report — export --format html (on main, next release)</figcaption>
+      </figure>
     </section>
 
-    <!-- Real Captured Output (40/60 alternating rows, Plannotator-style) -->
-    <section class="section" id="proof">
-      <div class="sec-head">
-        <h2 class="sec-title" data-i18n="pf_title">Captured output</h2>
-        <p class="sec-desc" data-i18n="pf_desc">
-          Generated from the bundled <code>samples/demo-v1.mp4</code> / <code>demo-v2.mp4</code> and <a class="link" href="https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo" target="_blank" rel="noreferrer"><code>examples/playwright-flicker-demo/</code></a>. Reproduce benchmarks with <code>node benchmarks/run_benchmark.mjs --json</code>.
-        </p>
-      </div>
-
-      <div class="split-rows">
-        <div class="split-row">
-          <div class="split-text">
-            <h3 data-i18n="p1_t">Re-encode-safe visual diff</h3>
-            <p data-i18n="p1_d">
-              <code>compare_videos</code> aligns two clips, ignores CRF compression noise, flags localized pixel shifts with bounding boxes, and writes a <code>BEFORE | AFTER | 4x DIFF</code> sheet.
-            </p>
-            <div class="split-meta" data-i18n="p1_m">
-              Measured (Apple M1 Max, Node v26.12.1, FFmpeg 9.0.2): 0/6 false positives on CRF 18–28, 10x14 px body typo caught on 1280x720, 60 s overview 60 -&gt; 1 image (12.31 MiB -&gt; 132.5 KiB, -98.7% est. Claude tokens).
-            </div>
-          </div>
-          <div class="split-media">
-            <img src="./assets/demo-ab-diff.jpg" alt="Real compare_videos output on demo-v1.mp4 and demo-v2.mp4" loading="lazy" />
-            <div class="split-caption">samples/demo-v1.mp4 -&gt; demo-v2.mp4 · localized_change · 1.91% max px diff · 3 edits (top two draw neighboring diff boxes)</div>
-          </div>
-        </div>
-
-        <div class="split-row reverse">
-          <div class="split-media">
-            <img src="./assets/demo-html-report.png" alt="Standalone offline .review.html report" loading="lazy" />
-            <div class="split-caption">main (next release): node bin/video-annotator.mjs export ./demo-v2.mp4 --format html --compare --qc</div>
-          </div>
-          <div class="split-text">
-            <h3 data-i18n="p2_t">One offline review file (main)</h3>
-            <p data-i18n="p2_d">
-              Export writes a single self-contained <code>.review.html</code> with embedded keyframes, 1:1 ROI crops, diff strips, Auto-QC flags, status filters, and a Copy Agent Prompt button.
-            </p>
-            <div class="split-meta" data-i18n="p2_m">
-              On main (next release, not yet in npm v1.0.0). No server or login required; attach it to a PR, Slack thread, or email.
-            </div>
-          </div>
-        </div>
-
-        <div class="split-row">
-          <div class="split-text">
-            <h3 data-i18n="p3_t">Temporal defects pinned to trace.zip (main)</h3>
-            <p data-i18n="p3_d">
-              <code>defects --trace</code> scans consecutive frames for transient UI bugs and attaches the triggering Playwright action, selector, and console error to the exact timestamp.
-            </p>
-            <pre class="wb-mcp-pre" style="margin-top:12px;border:1px solid var(--border);border-radius:var(--radius);font-size:11.5px;max-height:none;">{
-  "id": "D01",
-  "kind": "aba_flicker",
-  "frame": 36, "end_frame": 37, "time": 1.2,
-  "causal_context": {
-    "triggering_action": "locator.click button[data-testid=\"save-billing\"]",
-    "console_error": "Hydration failed: server rendered text did not match client"
-  }
-}</pre>
-            <div class="split-meta" data-i18n="p3_m">
-              On main (next release, not yet in npm v1.0.0). Fixture: <a class="link" href="https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo" target="_blank" rel="noreferrer"><code>examples/playwright-flicker-demo/</code></a>.
-            </div>
-          </div>
-          <div class="split-media">
-            <img src="./assets/demo-flicker-strip.png" alt="Real t-1 | t | t+1 defect proof strip showing F35 clean, F36 ABA_FLICKER red bbox on Hydration failed banner, and F38 clean" loading="lazy" />
-            <div class="split-caption">examples/playwright-flicker-demo/ui-flicker-bug.mp4 · F35 clean | F36 ABA_FLICKER | F38 clean</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- MCP Tools & Limits -->
-    <section class="section" id="mcp">
-      <div class="sec-head">
-        <h2 class="sec-title" data-i18n="mcp_title">MCP tools</h2>
-        <p class="sec-desc" data-i18n="mcp_desc">
-          Pure Node.js 20+ stdio MCP server with strict JSON schemas (<code>additionalProperties: false</code>). Set <code>VIDEO_ANNOTATOR_MCP_TOOLS=lean</code> for a 5-tool subset.
-        </p>
-      </div>
-
-      <div class="table-wrap">
-        <table class="hair">
-          <thead>
-            <tr>
-              <th>Tool</th>
-              <th data-i18n="mcp_col_desc">Behavior</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td class="name">inspect_video_frames</td>
-              <td data-i18n="t_frames">Builds one deduplicated contact sheet (<code>mpdecimate</code> + flash peaks + frame badges + subtitles) or a 1:1 ROI zoom crop.</td>
-            </tr>
-            <tr>
-              <td class="name">compare_videos</td>
-              <td data-i18n="t_diff">Diffs baseline vs candidate video with re-encode tolerance, detects trim offsets (<code>retime_only</code>), and returns <code>BEFORE | AFTER | 4x DIFF</code>.</td>
-            </tr>
-            <tr>
-              <td class="name">open_video_annotator</td>
-              <td data-i18n="t_open">Opens the local workbench, links an optional <code>parent_video_path</code> for A/B compare, and waits for submit over stdio.</td>
-            </tr>
-            <tr>
-              <td class="name">list_annotations</td>
-              <td data-i18n="t_list">Returns frame-accurate notes with normalized boxes, arrows, move deltas, and status filters (<code>open</code>, <code>needs_review</code>, <code>resolved</code>).</td>
-            </tr>
-            <tr>
-              <td class="name">extract_annotation_frames</td>
-              <td data-i18n="t_extract">Writes marked PNGs, un-tinted 1:1 ROI crops, 4-frame time-range strips, and before/after verification triptychs.</td>
-            </tr>
-            <tr>
-              <td class="name">update_annotation_status</td>
-              <td data-i18n="t_update">Updates one or more annotations to <code>needs_review</code> with a resolution note, or <code>resolved</code> on approval.</td>
-            </tr>
-            <tr>
-              <td class="name">inspect_video_qc</td>
-              <td data-i18n="t_qc">Runs local FFmpeg checks for black frames, freezes, silence gaps, scene cuts, and EBU R128 loudness (LUFS / dBTP).</td>
-            </tr>
-            <tr>
-              <td class="name">detect_temporal_defects</td>
-              <td data-i18n="t_defects"><code>main</code> (next release): scans consecutive frames for <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code>, and optionally pins timestamps to Playwright <code>trace.zip</code> actions and console errors.</td>
-            </tr>
-            <tr>
-              <td class="name">export_annotations</td>
-              <td data-i18n="t_export">Exports Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, or burned-in MP4. On <code>main</code> (next release): adds <code>format: "html"</code>, <code>compare</code>, <code>status</code>, and <code>qc</code>.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- Install -->
+    <!-- 3. Install & Connect -->
     <section class="section" id="install">
       <div class="sec-head">
-        <h2 class="sec-title" data-i18n="inst_title">Install</h2>
+        <div class="sec-label" data-i18n="inst_label">Install</div>
+        <h2 class="sec-title" data-i18n="inst_title">Connect your coding agent</h2>
         <p class="sec-desc" data-i18n="inst_desc">
-          Restart your client after running setup. Append <code>--dry-run</code> to preview or <code>--uninstall</code> to remove cleanly.
+          Restart your client once after setup. Pass --dry-run to preview or --uninstall to remove cleanly.
         </p>
       </div>
 
-      <div class="table-wrap">
-        <table class="hair">
-          <thead>
-            <tr>
-              <th data-i18n="inst_col_client">Client</th>
-              <th data-i18n="inst_col_cmd">Command</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td class="name">Claude Code</td>
-              <td class="cmd-cell">npx video-annotator setup claude</td>
-              <td class="copy-cell"><button class="btn-flat copy-btn" data-copy="npx video-annotator setup claude" type="button" data-i18n="copy">Copy</button></td>
-            </tr>
-            <tr>
-              <td class="name">Claude Desktop</td>
-              <td class="cmd-cell">npx video-annotator setup claude-desktop</td>
-              <td class="copy-cell"><button class="btn-flat copy-btn" data-copy="npx video-annotator setup claude-desktop" type="button" data-i18n="copy">Copy</button></td>
-            </tr>
-            <tr>
-              <td class="name">Cursor</td>
-              <td class="cmd-cell">npx video-annotator setup cursor</td>
-              <td class="copy-cell"><button class="btn-flat copy-btn" data-copy="npx video-annotator setup cursor" type="button" data-i18n="copy">Copy</button></td>
-            </tr>
-            <tr>
-              <td class="name">OpenAI Codex</td>
-              <td class="cmd-cell">npx video-annotator setup codex</td>
-              <td class="copy-cell"><button class="btn-flat copy-btn" data-copy="npx video-annotator setup codex" type="button" data-i18n="copy">Copy</button></td>
-            </tr>
-            <tr>
-              <td class="name">VS Code / Windsurf</td>
-              <td class="cmd-cell">npx video-annotator setup vscode / windsurf</td>
-              <td class="copy-cell"><button class="btn-flat copy-btn" data-copy="npx video-annotator setup vscode" type="button" data-i18n="copy">Copy</button></td>
-            </tr>
-            <tr>
-              <td class="name">Antigravity</td>
-              <td class="cmd-cell">agy plugin install https://github.com/oldsixxiaolv/video-annotator</td>
-              <td class="copy-cell"><button class="btn-flat copy-btn" data-copy="agy plugin install https://github.com/oldsixxiaolv/video-annotator" type="button" data-i18n="copy">Copy</button></td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="install-grid">
+        <div class="inst-card">
+          <div class="inst-head">
+            <strong>Claude Code</strong>
+            <span class="inst-note">MCP + UserPromptSubmit hook</span>
+          </div>
+          <div class="inst-cmd">
+            <code>npx video-annotator setup claude</code>
+            <button class="copy-btn" data-copy="npx video-annotator setup claude" type="button" data-i18n="copy">Copy</button>
+          </div>
+        </div>
+
+        <div class="inst-card">
+          <div class="inst-head">
+            <strong>Cursor</strong>
+            <span class="inst-note">~/.cursor/mcp.json</span>
+          </div>
+          <div class="inst-cmd">
+            <code>npx video-annotator setup cursor</code>
+            <button class="copy-btn" data-copy="npx video-annotator setup cursor" type="button" data-i18n="copy">Copy</button>
+          </div>
+        </div>
+
+        <div class="inst-card">
+          <div class="inst-head">
+            <strong>Codex</strong>
+            <span class="inst-note">~/.codex/config.toml</span>
+          </div>
+          <div class="inst-cmd">
+            <code>npx video-annotator setup codex</code>
+            <button class="copy-btn" data-copy="npx video-annotator setup codex" type="button" data-i18n="copy">Copy</button>
+          </div>
+        </div>
+
+        <div class="inst-card">
+          <div class="inst-head">
+            <strong>Antigravity</strong>
+            <span class="inst-note">Sidecar + MCP + hook</span>
+          </div>
+          <div class="inst-cmd">
+            <code>agy plugin install https://github.com/oldsixxiaolv/video-annotator</code>
+            <button class="copy-btn" data-copy="agy plugin install https://github.com/oldsixxiaolv/video-annotator" type="button" data-i18n="copy">Copy</button>
+          </div>
+        </div>
+
+        <div class="inst-card">
+          <div class="inst-head">
+            <strong>VS Code</strong>
+            <span class="inst-note">User/mcp.json</span>
+          </div>
+          <div class="inst-cmd">
+            <code>npx video-annotator setup vscode</code>
+            <button class="copy-btn" data-copy="npx video-annotator setup vscode" type="button" data-i18n="copy">Copy</button>
+          </div>
+        </div>
+
+        <div class="inst-card">
+          <div class="inst-head">
+            <strong>Windsurf</strong>
+            <span class="inst-note">mcp_config.json</span>
+          </div>
+          <div class="inst-cmd">
+            <code>npx video-annotator setup windsurf</code>
+            <button class="copy-btn" data-copy="npx video-annotator setup windsurf" type="button" data-i18n="copy">Copy</button>
+          </div>
+        </div>
       </div>
 
-      <div class="inline-actions">
-        <a class="btn-flat primary" href="https://cursor.com/en/install-mcp?name=video-annotator&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInZpZGVvLWFubm90YXRvciIsIm1jcCJdLCJlbnYiOnsiVklERU9fQU5OT1RBVE9SX01PREUiOiJzdGFuZGFsb25lIn19" target="_blank" rel="noreferrer" data-i18n="dl_cursor">Install in Cursor</a>
-        <a class="btn-flat" href="./install.html?client=vscode" target="_blank" rel="noreferrer" data-i18n="dl_vscode">Install in VS Code</a>
-        <a class="btn-flat" href="https://github.com/oldsixxiaolv/video-annotator/releases/latest" target="_blank" rel="noreferrer" data-i18n="dl_rel">Latest release</a>
+      <div class="inst-foot">
+        <span data-i18n="inst_foot">Terminal diff / watch:</span>
+        <code>npx video-annotator frames ./video.mp4</code>
+        <span>·</span>
+        <code>npx video-annotator diff ./v1.mp4 ./v2.mp4</code>
+        <span>·</span>
+        <code>npx video-annotator watch ./out</code>
       </div>
     </section>
 
-    <!-- Honest Limits & Privacy -->
-    <section class="section" id="limits">
+    <!-- 4. Compact Reference -->
+    <section class="section" id="reference">
       <div class="sec-head">
-        <h2 class="sec-title" data-i18n="lim_title">Limits and privacy</h2>
+        <div class="sec-label" data-i18n="ref_label">Reference</div>
+        <h2 class="sec-title" data-i18n="ref_title">MCP tools</h2>
+        <p class="sec-desc" data-i18n="ref_desc">
+          8 tools on npm v1.0.0 over stdio JSON-RPC (plus lean 5-tool mode via VIDEO_ANNOTATOR_MCP_TOOLS=lean). 1 tool added on main for the next release.
+        </p>
       </div>
-      <ul class="plain-list">
-        <li>
-          <strong data-i18n="l1_k">Local FFmpeg required</strong>
-          <span data-i18n="l1_v">Decoding, diffing, contact sheets, QC, and MP4 export require local <code>ffmpeg</code> and <code>ffprobe</code> on PATH. Run <code>npx video-annotator doctor</code> to verify.</span>
-        </li>
-        <li>
-          <strong data-i18n="l2_k">No cloud backend</strong>
-          <span data-i18n="l2_v">The workbench binds only to <code>127.0.0.1</code> with no accounts, telemetry, or video uploads. When you call MCP tools, your client sends returned images and JSON to your configured LLM.</span>
-        </li>
-        <li>
-          <strong data-i18n="l3_k">Small transient typo miss</strong>
-          <span data-i18n="l3_v">On the bundled benchmark, a <code>6x12 px</code> edit (<code>0.008%</code> of a 1280x720 frame for 1 s) fell below the default diff threshold and returned <code>identical</code>. Full numbers: <a class="link" href="https://github.com/oldsixxiaolv/video-annotator/blob/main/benchmarks/README.md" target="_blank" rel="noreferrer">benchmarks/README.md</a>.</span>
-        </li>
-      </ul>
+
+      <div class="ref-grid">
+        <div class="ref-item">
+          <div class="ref-name">open_video_annotator</div>
+          <p data-i18n="t_open">Launch or refresh the local workbench, link <code>parent_video_path</code> for A/B compare, and optionally wait for submit.</p>
+        </div>
+        <div class="ref-item">
+          <div class="ref-name">list_annotations</div>
+          <p data-i18n="t_list">Fetch frame-accurate notes with normalized geometry, pixel move deltas, and status filters.</p>
+        </div>
+        <div class="ref-item">
+          <div class="ref-name">extract_annotation_frames</div>
+          <p data-i18n="t_extract">Render marked PNGs, 1:1 un-tinted ROI crops, 4-frame range strips, and <code>BEFORE | AFTER | 4× DIFF</code> triptychs.</p>
+        </div>
+        <div class="ref-item">
+          <div class="ref-name">update_annotation_status</div>
+          <p data-i18n="t_update">Mark one or more notes as <code>needs_review</code> with a summary after re-rendering, or <code>resolved</code> on approval.</p>
+        </div>
+        <div class="ref-item">
+          <div class="ref-name">inspect_video_frames</div>
+          <p data-i18n="t_frames">Zero-annotation inspection: returns 1 deduplicated contact sheet PNG (with timestamps and subtitles) inline over MCP.</p>
+        </div>
+        <div class="ref-item">
+          <div class="ref-name">compare_videos</div>
+          <p data-i18n="t_diff">Re-encode-safe visual diff catching small text edits, detecting trim shifts, and rendering <code>BEFORE | AFTER | 4× DIFF</code>.</p>
+        </div>
+        <div class="ref-item">
+          <div class="ref-name">inspect_video_qc</div>
+          <p data-i18n="t_qc">Local FFmpeg checks for black flashes, frozen frames, silence gaps, scene cuts, and EBU R128 loudness.</p>
+        </div>
+        <div class="ref-item">
+          <div class="ref-name">export_annotations</div>
+          <p data-i18n="t_export">Export notes to Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, burned-in MP4, or single-file HTML report (<code>main</code>).</p>
+        </div>
+        <div class="ref-item">
+          <div class="ref-name">detect_temporal_defects <span class="ref-tag">main</span></div>
+          <p data-i18n="t_defects">Catch <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code> frames, optionally correlated with Playwright <code>trace.zip</code>.</p>
+        </div>
+      </div>
+
+      <div class="ref-links">
+        <a href="https://github.com/oldsixxiaolv/video-annotator/blob/main/benchmarks/README.md" target="_blank" rel="noreferrer">benchmarks/README.md</a>
+        <a href="https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo" target="_blank" rel="noreferrer">examples/playwright-flicker-demo/</a>
+        <a href="https://github.com/oldsixxiaolv/video-annotator/blob/main/action.yml" target="_blank" rel="noreferrer">action.yml</a>
+        <a href="https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator" target="_blank" rel="noreferrer">Glama MCP</a>
+        <a href="https://github.com/oldsixxiaolv/video-annotator/releases/latest" target="_blank" rel="noreferrer">Releases</a>
+      </div>
     </section>
   </main>
 
   <footer>
     <div class="container foot-inner">
-      <div>MIT · <a class="link" href="https://github.com/oldsixxiaolv" target="_blank" rel="noreferrer">@oldsixxiaolv</a></div>
-      <div class="foot-links">
+      <div>MIT License · <a href="https://github.com/oldsixxiaolv" target="_blank" rel="noreferrer">@oldsixxiaolv</a></div>
+      <div>
+        <a href="https://www.npmjs.com/package/video-annotator" target="_blank" rel="noreferrer">npm</a> ·
         <a href="https://github.com/oldsixxiaolv/video-annotator" target="_blank" rel="noreferrer">GitHub</a>
-        <a href="https://www.npmjs.com/package/video-annotator" target="_blank" rel="noreferrer">npm</a>
-        <a href="https://glama.ai/mcp/servers/oldsixxiaolv/video-annotator" target="_blank" rel="noreferrer">Glama MCP</a>
-        <a href="https://github.com/oldsixxiaolv/video-annotator/blob/main/SECURITY.md" target="_blank" rel="noreferrer">Security</a>
       </div>
     </div>
   </footer>
@@ -891,162 +946,100 @@
     (() => {
       const I18N = {
         en: {
-          nav_play: "Workbench",
-          nav_why: "Why video",
-          nav_proof: "Output",
-          nav_mcp: "MCP tools",
+          nav_wb: "Workbench",
+          nav_workflow: "Workflow",
           nav_install: "Install",
-          hero_h1: "Catch transient UI defects before shipping.",
-          hero_sub: "Local video defect detector, trace correlator, and visual diff MCP for coding agents.",
+          nav_ref: "MCP Tools",
+          hero_h1: "Give coding agents eyes on video.",
+          hero_sub: "Draw on any frame, send real pixels and offsets to Claude, Cursor, or Codex over MCP, and compare v1 vs v2 side by side.",
           copy: "Copy",
           copied: "Copied",
-          meta_local: "127.0.0.1 local",
-          meta_deps: "0 npm runtime deps",
-          meta_node: "Node.js >= 20",
-          meta_ff: "local FFmpeg",
-          meta_bench: "0/6 CRF false positives",
-          pg_title: "Try the workbench in your browser",
-          pg_desc: "Runs the same frontend code shipped in npm and Antigravity Sidecar. Open any local MP4 or WebM; nothing leaves your browser.",
-          pg_demo_btn: "Demo v1/v2",
-          pg_load_local: "Open local video",
-          pg_toggle_cmp: "A/B split diff",
+          cta_cursor: "Install in Cursor",
+          cta_vscode: "Install in VS Code",
+          hero_meta: "127.0.0.1 local only · Node.js 20+ · Zero runtime dependencies · MIT",
+          hero_demo_cap: "Real 4K60 recording · Codex + Video Annotator · 15.6s",
+          hero_demo_cta: "Try the live interactive workbench below ↓",
+          pg_demo_btn: "Built-in v1/v2 Demo",
+          pg_load_local: "Open Local Video",
+          pg_toggle_cmp: "A/B Split + Diff",
           pg_run_qc: "Auto-QC",
-          pg_fullscreen: "Open fullscreen",
-          pg_live_mcp: "Live MCP payload",
-          tab_prompt: "Agent prompt",
-          why_title: "What static tools miss",
-          why_desc: "Screenshot regression disables animations. DOM replay skips GPU pixels. Text traces drop what flashed between events.",
-          why_col_a: "Approach",
-          why_col_b: "Blind spot",
-          why_col_c: "What Video Annotator does instead",
-          w1_a: "Static screenshot diff",
-          w1_b: "Runs with animations disabled, so 2-frame hydration flickers and mid-slide stalls never show up.",
-          w1_c: "Scans consecutive frames for localized <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code> events and emits <code>t-1 | t | t+1</code> proof strips.",
-          w2_a: "Text trace & DOM replay",
-          w2_b: "Logs actions and DOM mutations without rendered pixels, canvas output, or frame timing.",
-          w2_c: "Parses Playwright <code>trace.zip</code> with zero npm deps and pins triggering actions, selectors, and console errors to defect timestamps.",
-          w3_a: "Chat timestamps",
-          w3_b: "Describing pixels in prose burns render cycles nudging layout values blindly.",
-          w3_c: "Marks exact frames with boxes, arrows, or move targets and sends normalized coordinates plus 1:1 ROI crops over stdio MCP.",
-          w4_a: "Manual tab switching",
-          w4_b: "Hard to tell codec noise from a real 10 px edit across v1 and v2 exports.",
-          w4_c: "Runs <code>diff</code> with re-encode tolerance (<code>0/6</code> CRF 18–28 false positives) and renders a frame-locked A/B split curtain.",
-          pf_title: "Captured output",
-          pf_desc: "Generated from the bundled <code>samples/demo-v1.mp4</code> / <code>demo-v2.mp4</code> and <a class=\"link\" href=\"https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo\" target=\"_blank\" rel=\"noreferrer\"><code>examples/playwright-flicker-demo/</code></a>. Reproduce benchmarks with <code>node benchmarks/run_benchmark.mjs --json</code>.",
-          p1_t: "Re-encode-safe visual diff",
-          p1_d: "<code>compare_videos</code> aligns two clips, ignores CRF compression noise, flags localized pixel shifts with bounding boxes, and writes a <code>BEFORE | AFTER | 4x DIFF</code> sheet.",
-          p1_m: "Measured (Apple M1 Max, Node v26.12.1, FFmpeg 9.0.2): 0/6 false positives on CRF 18–28, 10x14 px body typo caught on 1280x720, 60 s overview 60 -> 1 image (12.31 MiB -> 132.5 KiB, -98.7% est. Claude tokens).",
-          p2_t: "One offline review file (main)",
-          p2_d: "Export writes a single self-contained <code>.review.html</code> with embedded keyframes, 1:1 ROI crops, diff strips, Auto-QC flags, status filters, and a Copy Agent Prompt button.",
-          p2_m: "On main (next release, not yet in npm v1.0.0). No server or login required; attach it to a PR, Slack thread, or email.",
-          p3_t: "Temporal defects pinned to trace.zip (main)",
-          p3_d: "<code>defects --trace</code> scans consecutive frames for transient UI bugs and attaches the triggering Playwright action, selector, and console error to the exact timestamp.",
-          p3_m: "On main (next release, not yet in npm v1.0.0). Fixture: <a class=\"link\" href=\"https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo\" target=\"_blank\" rel=\"noreferrer\"><code>examples/playwright-flicker-demo/</code></a>.",
-          mcp_title: "MCP tools",
-          mcp_desc: "Pure Node.js 20+ stdio MCP server with strict JSON schemas (<code>additionalProperties: false</code>). Set <code>VIDEO_ANNOTATOR_MCP_TOOLS=lean</code> for a 5-tool subset.",
-          mcp_col_desc: "Behavior",
-          t_frames: "Builds one deduplicated contact sheet (<code>mpdecimate</code> + flash peaks + frame badges + subtitles) or a 1:1 ROI zoom crop.",
-          t_diff: "Diffs baseline vs candidate video with re-encode tolerance, detects trim offsets (<code>retime_only</code>), and returns <code>BEFORE | AFTER | 4x DIFF</code>.",
-          t_open: "Opens the local workbench, links an optional <code>parent_video_path</code> for A/B compare, and waits for submit over stdio.",
-          t_list: "Returns frame-accurate notes with normalized boxes, arrows, move deltas, and status filters (<code>open</code>, <code>needs_review</code>, <code>resolved</code>).",
-          t_extract: "Writes marked PNGs, un-tinted 1:1 ROI crops, 4-frame time-range strips, and before/after verification triptychs.",
-          t_update: "Updates one or more annotations to <code>needs_review</code> with a resolution note, or <code>resolved</code> on approval.",
-          t_qc: "Runs local FFmpeg checks for black frames, freezes, silence gaps, scene cuts, and EBU R128 loudness (LUFS / dBTP).",
-          t_defects: "<code>main</code> (next release): scans consecutive frames for <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code>, and optionally pins timestamps to Playwright <code>trace.zip</code> actions and console errors.",
-          t_export: "Exports Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, or burned-in MP4. On <code>main</code> (next release): adds <code>format: \"html\"</code>, <code>compare</code>, <code>status</code>, and <code>qc</code>.",
-          inst_title: "Install",
-          inst_desc: "Restart your client after running setup. Append <code>--dry-run</code> to preview or <code>--uninstall</code> to remove cleanly.",
-          inst_col_client: "Client",
-          inst_col_cmd: "Command",
-          dl_cursor: "Install in Cursor",
-          dl_vscode: "Install in VS Code",
-          dl_rel: "Latest release",
-          lim_title: "Limits and privacy",
-          l1_k: "Local FFmpeg required",
-          l1_v: "Decoding, diffing, contact sheets, QC, and MP4 export require local <code>ffmpeg</code> and <code>ffprobe</code> on PATH. Run <code>npx video-annotator doctor</code> to verify.",
-          l2_k: "No cloud backend",
-          l2_v: "The workbench binds only to <code>127.0.0.1</code> with no accounts, telemetry, or video uploads. When you call MCP tools, your client sends returned images and JSON to your configured LLM.",
-          l3_k: "Small transient typo miss",
-          l3_v: "On the bundled benchmark, a <code>6x12 px</code> edit (<code>0.008%</code> of a 1280x720 frame for 1 s) fell below the default diff threshold and returned <code>identical</code>. Full numbers: <a class=\"link\" href=\"https://github.com/oldsixxiaolv/video-annotator/blob/main/benchmarks/README.md\" target=\"_blank\" rel=\"noreferrer\">benchmarks/README.md</a>."
+          pg_fullscreen: "Fullscreen ↗",
+          pg_live_mcp: "LIVE MCP PAYLOAD",
+          tab_prompt: "Agent Prompt",
+          wf_label: "Workflow",
+          wf_title: "Three steps from frame to verified fix",
+          wf_desc: "Works for screen recordings, Playwright test captures, Remotion, Manim, and Blender renders.",
+          step_1_t: "Draw on the exact frame",
+          step_1_d: "Step frame by frame, place a box, target move-to box, or arrow on what looks wrong, and add a short note.",
+          step_2_t: "Send real pixels over MCP",
+          step_2_d: "Your agent receives the marked frame, a 1:1 crop of the boxed region, pixel deltas, and a 4× diff self-check.",
+          step_3_t: "Compare v1 vs v2",
+          step_3_d: "After re-rendering, drag the frame-locked A/B split across before and after, verify the fix, and click Approve.",
+          report_cap: "Single-file HTML review report — export --format html (on main, next release)",
+          inst_label: "Install",
+          inst_title: "Connect your coding agent",
+          inst_desc: "Restart your client once after setup. Pass --dry-run to preview or --uninstall to remove cleanly.",
+          inst_foot: "Terminal diff / watch:",
+          ref_label: "Reference",
+          ref_title: "MCP tools",
+          ref_desc: "8 tools on npm v1.0.0 over stdio JSON-RPC (plus lean 5-tool mode via VIDEO_ANNOTATOR_MCP_TOOLS=lean). 1 tool added on main for the next release.",
+          t_open: "Launch or refresh the local workbench, link <code>parent_video_path</code> for A/B compare, and optionally wait for submit.",
+          t_list: "Fetch frame-accurate notes with normalized geometry, pixel move deltas, and status filters.",
+          t_extract: "Render marked PNGs, 1:1 un-tinted ROI crops, 4-frame range strips, and <code>BEFORE | AFTER | 4× DIFF</code> triptychs.",
+          t_update: "Mark one or more notes as <code>needs_review</code> with a summary after re-rendering, or <code>resolved</code> on approval.",
+          t_frames: "Zero-annotation inspection: returns 1 deduplicated contact sheet PNG (with timestamps and subtitles) inline over MCP.",
+          t_diff: "Re-encode-safe visual diff catching small text edits, detecting trim shifts, and rendering <code>BEFORE | AFTER | 4× DIFF</code>.",
+          t_qc: "Local FFmpeg checks for black flashes, frozen frames, silence gaps, scene cuts, and EBU R128 loudness.",
+          t_export: "Export notes to Markdown, SRT, <code>.edl</code>, <code>.fcpxml</code>, burned-in MP4, or single-file HTML report (<code>main</code>).",
+          t_defects: "Catch <code>aba_flicker</code>, <code>motion_stall</code>, and <code>instant_jump</code> frames, optionally correlated with Playwright <code>trace.zip</code>."
         },
         zh: {
-          nav_play: "在线工作台",
-          nav_why: "为什么看视频",
-          nav_proof: "实测输出",
-          nav_mcp: "MCP 工具",
-          nav_install: "安装",
-          hero_h1: "在上线前抓住转瞬即逝的 UI 缺陷。",
-          hero_sub: "面向编程 Agent 的本地视频缺陷检测、Trace 关联与视觉 Diff MCP。",
+          nav_wb: "工作台",
+          nav_workflow: "三步流程",
+          nav_install: "接入客户端",
+          nav_ref: "MCP 工具",
+          hero_h1: "让 AI 编程工具看见视频。",
+          hero_sub: "在任意帧直接画框，把真实像素和偏移量通过 MCP 发给 Claude、Cursor 或 Codex，改完分屏对比 v1 和 v2。",
           copy: "复制",
           copied: "已复制",
-          meta_local: "127.0.0.1 本地运行",
-          meta_deps: "0 运行时依赖",
-          meta_node: "Node.js >= 20",
-          meta_ff: "本机 FFmpeg",
-          meta_bench: "CRF 误报 0/6",
-          pg_title: "直接在浏览器试用工作台",
-          pg_desc: "运行与 npm 和 Antigravity Sidecar 同一套前端代码。可打开本地 MP4 或 WebM，视频不会离开你的浏览器。",
-          pg_demo_btn: "示例 v1/v2",
-          pg_load_local: "打开本地视频",
-          pg_toggle_cmp: "A/B 分屏对比",
-          pg_run_qc: "Auto-QC",
-          pg_fullscreen: "全屏打开",
-          pg_live_mcp: "实时 MCP 载荷",
-          tab_prompt: "Agent 提示词",
-          why_title: "静态工具漏掉了什么",
-          why_desc: "截图回归会禁用动画，DOM 回放看不到 GPU 像素，纯文本 Trace 会丢失两帧之间闪过的画面。",
-          why_col_a: "方案",
-          why_col_b: "盲区",
-          why_col_c: "Video Annotator 的做法",
-          w1_a: "静态截图 Diff",
-          w1_b: "通常以禁用动画方式执行，两帧水合闪烁和动画中途卡顿根本不会出现。",
-          w1_c: "逐帧扫描局部 <code>aba_flicker</code>、<code>motion_stall</code> 与 <code>instant_jump</code>，并生成 <code>t-1 | t | t+1</code> 证据条带。",
-          w2_a: "文本 Trace 与 DOM 回放",
-          w2_b: "只记录操作和 DOM 变更，看不到真实像素、Canvas 输出与帧时间。",
-          w2_c: "零依赖解析 Playwright <code>trace.zip</code>，把触发操作、选择器与控制台报错锚定到缺陷时间戳。",
-          w3_a: "聊天文字报时间点",
-          w3_b: "用文字描述像素会浪费大量反复重渲染和盲猜坐标的轮次。",
-          w3_c: "直接在目标帧画框、箭头或位移目标，经 stdio MCP 发送归一化坐标与 1:1 ROI 裁切图。",
-          w4_a: "切标签页肉眼找茬",
-          w4_b: "很难区分重编码噪点与真实的 10 px 改动。",
-          w4_c: "运行抗重编码的 <code>diff</code>（CRF 18–28 误报 <code>0/6</code>），并在播放器内提供帧锁定 A/B 分屏卷帘。",
-          pf_title: "真实输出",
-          pf_desc: "基于仓库内置的 <code>samples/demo-v1.mp4</code> / <code>demo-v2.mp4</code> 与 <a class=\"link\" href=\"https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo\" target=\"_blank\" rel=\"noreferrer\"><code>examples/playwright-flicker-demo/</code></a> 生成。复现基准：<code>node benchmarks/run_benchmark.mjs --json</code>。",
-          p1_t: "抗重编码视觉 Diff",
-          p1_d: "<code>compare_videos</code> 对齐两段视频，忽略 CRF 压缩噪点，用红框标出局部像素偏移并输出 <code>BEFORE | AFTER | 4x DIFF</code>。",
-          p1_m: "实测（Apple M1 Max，Node v26.12.1，FFmpeg 9.0.2）：CRF 18–28 误报 0/6，1280x720 下检出 10x14 px 正文错别字，60 秒总览 60 -> 1 张图（12.31 MiB -> 132.5 KiB，Claude 视觉 Token 估算 -98.7%）。",
-          p2_t: "单文件离线审查报告（main）",
-          p2_d: "导出单个自包含 <code>.review.html</code>，内嵌关键帧、1:1 ROI 裁切、差异条带、Auto-QC 状态、筛选器与复制 Agent 提示词按钮。",
-          p2_m: "位于 main（下个版本，尚未包含在 npm v1.0.0 中）。无需服务器或登录，直接附在 PR、Slack 或邮件里。",
-          p3_t: "锚定 trace.zip 的瞬态缺陷证据（main）",
-          p3_d: "<code>defects --trace</code> 逐帧扫描瞬态 UI 缺陷，并将触发该画面的 Playwright 操作、选择器与控制台报错挂到精确时间戳上。",
-          p3_m: "位于 main（下个版本，尚未包含在 npm v1.0.0 中）。示例：<a class=\"link\" href=\"https://github.com/oldsixxiaolv/video-annotator/tree/main/examples/playwright-flicker-demo\" target=\"_blank\" rel=\"noreferrer\"><code>examples/playwright-flicker-demo/</code></a>。",
-          mcp_title: "MCP 工具",
-          mcp_desc: "纯 Node.js 20+ stdio MCP 服务，严格 JSON Schema（<code>additionalProperties: false</code>）。设置 <code>VIDEO_ANNOTATOR_MCP_TOOLS=lean</code> 可切换 5 工具精简模式。",
-          mcp_col_desc: "作用",
-          t_frames: "生成单张去重拼图（<code>mpdecimate</code> + 闪烁峰值 + 帧号角标 + 字幕）或 1:1 ROI 放大裁切。",
-          t_diff: "抗重编码对比基线与候选视频，自动识别裁切偏移（<code>retime_only</code>）并输出 <code>BEFORE | AFTER | 4x DIFF</code>。",
-          t_open: "打开本地工作台，可选传入 <code>parent_video_path</code> 开启 A/B 对比，并经 stdio 等待提交。",
-          t_list: "返回带归一化框选、箭头、位移量和状态筛选（<code>open</code> / <code>needs_review</code> / <code>resolved</code>）的帧级批注。",
-          t_extract: "输出标注 PNG、无遮罩 1:1 ROI 裁切、4 帧时间段条带及前后验收三联图。",
-          t_update: "将单条或批量批注更新为 <code>needs_review</code>（附说明），或在通过时设为 <code>resolved</code>。",
-          t_qc: "调用本机 FFmpeg 检测黑帧、冻帧、静音、切镜点与 EBU R128 响度（LUFS / dBTP）。",
-          t_defects: "<code>main</code>（下个版本）：逐帧扫描 <code>aba_flicker</code>、<code>motion_stall</code> 与 <code>instant_jump</code>，可选关联 Playwright <code>trace.zip</code> 操作与控制台报错。",
-          t_export: "导出 Markdown、SRT、<code>.edl</code>、<code>.fcpxml</code> 或烧录 MP4。<code>main</code>（下个版本）新增 <code>format: \"html\"</code>、<code>compare</code>、<code>status</code> 与 <code>qc</code>。",
-          inst_title: "安装",
-          inst_desc: "配置完成后重启客户端。追加 <code>--dry-run</code> 可预览，<code>--uninstall</code> 可卸载。",
-          inst_col_client: "客户端",
-          inst_col_cmd: "命令",
-          dl_cursor: "安装到 Cursor",
-          dl_vscode: "安装到 VS Code",
-          dl_rel: "最新版本",
-          lim_title: "限制与隐私",
-          l1_k: "依赖本机 FFmpeg",
-          l1_v: "解码、Diff、拼图、QC 和 MP4 导出需要 PATH 中的 <code>ffmpeg</code> 与 <code>ffprobe</code>。运行 <code>npx video-annotator doctor</code> 可检查。",
-          l2_k: "无云端后端",
-          l2_v: "工作台仅监听 <code>127.0.0.1</code>，无账号、无遥测、不上传视频。调用 MCP 工具时，你的客户端会把返回的图像和 JSON 发送给你配置的 LLM。",
-          l3_k: "极小短暂错字漏检",
-          l3_v: "内置基准中，持续 1 秒的 <code>6x12 px</code> 改动（占 1280x720 画面的 <code>0.008%</code>）低于默认阈值并返回 <code>identical</code>。完整数据：<a class=\"link\" href=\"https://github.com/oldsixxiaolv/video-annotator/blob/main/benchmarks/README.md\" target=\"_blank\" rel=\"noreferrer\">benchmarks/README.md</a>。"
+          cta_cursor: "安装到 Cursor",
+          cta_vscode: "安装到 VS Code",
+          hero_meta: "仅监听 127.0.0.1 · Node.js 20+ · 零运行时依赖 · MIT",
+          hero_demo_cap: "真实 4K60 录屏 · Codex + Video Annotator · 15.6s",
+          hero_demo_cta: "体验下方可交互实时工作台 ↓",
+          pg_demo_btn: "内置 v1/v2 示例片",
+          pg_load_local: "打开本机视频",
+          pg_toggle_cmp: "A/B 分屏 + 找茬",
+          pg_run_qc: "自动体检",
+          pg_fullscreen: "全屏打开 ↗",
+          pg_live_mcp: "实时 MCP 输出",
+          tab_prompt: "AI 提示词",
+          wf_label: "工作流程",
+          wf_title: "三步完成画框到验收",
+          wf_desc: "适用于屏幕录制、Playwright 测试录屏、Remotion、Manim 与 Blender 渲染。",
+          step_1_t: "在这一帧画框",
+          step_1_d: "逐帧停在出问题的画面，直接画框、标目标位置或画箭头，写下一句话说明。",
+          step_2_t: "通过 MCP 发送真实像素",
+          step_2_d: "AI 直接拿到带标注原帧、1:1 框选裁切、像素偏移量以及 4× 差异自检图。",
+          step_3_t: "对比 v1 和 v2",
+          step_3_d: "重渲染后拖动帧锁定 A/B 分屏滑块核对前后差异，确认没问题点通过。",
+          report_cap: "单文件离线 HTML 审片报告 — export --format html（main 分支待发版）",
+          inst_label: "接入",
+          inst_title: "接入你的 AI 编程客户端",
+          inst_desc: "配置完成后重启一次客户端即可生效。加 --dry-run 可预览改动，加 --uninstall 可干净卸载。",
+          inst_foot: "终端命令：",
+          ref_label: "参考",
+          ref_title: "MCP 工具列表",
+          ref_desc: "npm v1.0.0 内置 8 个 stdio JSON-RPC 工具（支持 VIDEO_ANNOTATOR_MCP_TOOLS=lean 5 工具精简模式）。main 分支新增 1 个待发版工具。",
+          t_open: "打开或刷新本地工作台，传入 <code>parent_video_path</code> 自动开启 A/B 对比，并可等待提交。",
+          t_list: "读取帧级批注、归一化几何坐标、像素位移量及状态筛选结果。",
+          t_extract: "导出带标注 PNG、1:1 无遮罩区域裁切、时间段 4 帧条及 <code>BEFORE | AFTER | 4× DIFF</code> 三联图。",
+          t_update: "重渲染后将单条或批量批注标为 <code>needs_review</code>（附说明），验收通过标为 <code>resolved</code>。",
+          t_frames: "零批注看片：通过 MCP 内嵌返回 1 张去重智能网格拼图 PNG（含时间角标与字幕）。",
+          t_diff: "抗重编码噪点的视觉比对：检出小字改动、识别片头裁切偏移并输出 <code>BEFORE | AFTER | 4× DIFF</code>。",
+          t_qc: "本地 FFmpeg 自动体检：黑帧闪烁、冻帧、异常静音、切镜点与 EBU R128 响度。",
+          t_export: "导出为 Markdown、SRT、<code>.edl</code>、<code>.fcpxml</code>、烧录 MP4 或单文件 HTML 报告（<code>main</code>）。",
+          t_defects: "检出 <code>aba_flicker</code>、<code>motion_stall</code> 与 <code>instant_jump</code>，可选关联 Playwright <code>trace.zip</code>。"
         }
       };
 
@@ -1058,7 +1051,9 @@
       let activeInspTab = "prompt";
       let latestSnapshot = null;
 
-      function t(key) { return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key; }
+      function t(key) {
+        return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
+      }
 
       function postToWorkbench(action, extra = {}) {
         try {
@@ -1081,8 +1076,7 @@
         document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
         document.getElementById("langToggle").textContent = lang === "zh" ? "EN" : "中文";
         document.querySelectorAll("[data-i18n]").forEach((el) => {
-          const k = el.getAttribute("data-i18n");
-          const val = t(k);
+          const val = t(el.getAttribute("data-i18n"));
           if (val.includes("<")) el.innerHTML = val;
           else el.textContent = val;
         });
@@ -1131,30 +1125,28 @@
       });
 
       async function copyText(str, btn) {
-        try { await navigator.clipboard.writeText(str); } catch (_) {
+        try {
+          await navigator.clipboard.writeText(str);
+        } catch (_) {
           const ta = document.createElement("textarea");
-          ta.value = str; document.body.appendChild(ta); ta.select();
-          document.execCommand("copy"); document.body.removeChild(ta);
+          ta.value = str;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
         }
         btn.classList.add("copied");
         btn.textContent = t("copied");
-        setTimeout(() => { btn.classList.remove("copied"); btn.textContent = t("copy"); }, 1400);
+        setTimeout(() => {
+          btn.classList.remove("copied");
+          btn.textContent = t("copy");
+        }, 1400);
       }
 
       document.getElementById("copyPayloadBtn").addEventListener("click", (e) => {
         copyText(pgLiveOutput.textContent || "", e.currentTarget);
       });
 
-      const heroCmdText = document.getElementById("heroCmdText");
-      const heroCopyBtn = document.getElementById("heroCopyBtn");
-      document.querySelectorAll("#heroCmdTabs .cmd-tab").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.querySelectorAll("#heroCmdTabs .cmd-tab").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          heroCmdText.textContent = btn.dataset.cmd;
-        });
-      });
-      heroCopyBtn.addEventListener("click", () => copyText(heroCmdText.textContent, heroCopyBtn));
       document.querySelectorAll("[data-copy]").forEach((btn) => {
         btn.addEventListener("click", () => copyText(btn.dataset.copy, btn));
       });
