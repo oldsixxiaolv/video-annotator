@@ -71,24 +71,38 @@ test('correlateEventsWithTime pins a simulated defect to generic events with com
 });
 
 test('runVisualCheck detects aba_flicker with trace & against diff, passes on ui-fixed.mp4', async () => {
-  const failRes = await runVisualCheck(FLICKER_BUG, {
-    againstPath: FLICKER_FIXED,
-    tracePath: FLICKER_TRACE,
-    renderStrips: false,
-    failOn: ['aba_flicker'],
-  });
-  assert.equal(failRes.status, 'fail');
-  assert.ok(failRes.failed_checks.includes('aba_flicker'));
-  assert.ok(failRes.probe?.width > 0 && failRes.probe?.fps > 0);
-  assert.ok(failRes.defects?.defects?.some((d) => d.kind === 'aba_flicker'));
-  assert.ok(failRes.diff, 'expected diff object when againstPath is supplied');
+  const outDir = mkdtempSync(join(tmpdir(), 'va-vc-diff-'));
+  try {
+    const tmpBug = join(outDir, 'ui-flicker-bug.mp4');
+    const tmpFixed = join(outDir, 'ui-fixed.mp4');
+    const tmpTrace = join(outDir, 'trace.zip');
+    copyFileSync(FLICKER_BUG, tmpBug);
+    copyFileSync(FLICKER_FIXED, tmpFixed);
+    copyFileSync(FLICKER_TRACE, tmpTrace);
 
-  const passRes = await runVisualCheck(FLICKER_FIXED, {
-    renderStrips: false,
-    failOn: ['aba_flicker'],
-  });
-  assert.equal(passRes.status, 'pass');
-  assert.deepEqual(passRes.failed_checks, []);
+    const failRes = await runVisualCheck(tmpBug, {
+      againstPath: tmpFixed,
+      tracePath: tmpTrace,
+      renderStrips: false,
+      outputDir: join(outDir, 'out'),
+      failOn: ['aba_flicker'],
+    });
+    assert.equal(failRes.status, 'fail');
+    assert.ok(failRes.failed_checks.includes('aba_flicker'));
+    assert.ok(failRes.probe?.width > 0 && failRes.probe?.fps > 0);
+    assert.ok(failRes.defects?.defects?.some((d) => d.kind === 'aba_flicker'));
+    assert.ok(failRes.diff, 'expected diff object when againstPath is supplied');
+
+    const passRes = await runVisualCheck(tmpFixed, {
+      renderStrips: false,
+      outputDir: join(outDir, 'out'),
+      failOn: ['aba_flicker'],
+    });
+    assert.equal(passRes.status, 'pass');
+    assert.deepEqual(passRes.failed_checks, []);
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
 });
 
 test('CLI video-annotator check exits 0 on clean and 1 on --fail-on hit', async () => {
