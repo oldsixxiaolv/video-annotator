@@ -48,6 +48,7 @@ Usage:
   video-annotator extract <video_path> [--status <open|needs_review|resolved|all>] [--compare] [--max-width <px>]
   video-annotator frames <video_path> [--count <n>] [--strategy <auto|uniform|scene>] [--start <sec>] [--end <sec>] [--timestamps <t1,t2>] [--frames <f1,f2>] [--mode <contact_sheet|frames>] [--crop <x,y,w,h>] [--max-width <px>] [--out <dir>]
   video-annotator diff <before_video> <after_video> [--top <n>] [--offset <sec>] [--no-auto-retime] [--start <sec>] [--end <sec>] [--timestamps <t1,t2>] [--roi <x,y,w,h>] [--threshold <n>] [--max-width <px>] [--out <dir>] [--fail-on <verdicts>]
+  video-annotator defects <video_path> [--trace <trace.zip>] [--max-frames <n>] [--out <dir>] [--no-strips] [--fail-on <kinds>]
   video-annotator qc <video_path> [--force]
   video-annotator export <video_path> [--format markdown|srt|edl|fcpxml|html|burned_mp4] [--out <path>] [--status <s>] [--compare] [--qc] [--no-frames]
   video-annotator status <video_path> <annotation_id> <open|needs_review|resolved> [note]
@@ -68,6 +69,7 @@ Commands:
   extract  Extract annotated keyframe PNGs (+ 1:1 ROI crops, filmstrips, optional --compare BEFORE|AFTER|DIFF).
   frames   Zero-annotation visual overview (1 low-token contact-sheet PNG + detected change peaks) or exact timestamp/crop extraction.
   diff     Autonomously compare two videos (v1 vs v2) and emit changed segments, verdict, and a stacked BEFORE|AFTER|4x-DIFF sheet PNG.
+  defects  Deterministically detect temporal UI defects (aba_flicker, motion_stall, instant_jump), render t-1|t|t+1 proof strips, and optionally correlate with a Playwright trace.zip.
   qc       Run automated FFmpeg quality control (black frames, freezes, silence, LUFS loudness, scene cuts).
   export   Export saved annotations (default --format markdown). --format html writes ONE shareable,
            offline <stem>.review.html (embedded keyframes, status filters, 1-click Copy Agent Prompt).
@@ -131,7 +133,7 @@ function parseArgs(argv) {
   }
 
   const known = new Set([
-    'open', 'demo', 'watch', 'wait', 'list', 'extract', 'frames', 'diff', 'qc', 'export', 'status', 'mcp', 'hook', 'setup', 'doctor', 'install-ffmpeg',
+    'open', 'demo', 'watch', 'wait', 'list', 'extract', 'frames', 'diff', 'defects', 'qc', 'export', 'status', 'mcp', 'hook', 'setup', 'doctor', 'install-ffmpeg',
   ]);
   let cmd = 'open';
   let rest = argv;
@@ -193,8 +195,16 @@ function parseArgs(argv) {
                         out: 'string',
                         'fail-on': 'string',
                       }
-                    : cmd === 'qc'
-                      ? { force: 'boolean' }
+                    : cmd === 'defects'
+                      ? {
+                          trace: 'string',
+                          'max-frames': 'string',
+                          out: 'string',
+                          'no-strips': 'boolean',
+                          'fail-on': 'string',
+                        }
+                      : cmd === 'qc'
+                        ? { force: 'boolean' }
                       : cmd === 'export'
                         ? {
                             format: 'string',
@@ -652,6 +662,42 @@ async function cmdDiff(flags, positionals) {
   }
 }
 
+async function cmdDefects(flags, positionals) {
+  if (positionals.length !== 1) fail('defects requires <video_path>.');
+  const { detectTemporalDefects } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'temporal_defects.mjs')).href);
+  const result = await detectTemporalDefects(resolve(positionals[0]), {
+    ...(flags['max-frames'] !== undefined ? { maxFrames: Number(flags['max-frames']) } : {}),
+    outputDir: flags.out ? resolve(flags.out) : null,
+    allowExternalOutput: Boolean(flags.out),
+    renderStrips: !flags['no-strips'],
+  });
+  if (flags.trace) {
+    const { parsePlaywrightTrace, correlateEventsWithTime } = await import(
+      pathToFileURL(join(REPO_ROOT, 'lib', 'playwright_trace.mjs')).href
+    );
+    const traceData = parsePlaywrightTrace(resolve(flags.trace));
+    result.trace_path = traceData.trace_path;
+    result.trace_anchor_kind = traceData.anchor_kind;
+    result.defects = result.defects.map((d) => ({
+      ...d,
+      causal_context: correlateEventsWithTime(traceData, d.time),
+    }));
+  }
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  if (flags['fail-on']) {
+    const targetKinds = new Set(
+      String(flags['fail-on'])
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+    const hit = result.defects.some((d) => targetKinds.has(d.kind));
+    if (hit) {
+      process.exitCode = 1;
+    }
+  }
+}
+
 async function cmdQc(flags, positionals) {
   if (positionals.length !== 1) fail('qc requires <video_path>.');
   const { analyzeVideoQC } = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'qc.mjs')).href);
@@ -984,6 +1030,8 @@ if (parsed.cmd === 'setup') {
   await cmdFrames(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'diff') {
   await cmdDiff(parsed.flags, parsed.positionals);
+} else if (parsed.cmd === 'defects') {
+  await cmdDefects(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'qc') {
   await cmdQc(parsed.flags, parsed.positionals);
 } else if (parsed.cmd === 'export') {
