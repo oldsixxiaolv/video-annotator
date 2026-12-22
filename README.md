@@ -116,7 +116,7 @@ Restart your client once after setup. Pass `--dry-run` to preview or `--uninstal
 <details>
 <summary>MCP tools, shortcuts &amp; verification CLI</summary>
 
-- **10 stdio MCP tools in `v1.0.1`** (plus `VIDEO_ANNOTATOR_MCP_TOOLS=lean` 5-tool mode): `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `inspect_video_frames`, `compare_videos`, `inspect_video_qc`, `export_annotations`, `detect_temporal_defects`, `verify_video_render`.
+- **10 stdio MCP tools in `v1.0.2`** (plus `VIDEO_ANNOTATOR_MCP_TOOLS=lean` 5-tool mode): `open_video_annotator`, `list_annotations`, `extract_annotation_frames`, `update_annotation_status`, `inspect_video_frames`, `compare_videos`, `inspect_video_qc`, `export_annotations`, `detect_temporal_defects`, `verify_video_render`.
 - **Verification &amp; reporting:** unified render gate (`check --against --events --trace`, event schema in [`examples/events-schema/`](./examples/events-schema/), 2-command Remotion `$49 → $48` PR regression fixture in [`examples/remotion-regression-pr/`](./examples/remotion-regression-pr/)), ranged span 3-frame strip (`start | mid | end`) in `extract_annotation_frames`, temporal UI defect detection (`defects --trace <trace.zip>`, see [`examples/playwright-flicker-demo/`](./examples/playwright-flicker-demo/)), single-file HTML review reports (`export --format html`), PR diff GitHub Action ([`action.yml`](./action.yml)), `doctor` diagnostics, and reproducible benchmarks ([`benchmarks/README.md`](./benchmarks/README.md)).
 
 <p>

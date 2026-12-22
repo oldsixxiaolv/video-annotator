@@ -1918,8 +1918,8 @@ return { renderHtmlReport, escapeHtml, HTML_REPORT_LIMITS };
     if (route === '/api/check-release' && method === 'GET') {
       return jsonResponse({
         ok: true,
-        current_version: '1.0.1',
-        latest_version: '1.0.1',
+        current_version: '1.0.2',
+        latest_version: '1.0.2',
         update_available: false,
         release_url: 'https://github.com/oldsixxiaolv/video-annotator/releases/latest',
         published_at: '',

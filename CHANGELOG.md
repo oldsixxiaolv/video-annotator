@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.2
+### English
+- **Stutter-Free Playback Engine (Native `<= 128 MiB` Blob + Split-Track MSE)**: raised `BLOB_VIDEO_MAX_BYTES` from `16 MiB` to `128 MiB` with 4-way parallel stateless `2 MiB` `/api/video-chunk` loading (still zero long-lived sockets) so typical 1080p/4K H.264/WebM exports decode natively with zero FFmpeg splicing; for larger `> 128 MiB` clips, fixed B-frame negative-DTS corruption and 208ms A/V skew in `lib/segment.mjs` (`-copyts -avoid_negative_ts disabled -output_ts_offset <pad> -use_editlist 0 -movflags ...+frag_discont`) and split copy-mode MSE into separate Video and Audio `SourceBuffer`s (`&track=video|audio`) to eliminate Chromium muxed coded-frame-group resets at segment boundaries, plus skipped blank full-canvas `clearRect` calls during playback (`web/js/canvas_editor.js`).
+- **Unified Workbench `QC` Button (Temporal Defects + Calibrated FFmpeg Checks)**: wired deterministic temporal defect detection (`flicker`, `stall`, `jump` with normalized `bbox_norm` auto-filled on `+ Note`) directly into `analyzeVideoQC()` and the Workbench `QC` panel (`lib/qc.mjs`, `web/js/qc_panel.js`, `QC_CACHE_VERSION = 3`), raised default temporal scan ceiling to `1500` frames, and calibrated FFmpeg `freezedetect` (`-38dB`, `2.0s`) and `sceneThreshold` (`0.22`) so real static tails and scene cuts on H.264 renders are detected reliably.
+- **Brief Flicker & Caption-Drift Diff Fix (`compareVideos`)**: added a 2.5s current-offset lookahead resync guard and monotonic static-frame guard to `compareVideos` (`lib/vision_core.mjs`) so brief 1–3 frame title flickers and short caption safe-margin drifts on calm 9:16 social videos are accurately reported as `localized_change` instead of being swallowed by false `retime_only` matches.
+
+### 中文
+- **彻底修复工作台播放卡顿（`<= 128 MiB` 原生分块 Blob + 大文件分轨 MSE）**：将 `BLOB_VIDEO_MAX_BYTES` 从 `16 MiB` 提升至 `128 MiB` 并改为 4 路并发无状态 `2 MiB` `/api/video-chunk` 拉取（保持零长连接），常见 1080p/4K MP4 直接走浏览器原生硬解、零切片卡顿；针对 `> 128 MiB` 超大视频，修复 `lib/segment.mjs` 在 B 帧负 DTS 下的时间戳跳变与 208ms 音画偏移（`-copyts -avoid_negative_ts disabled -output_ts_offset <pad> -use_editlist 0 -movflags ...+frag_discont`），并将 copy-mode MSE 拆分为独立视频/音频 `SourceBuffer`（`&track=video|audio`），彻底消除拼接边界的 GOP 掉帧停顿；播放期无标注画布跳过无意义整帧 `clearRect`。
+- **工作台 `QC` 按钮统一升级（接入闪烁/卡顿/突跳 + 阈值校准）**：将确定性时序缺陷检测（`flicker` 闪烁、`stall` 卡顿、`jump` 突跳，点 `+ Note` 自动带入红框 `bbox_norm`）正式接入 `analyzeVideoQC()` 与工作台 `QC` 面板（`QC_CACHE_VERSION = 3`），默认扫描帧数上限提升至 `1500` 帧，同时校准 `freezedetect`（`-38dB`、`2.0s`）与切镜阈值（`0.22`），准确命中 H.264 成片静态尾帧与镜头切换。
+- **修复竖屏/平静背景视频 `compare_videos` / `diff` 假重定时误判**：在 `lib/vision_core.mjs` 的自动时间偏移对齐逻辑中增加 2.5 秒原偏移回正前瞻与静态帧禁回退保护，避免将短视频中 1–3 帧标题闪烁或短促字幕越界修复误判为 `retime_only`，精确输出 `localized_change` 改动段。
+
 ## v1.0.1
 ### English
 - **Universal Visual Verification Layer (`check` CLI & `verify_video_render` MCP Tool #10)**: composes `probeVideo`, temporal defect detection (`aba_flicker`, `motion_stall`, `instant_jump`), optional A/B pixel diff (`--against`), optional FFmpeg QC (`--qc`), and `--fail-on` exit gating into one command and MCP tool (`lib/visual_check.mjs`).

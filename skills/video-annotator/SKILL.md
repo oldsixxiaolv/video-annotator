@@ -11,4 +11,4 @@ Use `video-annotator` MCP tools and CLI for local renders:
 - Human markup: `open_video_annotator` -> `extract_annotation_frames` (adds 3-frame `start | mid | end` strip for ranged spans) -> `update_annotation_status`
 - Autonomous review/diff: `inspect_video_frames`, `compare_videos`, `inspect_video_qc`
 - Report export: `export_annotations` (`format: "html"` single-file offline review report)
-- Quick CLI (`v1.0.1`): `npx video-annotator demo`, `npx video-annotator watch <dir>`
+- Quick CLI (`v1.0.2`): `npx video-annotator demo`, `npx video-annotator watch <dir>`
