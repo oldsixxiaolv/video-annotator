@@ -35,6 +35,7 @@ export function createCanvasEditorController({
   } = drawer;
 
   let lastOverlayKey = '';
+  let overlayHasContent = true;
   let hoverDrawRaf = null;
 
   function scheduleHoverDraw() {
@@ -47,6 +48,7 @@ export function createCanvasEditorController({
 
   function invalidateOverlay() {
     lastOverlayKey = '';
+    overlayHasContent = true;
   }
 
   function clearShapes() {
@@ -133,8 +135,18 @@ export function createCanvasEditorController({
     if (!force && !state.boxDragging && key === lastOverlayKey) return;
     lastOverlayKey = key;
 
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
     const activeGuideBox = state.draftTargetBox || state.draftBox || null;
+    const gridActive =
+      state.gridMode === 'fine' ||
+      state.gridMode === 'thirds' ||
+      (state.gridMode === 'auto' && Boolean(activeGuideBox || state.hoverOverlayPt || state.boxDragging));
+    const hasDraft = Boolean(state.draftBox || state.draftTargetBox || state.draftArrow || state.draftStrokes.length);
+    if (!force && !overlayHasContent && !gridActive && !hasDraft && !state.annotations.length && !state.activeParentAnnId && !diffActiveKey) {
+      return;
+    }
+
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    let drew = gridActive || hasDraft;
     drawAlignmentGrid(state.gridMode, activeGuideBox, state.hoverOverlayPt);
 
     for (const a of state.annotations) {
@@ -159,6 +171,7 @@ export function createCanvasEditorController({
       if (a.target_box) drawTargetMove(a.box, a.target_box, '#22c55e', 'rgba(34,197,94,0.12)');
       if (a.arrow) drawArrow(a.arrow, stroke, a.box ? '' : fmtTime(a.time));
       if (Array.isArray(a.strokes) && a.strokes.length) drawStrokes(a.strokes, stroke);
+      drew = true;
     }
 
     if (state.activeParentAnnId && state.parentReview?.items) {
@@ -172,6 +185,7 @@ export function createCanvasEditorController({
         if (pa.arrow) drawArrow(pa.arrow, '#38bdf8', pa.box ? '' : fmtTime(pa.time));
         if (pa.strokes?.length) drawStrokes(pa.strokes, '#38bdf8');
         ctx.restore();
+        drew = true;
       }
     }
 
@@ -184,6 +198,7 @@ export function createCanvasEditorController({
         drawBox(hit.box, '#ef4444', 'rgba(239,68,68,0.09)', idx === 0 ? t('autoDiffLabel', hit.pctLabel) : '');
       });
       ctx.restore();
+      drew = true;
     }
 
     if (
@@ -269,6 +284,7 @@ export function createCanvasEditorController({
     ) {
       drawStrokes(state.draftStrokes, '#f97316');
     }
+    overlayHasContent = drew;
   }
 
   function hitTestDraftShape(pt, fIdx) {

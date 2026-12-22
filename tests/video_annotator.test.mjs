@@ -927,14 +927,14 @@ test('16. Hardening: live-PID lock safety and PLUGIN_DATA bin dir', async () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
-test('20. Workbench fast-start MSE threshold (16 MiB), UI export menu, /api/export route, and EN/ZH I18N parity', async () => {
+test('20. Workbench native Blob threshold (128 MiB), UI export menu, /api/export route, and EN/ZH I18N parity', async () => {
   const html = readFileSync(join(REPO_ROOT, 'web', 'index.html'), 'utf-8');
   assert.ok(html.includes('href="./styles.css"') && html.includes('src="./js/app.js"'));
   const { BLOB_VIDEO_MAX_BYTES } = await import('../web/js/media_stream.js');
   const { I18N: i18n } = await import('../web/js/i18n.js');
 
-  // Item 1: 16 MiB Blob threshold for fast MSE first-frame on medium/large videos
-  assert.equal(BLOB_VIDEO_MAX_BYTES, 16 * 1024 * 1024);
+  // Item 1: 128 MiB Blob threshold for stutter-free native playback on typical 1080p/4K clips
+  assert.equal(BLOB_VIDEO_MAX_BYTES, 128 * 1024 * 1024);
 
   // Item 2: Export dropdown UI + /api/export backend endpoint
   assert.ok(html.includes('id="btnExport"') && html.includes('id="exportMenu"'));
@@ -1059,6 +1059,48 @@ test('21. Joint-audit fixes: ID-level concurrent save merge, parent rev tracking
     assert.equal(warmSeg.fromCache, true, 'mid-window scrub must hit cached MSE segment');
     assert.equal(warmSeg.kfPts, 0.0);
     assert.ok(hitMs < 15, `expected sub-15ms RAM cache hit, got ${hitMs.toFixed(2)}ms`);
+
+    // 6. Copy-mode MSE segmenter preserves uniform B-frame DTS cadence & A/V alignment across boundaries
+    const bframeClip = join(dir, 'bframe_av.mp4');
+    await execFileAsync(FFMPEG, [
+      '-v', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=12',
+      '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=12',
+      '-c:v', 'libx264', '-profile:v', 'high', '-bf', '2', '-g', '24', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '96k',
+      bframeClip,
+    ]);
+    clearMseSegmentCache();
+    for (const startSec of [0.0, 5.0]) {
+      const seg = await extractMseSegment(bframeClip, {
+        startSec,
+        durSec: 6,
+        hasAudio: true,
+        totalDuration: 12,
+        transcode: false,
+      });
+      assert.ok(seg.tsOffset <= -2, `expected negative tsOffset pad, got ${seg.tsOffset}`);
+      const segPath = join(dir, `seg_${startSec}.mp4`);
+      writeFileSync(segPath, seg.buffer);
+      const ffprobeBin = await resolveMediaBin('ffprobe');
+      const { stdout: vOut } = await execFileAsync(ffprobeBin, [
+        '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,dts_time', '-of', 'csv=p=0', segPath,
+      ]);
+      const { stdout: aOut } = await execFileAsync(ffprobeBin, [
+        '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', segPath,
+      ]);
+      const vLines = vOut.trim().split(/\r?\n/).filter(Boolean).map((l) => l.split(',').map(Number));
+      const aPts = aOut.trim().split(/\r?\n/).filter(Boolean).map(Number);
+      assert.ok(vLines.length >= 100 && aPts.length >= 100);
+      const vStart = vLines[0][0] + seg.tsOffset;
+      const aStart = aPts[0] + seg.tsOffset;
+      assert.ok(Math.abs(vStart - startSec) < 0.1, `video start ${vStart} drifted from ${startSec}`);
+      assert.ok(Math.abs(vStart - aStart) < 0.18, `A/V start skew too large: V=${vStart}, A=${aStart}`);
+      for (let i = 1; i < Math.min(20, vLines.length); i++) {
+        const dt = vLines[i][1] - vLines[i - 1][1];
+        assert.ok(Math.abs(dt - 1 / 24) < 0.004, `non-uniform DTS step ${dt} at pkt ${i} (seg ${startSec}s)`);
+      }
+    }
   } finally {
     clearMseSegmentCache();
     rmSync(dir, { recursive: true, force: true });

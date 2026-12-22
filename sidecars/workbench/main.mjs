@@ -3,8 +3,8 @@
  *
  * Thin adapter over `lib/workbench_server.mjs` (zero-long-socket media architecture):
  * - Control plane: single-roundtrip `/api/activate` (<0.5ms) + 40-byte `/api/rev`.
- * - Short-video media plane (`<=16 MiB`): stateless `2 MiB` `/api/video-chunk` fetches -> client `Blob` URL (`0` sockets during playback!).
- * - Medium/large-video media plane (`>16 MiB`): stateless `/api/video-segment` (`ffmpeg -c copy` 6s keyframe fMP4 in ~50ms) -> client `MediaSource` (MSE) rolling buffer (`0` persistent sockets!).
+ * - Native-video media plane (`<=128 MiB`): stateless `2 MiB` `/api/video-chunk` fetches -> client `Blob` URL (`0` sockets during playback!).
+ * - Large/non-native media plane (`>128 MiB` or HEVC/ProRes/MKV): stateless `/api/video-segment` (`ffmpeg -c copy` 8s timestamp-aligned fMP4 in ~50ms) -> client `MediaSource` (MSE) rolling buffer (`0` persistent sockets!).
  */
 import { Response, SidecarApp } from 'sidecar_sdk';
 import {

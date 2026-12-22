@@ -7,8 +7,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { extractAnnotationFrames } from '../lib/exporter.mjs';
+import { resolveMediaBin } from '../lib/ffmpeg_installer.mjs';
 import { correlateEventsWithTime, parseGenericEvents } from '../lib/playwright_trace.mjs';
 import { probeVideo } from '../lib/probe.mjs';
+import { analyzeVideoQC } from '../lib/qc.mjs';
+import { compareVideos } from '../lib/vision_core.mjs';
 import { runVisualCheck } from '../lib/visual_check.mjs';
 import { VideoAnnotatorMCP } from '../mcp_server/server.mjs';
 
@@ -214,6 +217,55 @@ test('remotion-regression-pr fixture catches $49->$48 typo with component attrib
     assert.equal(passRes.status, 'pass');
     assert.deepEqual(passRes.failed_checks, []);
     assert.equal(passRes.diff?.verdict, 'identical');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('analyzeVideoQC unifies temporal defects (flicker/stall/jump with bbox) for UI QC button', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-qc-unified-'));
+  try {
+    const bugQc = await analyzeVideoQC(FLICKER_BUG, { forceRefresh: true, dataDir: dir });
+    assert.equal(bugQc.summary.flickers, 1);
+    assert.equal(bugQc.summary.stalls, 1);
+    assert.equal(bugQc.summary.jumps, 1);
+    const flicker = bugQc.issues.find((i) => i.kind === 'flicker');
+    assert.ok(flicker?.bbox_norm && flicker.bbox_norm.w > 0, 'flicker QC issue must carry bbox_norm for +Note');
+
+    const okQc = await analyzeVideoQC(FLICKER_FIXED, { forceRefresh: true, dataDir: dir });
+    assert.equal(okQc.summary.flickers, 0);
+    assert.equal(okQc.summary.stalls, 0);
+    assert.equal(okQc.summary.jumps, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('compareVideos reports brief flicker & caption drift on calm 9:16 social video as localized_change (not fake retime_only)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'va-social-diff-'));
+  try {
+    const ffmpegBin = await resolveMediaBin('ffmpeg');
+    const v1 = join(dir, 'reel_v1.mp4');
+    const v2 = join(dir, 'reel_v2.mp4');
+    const bg = 'color=c=0x111827:s=360x640:r=30:d=8,drawbox=x=24:y=110:w=312:h=260:color=0x1e293b:t=fill';
+    const vf1 = [
+      "drawbox=x=32:y=72:w=296:h=36:color=0xf8fafc:t=fill:enable='not(between(n,90,91))'",
+      "drawbox=x=40:y=486:w=280:h=30:color=0xfacc15:t=fill:enable='not(between(n,150,162))'",
+      "drawbox=x=40:y=586:w=280:h=30:color=0xfacc15:t=fill:enable='between(n,150,162)'",
+    ].join(',');
+    const vf2 = [
+      'drawbox=x=32:y=72:w=296:h=36:color=0xf8fafc:t=fill',
+      'drawbox=x=40:y=486:w=280:h=30:color=0xfacc15:t=fill',
+    ].join(',');
+    await execFileAsync(ffmpegBin, ['-v', 'error', '-y', '-f', 'lavfi', '-i', bg, '-vf', vf1, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', v1]);
+    await execFileAsync(ffmpegBin, ['-v', 'error', '-y', '-f', 'lavfi', '-i', bg, '-vf', vf2, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', v2]);
+
+    const diff = await compareVideos(v1, v2, { outputDir: join(dir, 'diff') });
+    assert.equal(diff.verdict, 'localized_change', `expected localized_change, got ${diff.verdict}`);
+    assert.equal(diff.retimes.length, 0, 'in-place flicker/caption fixes must not trigger fake auto-retime');
+    assert.ok(diff.changed_segments.length >= 2, `expected both flicker & caption drift segments, got ${JSON.stringify(diff.changed_segments)}`);
+    assert.ok(diff.changed_segments.some((s) => s.start_time <= 3.1 && s.end_time >= 2.95));
+    assert.ok(diff.changed_segments.some((s) => s.start_time <= 5.1 && s.end_time >= 5.3));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

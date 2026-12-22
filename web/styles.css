@@ -659,6 +659,9 @@
   }
   .qc-kind.black { background: rgba(244, 63, 94, 0.22); color: #fda4af; }
   .qc-kind.freeze { background: rgba(168, 85, 247, 0.22); color: #d8b4fe; }
+  .qc-kind.flicker { background: rgba(239, 68, 68, 0.24); color: #fca5a5; }
+  .qc-kind.stall { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; }
+  .qc-kind.jump { background: rgba(234, 179, 8, 0.22); color: #fde047; }
   .qc-kind.silence { background: rgba(249, 115, 22, 0.22); color: #fdba74; }
   .qc-issue-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
   .qc-issue-btns { display: inline-flex; gap: 4px; flex-shrink: 0; }

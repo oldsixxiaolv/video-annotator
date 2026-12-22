@@ -92,9 +92,15 @@ export function createQcController({
         ? t('qcKindBlack')
         : k === 'freeze'
           ? t('qcKindFreeze')
-          : k === 'silence'
-            ? t('qcKindSilence')
-            : t('qcKindLoudness');
+          : k === 'flicker'
+            ? t('qcKindFlicker')
+            : k === 'stall'
+              ? t('qcKindStall')
+              : k === 'jump'
+                ? t('qcKindJump')
+                : k === 'silence'
+                  ? t('qcKindSilence')
+                  : t('qcKindLoudness');
     const list = el('div', 'qc-issue-list');
     for (const iss of visibleIssues) {
       const row = el('div', 'qc-issue-row');
@@ -136,7 +142,7 @@ export function createQcController({
             end_frame: iss.end_frame && iss.end_time > iss.time ? iss.end_frame : null,
             tag: issTag,
             text: iss.suggested_note || iss.label,
-            box: null,
+            box: iss.bbox_norm ? { ...iss.bbox_norm } : null,
             target_box: null,
             arrow: null,
             strokes: null,
